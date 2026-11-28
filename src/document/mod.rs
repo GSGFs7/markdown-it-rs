@@ -1,6 +1,7 @@
 //! Document storage.
 
 mod arena;
+mod children;
 mod cleanup;
 mod data;
 pub mod edit;
@@ -15,6 +16,7 @@ use std::sync::Arc;
 
 use self::arena::Arena;
 pub use self::arena::NodeId;
+pub(crate) use self::children::NodeChildren;
 pub use self::events::StructuralEvent;
 pub use self::node::Node;
 pub use self::root::Root;
@@ -53,7 +55,7 @@ impl Document {
         let root = arena.insert_with(|id| Node {
             id,
             parent: None,
-            children: Vec::new(),
+            children: NodeChildren::new(),
             data: self::data::NodeData::new(value),
         });
         Self {
@@ -72,7 +74,7 @@ impl Document {
         self.arena.insert_with(|id| Node {
             id,
             parent: None,
-            children: Vec::new(),
+            children: NodeChildren::new(),
             data: data::NodeData::new(value),
         })
     }
@@ -264,8 +266,16 @@ impl Document {
     ///
     /// Panics if `parent` is invalid or stale.
     pub fn take_children(&mut self, parent: NodeId) -> Vec<NodeId> {
-        let children = std::mem::take(&mut self.node_mut_untracked(parent).children);
+        let children = std::mem::take(&mut self.node_mut_untracked(parent).children).into_vec();
         for &child in &children {
+            self.node_mut_untracked(child).parent = None;
+        }
+        children
+    }
+
+    pub(crate) fn take_children_storage(&mut self, parent: NodeId) -> NodeChildren {
+        let children = std::mem::take(&mut self.node_mut_untracked(parent).children);
+        for &child in children.as_slice() {
             self.node_mut_untracked(child).parent = None;
         }
         children
@@ -279,7 +289,8 @@ impl Document {
     }
 
     /// Attach an ordered sequence of detached children to an empty `parent`.
-    pub(crate) fn attach_children(&mut self, parent: NodeId, children: Vec<NodeId>) {
+    pub(crate) fn attach_children(&mut self, parent: NodeId, children: impl Into<NodeChildren>) {
+        let children = children.into();
         debug_assert!(
             self.children(parent).is_empty(),
             "parent must have no children"

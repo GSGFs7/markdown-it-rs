@@ -1060,6 +1060,32 @@ fn deferred_single_placeholder_handles_empty_one_and_many_nodes() {
 }
 
 #[test]
+fn deferred_single_replacement_handles_a_container_cleared_by_an_inline_rule() {
+    use markdown_it::document::NodeId;
+    use markdown_it::parser::inline::{InlineRule, InlineState};
+
+    struct ClearParagraph;
+
+    impl InlineRule for ClearParagraph {
+        const MARKER: char = '@';
+
+        fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
+            let document = &mut state.document;
+            let paragraph = document.children(document.root())[0];
+            for child in document.take_children(paragraph) {
+                document.discard_node(child);
+            }
+            Some((None, 1))
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    md.inline.add_rule::<ClearParagraph>();
+    let document = assert_document_structure(&md, "@");
+    assert_eq!(md.render_document(&document, "html"), "<p></p>\n");
+}
+
+#[test]
 fn deferred_inline_fallback_numbers_footnotes_across_nested_blocks_in_source_order() {
     let mut md = MarkdownIt::empty();
     markdown_it::plugins::cmark::block::blockquote::add(&mut md);

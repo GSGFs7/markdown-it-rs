@@ -9,7 +9,7 @@ use std::rc::Rc;
 use super::{InlineRunRunner, RuleSet, ScanHook};
 use crate::MarkdownIt;
 use crate::common::extset::{InlineRootExtSet, RootExtSet};
-use crate::document::{Document, NodeId, Text};
+use crate::document::{Document, NodeChildren, NodeId, Text};
 
 // TODO: adjust API visibility
 
@@ -72,7 +72,7 @@ pub struct InlineState<'a> {
     scan_hooks: ScanHookCache<'a>,
 
     /// Nodes accumulated for the current inline container; rules append to it.
-    nodes: Vec<NodeId>,
+    nodes: NodeChildren,
 
     /// Arena shared by nested inline sessions.
     pub document: &'a mut Document,
@@ -136,6 +136,7 @@ impl<'a> InlineState<'a> {
     /// limit, the child range is emitted as literal text without running rules.
     pub fn parse_subrange(&mut self, range: Range<usize>) -> Option<Vec<NodeId>> {
         self.parse_child_at(range, self.depth.saturating_add(1), self.link_level, |_| {})
+            .map(NodeChildren::into_vec)
     }
 
     pub(in crate::parser) fn parse(
@@ -145,7 +146,7 @@ impl<'a> InlineState<'a> {
         md: &'a MarkdownIt,
         ruleset: &'a RuleSet,
         root_ext: Option<&'a RootExtSet>,
-    ) -> Vec<NodeId> {
+    ) -> NodeChildren {
         #[cfg(not(feature = "sourcemap"))]
         let _ = mapping;
         #[cfg(feature = "sourcemap")]
@@ -172,7 +173,7 @@ impl<'a> InlineState<'a> {
             suppress_inline_containers: false,
             ruleset,
             scan_hooks: Cow::Owned(OnceCell::new()),
-            nodes: Vec::new(),
+            nodes: NodeChildren::new(),
             document,
             pending_text: None,
         };
@@ -192,7 +193,7 @@ impl<'a> InlineState<'a> {
     }
 
     /// Detach every node at or past `at`, returning them in order.
-    pub(crate) fn split_off_nodes(&mut self, at: usize) -> Vec<NodeId> {
+    pub(crate) fn split_off_nodes(&mut self, at: usize) -> NodeChildren {
         self.nodes.split_off(at)
     }
 
@@ -205,7 +206,7 @@ impl<'a> InlineState<'a> {
         depth: u32,
         link_level: i32,
         configure: impl FnOnce(&mut InlineState<'_>),
-    ) -> Option<Vec<NodeId>> {
+    ) -> Option<NodeChildren> {
         let mut child = self.child_state_at(range, depth, link_level)?;
         configure(&mut child);
         Some(child.run_child_session())
@@ -262,7 +263,7 @@ impl<'a> InlineState<'a> {
             suppress_inline_containers: self.suppress_inline_containers,
             ruleset: self.ruleset,
             scan_hooks: Cow::Borrowed(self.scan_hooks.as_ref()),
-            nodes: Vec::new(),
+            nodes: NodeChildren::new(),
             document: &mut *self.document,
             pending_text: None,
         };
@@ -490,7 +491,7 @@ impl<'a> InlineState<'a> {
     /// Run this child session to completion and return its nodes.
     ///
     /// Uses session cleanup and a fresh stack segment.
-    fn run_child_session(mut self) -> Vec<NodeId> {
+    fn run_child_session(mut self) -> NodeChildren {
         stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
             self.tokenize();
             self.finish()
@@ -632,7 +633,7 @@ impl<'a> InlineState<'a> {
         Some(len)
     }
 
-    fn finish(mut self) -> Vec<NodeId> {
+    fn finish(mut self) -> NodeChildren {
         // Only reuse an owned input buffer; cloning a borrowed parent source
         // for each child range would be quadratic.
         if self.nodes.is_empty() && matches!(self.src, Cow::Owned(_)) {

@@ -1,7 +1,7 @@
 use std::any::TypeId;
 
-use super::NodeId;
 use super::data::NodeData;
+use super::{NodeChildren, NodeId};
 use crate::common::extset::NodeExtSet;
 use crate::document::{HtmlAttributes, NodeValue};
 
@@ -10,7 +10,7 @@ use crate::document::{HtmlAttributes, NodeValue};
 pub struct Node {
     pub(super) id: NodeId,
     pub(super) parent: Option<NodeId>,
-    pub(super) children: Vec<NodeId>,
+    pub(super) children: NodeChildren,
     pub(super) data: NodeData,
 }
 

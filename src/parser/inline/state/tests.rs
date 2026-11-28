@@ -41,7 +41,7 @@ impl<'a> InlineState<'a> {
             suppress_bracket_links: false,
             suppress_inline_containers: false,
             ruleset,
-            nodes: Vec::new(),
+            nodes: NodeChildren::new(),
             document,
             pending_text: None,
         }
@@ -111,7 +111,7 @@ fn parent_state<'a>(
         suppress_bracket_links: false,
         suppress_inline_containers: false,
         ruleset,
-        nodes: vec![document.create_node(Text::new("sentinel"))],
+        nodes: vec![document.create_node(Text::new("sentinel"))].into(),
         document,
         pending_text: Some((0, 3)),
     }
@@ -140,7 +140,7 @@ fn check_state<'a>(
         suppress_bracket_links: false,
         suppress_inline_containers: false,
         ruleset,
-        nodes: vec![],
+        nodes: NodeChildren::new(),
         document,
         pending_text: None,
     }
@@ -199,7 +199,7 @@ fn finishing_nodes_preserves_source_and_byte_mapping() {
         suppress_bracket_links: false,
         suppress_inline_containers: false,
         ruleset: &ruleset,
-        nodes: vec![document.create_node(Text::new("x"))],
+        nodes: vec![document.create_node(Text::new("x"))].into(),
         document: &mut document,
         pending_text: Some((4, 7)),
     };

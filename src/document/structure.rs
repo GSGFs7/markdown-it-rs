@@ -225,8 +225,11 @@ impl Document {
         for &child in &children {
             self.node_mut_untracked(child).parent = Some(parent);
         }
-        let mut removed =
-            std::mem::replace(&mut self.node_mut_untracked(parent).children, children);
+        let mut removed = std::mem::replace(
+            &mut self.node_mut_untracked(parent).children,
+            super::NodeChildren::from_vec(children),
+        )
+        .into_vec();
         self.mark_cleanup_dirty(parent);
         removed.retain(|child| !retained.contains(child));
         self.delete_subtrees(removed);
