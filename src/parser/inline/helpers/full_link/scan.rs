@@ -367,7 +367,7 @@ fn candidate_preflight(
     references: Option<&ReferenceMap>,
 ) -> Option<bool> {
     let end_max = state.pos_max;
-    if state.src.as_bytes().get(start) != Some(&b'[') {
+    if start >= end_max || state.src.as_bytes().get(start) != Some(&b'[') {
         return None;
     }
 
@@ -375,22 +375,31 @@ fn candidate_preflight(
     // remaining window means no label can close at any nesting level.
     let label_start = start + 1;
     let may_have_reference = references.is_some_and(|references| !references.is_empty());
-    let has_target = may_have_reference || {
-        let source = state.src.as_ref();
-        state
-            .scan_limit_cache
-            .borrow_mut()
-            .has_link_target(source, label_start, end_max)
-    };
+
+    // Short sources and the first opener in a long source scan directly with
+    // `memchr` instead of allocating `ScanLimitCache` and position indexes.
+    let direct = state.try_direct_link_preflight();
+    let has_target = may_have_reference
+        || if direct {
+            memchr::memchr(b'(', &state.src.as_bytes()[label_start..end_max]).is_some()
+        } else {
+            let source = state.src.as_ref();
+            state
+                .scan_limit_cache()
+                .borrow_mut()
+                .has_link_target(source, label_start, end_max)
+        };
     // Without side-effect hooks there is no reason even to search/index
     // closers when no inline or reference target is possible.
     if !has_target && state.scan_hooks().is_empty() {
         return None;
     }
-    let has_close = {
+    let has_close = if direct {
+        memchr::memchr(b']', &state.src.as_bytes()[label_start..end_max]).is_some()
+    } else {
         let source = state.src.as_ref();
         state
-            .scan_limit_cache
+            .scan_limit_cache()
             .borrow_mut()
             .has_link_close(source, label_start, end_max)
     };
@@ -401,7 +410,7 @@ fn candidate_preflight(
     }
     if forced_scan
         && state
-            .scan_limit_cache
+            .scan_limit_cache()
             .borrow_mut()
             .link_scan
             .forced_suffix_scanned(label_start)
@@ -417,6 +426,27 @@ fn candidate_preflight(
     Some(may_have_reference)
 }
 
+/// What scan results to retain in `LinkScanCache` for later probes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ScanRetention {
+    /// Outer `run` calls: keep neither the candidate nor its outer label.
+    None,
+    /// Outer `check` calls: retain the outer label boundary for subsequent runs.
+    Label,
+    /// Nested probes inside another label: retain both candidate and label.
+    Full,
+}
+
+impl ScanRetention {
+    fn retain_candidate(self) -> bool {
+        matches!(self, Self::Full)
+    }
+
+    fn retain_label(self) -> bool {
+        matches!(self, Self::Label | Self::Full)
+    }
+}
+
 /// Scan one link/image candidate whose `[` is at `start` (absolute).
 #[allow(clippy::too_many_arguments)]
 fn scan_candidate_abs(
@@ -428,7 +458,7 @@ fn scan_candidate_abs(
     depth: u32,
     link_level: i32,
     special_scan_disabled: bool,
-    retain: bool,
+    retention: ScanRetention,
 ) -> Outcome {
     // Impossible candidates need only the source indexes. Do not retain a
     // hash-map entry for every literal opener in a source without link syntax.
@@ -447,13 +477,10 @@ fn scan_candidate_abs(
         link_level,
         special_scan_disabled,
     };
-    if let Some(outcome) = {
-        state
-            .scan_limit_cache
-            .borrow()
-            .link_scan
-            .candidate(key, depth)
-    } {
+    if let Some(outcome) = state
+        .scan_limit_cache_if_init()
+        .and_then(|cache| cache.borrow().link_scan.candidate(key, depth))
+    {
         return outcome;
     }
     let outcome = scan_candidate_abs_inner(
@@ -466,14 +493,15 @@ fn scan_candidate_abs(
         link_level,
         special_scan_disabled,
         may_have_reference,
+        retention.retain_label(),
     );
     // Only nested probes populate this cache: overlapping label scans can
     // revisit them. Outer rules advance through the source and can reuse
     // nested/label boundaries without retaining another owned result per
     // opener. Nesting cutoffs and failed-label history are kept separately.
-    if retain {
+    if retention.retain_candidate() {
         state
-            .scan_limit_cache
+            .scan_limit_cache()
             .borrow_mut()
             .link_scan
             .insert_candidate(key, depth, outcome.clone());
@@ -492,6 +520,7 @@ fn scan_candidate_abs_inner(
     link_level: i32,
     special_scan_disabled: bool,
     may_have_reference: bool,
+    retain_label: bool,
 ) -> Outcome {
     let end_max = state.pos_max;
     let fail = |link_level, special_scan_disabled| Outcome {
@@ -502,8 +531,10 @@ fn scan_candidate_abs_inner(
 
     let label_start = start + 1;
     let budget = state.markdown_it().max_nesting.saturating_sub(depth) as usize;
-    let plain = {
-        let mut shared = state.scan_limit_cache.borrow_mut();
+    let plain = if state.scan_limit_cache_if_init().is_some()
+        || (state.src.len() > 256 && plain_source_supported(state.src.as_ref(), state.ruleset))
+    {
+        let mut shared = state.scan_limit_cache().borrow_mut();
         let plain = shared
             .link_scan
             .plain_close(state.src.as_ref(), state.ruleset, start);
@@ -519,6 +550,8 @@ fn scan_candidate_abs_inner(
             return fail(link_level, special_scan_disabled);
         }
         plain
+    } else {
+        None
     };
     // `Some(close)` when raw bracket pairing alone decides the label end;
     // `None` when only a real scan can tell how the nesting budget is spent.
@@ -529,12 +562,12 @@ fn scan_candidate_abs_inner(
         // An empty label cannot be cut off, so it never needs the cutoff check.
         Some(Some((close, _))) if close == label_start => Some(close),
         Some(Some((close, max_depth))) if max_depth <= budget => {
-            if state
-                .scan_limit_cache
-                .borrow()
-                .link_scan
-                .cutoff_before(label_start, end_max, close)
-            {
+            if state.scan_limit_cache_if_init().is_some_and(|cache| {
+                cache
+                    .borrow()
+                    .link_scan
+                    .cutoff_before(label_start, end_max, close)
+            }) {
                 return fail(link_level, special_scan_disabled);
             }
             // A target inside the label may consume brackets differently than
@@ -563,6 +596,7 @@ fn scan_candidate_abs_inner(
                 link_level,
                 special_scan_disabled,
                 enable_nested,
+                retain_label,
             );
             let Some(close) = label.close() else {
                 return fail(label.link_level, label.special_scan_disabled);
@@ -604,6 +638,7 @@ fn scan_candidate_abs_inner(
                     depth.saturating_add(1),
                     link_level,
                     special_scan_disabled,
+                    true,
                     true,
                 );
                 reference.close().map(|close| (close, reference))
@@ -667,6 +702,7 @@ fn scan_label(
     link_level: i32,
     special_scan_disabled: bool,
     enable_nested: bool,
+    retain_label: bool,
 ) -> LabelOutcome {
     let key = LabelKey {
         start,
@@ -675,7 +711,10 @@ fn scan_label(
         special_scan_disabled,
         enable_nested,
     };
-    if let Some(outcome) = { state.scan_limit_cache.borrow().link_scan.label(key, depth) } {
+    if let Some(outcome) = state
+        .scan_limit_cache_if_init()
+        .and_then(|cache| cache.borrow().link_scan.label(key, depth))
+    {
         return outcome;
     }
 
@@ -689,11 +728,13 @@ fn scan_label(
         special_scan_disabled,
         enable_nested,
     );
-    state
-        .scan_limit_cache
-        .borrow_mut()
-        .link_scan
-        .insert_label(key, depth, outcome);
+    if retain_label {
+        state
+            .scan_limit_cache()
+            .borrow_mut()
+            .link_scan
+            .insert_label(key, depth, outcome);
+    }
     outcome
 }
 
@@ -724,7 +765,7 @@ fn scan_label_inner(
 
     if depth > state.markdown_it().max_nesting {
         state
-            .scan_limit_cache
+            .scan_limit_cache()
             .borrow_mut()
             .link_scan
             .insert_cutoff(start, end_max);
@@ -740,6 +781,30 @@ fn scan_label_inner(
     };
     session.suppress_bracket_links = true;
     let state = &mut session;
+    let has_bracket_markers = state.ruleset.checks.iter().any(|rule| rule.marker == '[')
+        && state.ruleset.checks.iter().any(|rule| rule.marker == ']');
+    let has_bare_link = state
+        .markdown_it()
+        .inline
+        .has_rule::<super::LinkScanner<false>>()
+        || state
+            .markdown_it()
+            .inline
+            .has_rule::<super::LinkScanner<true>>();
+    let has_bang_link = state
+        .markdown_it()
+        .inline
+        .has_rule::<super::LinkPrefixScanner<'!', true>>()
+        || state
+            .markdown_it()
+            .inline
+            .has_rule::<super::LinkPrefixScanner<'!', false>>();
+    let mut next_bracket = if has_bracket_markers {
+        None
+    } else {
+        memchr::memchr2(b'[', b']', &state.src.as_bytes()[start..end_max])
+            .map(|offset| start + offset)
+    };
     let mut level = 1usize;
 
     while state.pos < end_max {
@@ -759,15 +824,18 @@ fn scan_label_inner(
         }
 
         if state
-            .scan_limit_cache
-            .borrow()
-            .link_scan
-            .cutoff(pos, end_max)
+            .scan_limit_cache_if_init()
+            .is_some_and(|cache| cache.borrow().link_scan.cutoff(pos, end_max))
         {
             return fail(link_level, special_scan_disabled);
         }
 
         if ch == '[' {
+            if !has_bare_link {
+                level += 1;
+                state.advance_probe(1, true);
+                continue;
+            }
             // Failed labels are indexed by the context entering the probe.
             // HTML inside it may change the returned link level or disable
             // special HTML; looking up that returned context misses the failure
@@ -789,7 +857,7 @@ fn scan_label_inner(
                 depth,
                 link_level,
                 special_scan_disabled,
-                true,
+                ScanRetention::Full,
             );
             link_level = nested.link_level;
             special_scan_disabled = nested.special_scan_disabled;
@@ -806,10 +874,8 @@ fn scan_label_inner(
                 // A failed plain link label can terminate the outer scan too,
                 // unless this outer label accepts the link that blocked it.
                 let failed = state
-                    .scan_limit_cache
-                    .borrow()
-                    .link_scan
-                    .failed_label(nested_label);
+                    .scan_limit_cache_if_init()
+                    .and_then(|cache| cache.borrow().link_scan.failed_label(nested_label));
                 if let Some(failed) = failed
                     && (!enable_nested || !matches!(failed.end, LabelEnd::BlockedByLink))
                 {
@@ -821,7 +887,7 @@ fn scan_label_inner(
             continue;
         }
 
-        let image = ch == '!' && state.remaining().starts_with("![");
+        let image = has_bang_link && ch == '!' && state.remaining().starts_with("![");
         if image {
             let image_label =
                 LabelKey::after(pos + 1, end_max, link_level, special_scan_disabled, true);
@@ -834,7 +900,7 @@ fn scan_label_inner(
                 depth,
                 link_level,
                 special_scan_disabled,
-                true,
+                ScanRetention::Full,
             );
             link_level = nested.link_level;
             special_scan_disabled = nested.special_scan_disabled;
@@ -842,10 +908,8 @@ fn scan_label_inner(
             if let Some(candidate) = nested.candidate {
                 state.advance_probe(candidate.end - pos, false);
             } else if state
-                .scan_limit_cache
-                .borrow()
-                .link_scan
-                .failed_label(image_label)
+                .scan_limit_cache_if_init()
+                .and_then(|cache| cache.borrow().link_scan.failed_label(image_label))
                 .is_some()
             {
                 // A label that fails even with nested links allowed also
@@ -857,7 +921,19 @@ fn scan_label_inner(
             continue;
         }
 
-        if state.probe_token().is_none() {
+        let probed = if has_bracket_markers {
+            state.probe_token()
+        } else {
+            if next_bracket.is_some_and(|next| next <= pos) {
+                next_bracket = memchr::memchr2(b'[', b']', &state.src.as_bytes()[pos..end_max])
+                    .map(|offset| pos + offset);
+            }
+            match next_bracket {
+                Some(limit) => state.probe_token_with_literal_limit(limit - pos),
+                None => state.probe_token(),
+            }
+        };
+        if probed.is_none() {
             return fail(link_level, special_scan_disabled);
         }
         link_level = state.link_level;
@@ -867,7 +943,7 @@ fn scan_label_inner(
     fail(link_level, special_scan_disabled)
 }
 
-/// Public-in-crate bridge used by `candidate.rs`. Positions in the returned
+/// Module-internal bridge used by `candidate.rs`. Positions in the returned
 /// result are relative to `state.remaining()`.
 pub(super) fn scan_candidate(
     state: &mut InlineState<'_>,
@@ -875,6 +951,7 @@ pub(super) fn scan_candidate(
     enable_nested: bool,
     fallback: InlineTargetFallback,
     references: Option<&ReferenceMap>,
+    retention: ScanRetention,
 ) -> Option<ParseLinkResult> {
     let base = state.pos;
     let outcome = scan_candidate_abs(
@@ -886,7 +963,7 @@ pub(super) fn scan_candidate(
         state.depth,
         state.link_level,
         state.special_scan_disabled(),
-        false,
+        retention,
     );
     outcome.candidate.map(|candidate| ParseLinkResult {
         label_start: candidate.label_start - base,

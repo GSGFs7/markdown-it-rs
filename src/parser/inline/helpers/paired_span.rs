@@ -358,7 +358,7 @@ impl<'a, 'o> PairScan<'a, 'o> {
         }
 
         let origin = parent.pos + offset;
-        let cache = Rc::clone(&parent.scan_limit_cache);
+        let cache = Rc::clone(parent.scan_limit_cache());
         let closers = cache.borrow().pair_scan.cached_closers(options.close);
         let mut closers_end = 0;
         if let Some(closers) = &closers {

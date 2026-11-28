@@ -1164,6 +1164,39 @@ fn direct_image_only_registration_matches_expected_output() {
     markdown_it::plugins::cmark::block::paragraph::add(&mut md);
     markdown_it::plugins::cmark::inline::image::add(&mut md);
     assert_document_valid(&md, "![x](/img)");
+    assert_eq!(
+        md.render("![x](/img)"),
+        "<p><img src=\"/img\" alt=\"x\"></p>\n"
+    );
+    assert_eq!(
+        md.render("![a[b]c](u)"),
+        "<p><img src=\"u\" alt=\"a[b]c\"></p>\n"
+    );
+    assert_eq!(
+        md.render("![a*b[c]d](u)"),
+        "<p><img src=\"u\" alt=\"a*b[c]d\"></p>\n"
+    );
+    assert_eq!(
+        md.render("![a[z] [b](x]y)](u)"),
+        "<p>![a[z] [b](x]y)](u)</p>\n"
+    );
+}
+
+#[test]
+fn direct_link_only_registration_forbids_nested_links_after_bang() {
+    let mut md = MarkdownIt::empty();
+    markdown_it::plugins::cmark::block::paragraph::add(&mut md);
+    markdown_it::plugins::cmark::inline::link::add(&mut md);
+
+    assert_eq!(
+        md.render("[a![b](i)](u)"),
+        "<p>[a!<a href=\"i\">b</a>](u)</p>\n"
+    );
+    let bangs = format!("[a{}*b](u)", "!".repeat(2048));
+    assert_eq!(
+        md.render(&bangs),
+        format!("<p><a href=\"u\">a{}*b</a></p>\n", "!".repeat(2048))
+    );
 }
 
 #[test]

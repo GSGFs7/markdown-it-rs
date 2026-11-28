@@ -1,7 +1,7 @@
 //! Inline parsing state, source mapping, and nested parse sessions.
 
 use std::borrow::Cow;
-use std::cell::{OnceCell, RefCell, RefMut};
+use std::cell::{Cell, OnceCell, RefCell, RefMut};
 use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
@@ -15,6 +15,31 @@ use crate::document::{Document, NodeChildren, NodeId, Text};
 
 /// Hooks selected once per full source and shared by child sessions.
 type ScanHookCache<'a> = Cow<'a, OnceCell<Vec<ScanHook>>>;
+
+/// Lazily initialized scan cache and preflight flag shared across a root inline
+/// session and its children.
+#[derive(Clone, Default)]
+struct SharedScanSlot {
+    preflight_seen: Cell<bool>,
+    cache: OnceCell<Rc<RefCell<ScanLimitCache>>>,
+}
+
+impl SharedScanSlot {
+    fn from_cache(cache: Rc<RefCell<ScanLimitCache>>) -> Self {
+        Self {
+            preflight_seen: Cell::new(true),
+            cache: OnceCell::from(cache),
+        }
+    }
+}
+
+type SharedScanCache<'a> = Cow<'a, SharedScanSlot>;
+
+#[cold]
+#[inline(never)]
+fn new_scan_limit_cache() -> Rc<RefCell<ScanLimitCache>> {
+    Rc::new(RefCell::new(ScanLimitCache::default()))
+}
 
 /// Mutable state for one inline parsing session.
 ///
@@ -49,8 +74,8 @@ pub struct InlineState<'a> {
 
     pub(crate) inline_ext: InlineRootExtSet,
 
-    /// Nesting-limit decisions shared by nested boundary scans.
-    pub(crate) scan_limit_cache: Rc<RefCell<ScanLimitCache>>,
+    /// Nesting-limit decisions and shared caches, allocated lazily on first use.
+    scan_limit_cache: SharedScanCache<'a>,
 
     pub(crate) root_ext: Option<&'a RootExtSet>,
 
@@ -106,7 +131,7 @@ impl<'a> InlineState<'a> {
     /// Keep source-wide data here; range- or link-specific state belongs in
     /// session scratch. Drop the borrow before starting another session.
     pub fn shared_ext(&self) -> RefMut<'_, InlineRootExtSet> {
-        RefMut::map(self.scan_limit_cache.borrow_mut(), |cache| &mut cache.ext)
+        RefMut::map(self.scan_limit_cache().borrow_mut(), |cache| &mut cache.ext)
     }
 
     /// Register a callback to run after this session's pending text is flushed.
@@ -166,7 +191,7 @@ impl<'a> InlineState<'a> {
             mapping: Cow::Owned(mapping),
             depth: 0,
             inline_ext: InlineRootExtSet::new(),
-            scan_limit_cache: Rc::new(RefCell::new(ScanLimitCache::default())),
+            scan_limit_cache: Cow::Owned(SharedScanSlot::default()),
             root_ext,
             link_level: 0,
             suppress_bracket_links: false,
@@ -256,7 +281,7 @@ impl<'a> InlineState<'a> {
             mapping: Cow::Borrowed(self.mapping.as_ref()),
             depth,
             inline_ext: InlineRootExtSet::new(),
-            scan_limit_cache: Rc::clone(&self.scan_limit_cache),
+            scan_limit_cache: Cow::Borrowed(self.scan_limit_cache.as_ref()),
             root_ext: self.root_ext,
             link_level,
             suppress_bracket_links: self.suppress_bracket_links,
@@ -275,17 +300,44 @@ impl<'a> InlineState<'a> {
 
     /// Disable containers and switch to probe-scoped caches shared across
     /// pair probes.
-    pub(crate) fn suppress_containers_for_probe(&mut self) {
+    pub(in crate::parser::inline) fn suppress_containers_for_probe(&mut self) {
         if !self.suppress_inline_containers {
             let cache = self
-                .scan_limit_cache
+                .scan_limit_cache()
                 .borrow_mut()
                 .container_probe
-                .get_or_insert_with(|| Rc::new(RefCell::new(ScanLimitCache::default())))
+                .get_or_insert_with(new_scan_limit_cache)
                 .clone();
-            self.scan_limit_cache = cache;
+            self.scan_limit_cache = Cow::Owned(SharedScanSlot::from_cache(cache));
             self.suppress_inline_containers = true;
         }
+    }
+
+    #[inline]
+    pub(in crate::parser::inline) fn scan_limit_cache(&self) -> &Rc<RefCell<ScanLimitCache>> {
+        self.scan_limit_cache
+            .cache
+            .get_or_init(new_scan_limit_cache)
+    }
+
+    #[inline]
+    pub(in crate::parser::inline) fn scan_limit_cache_if_init(
+        &self,
+    ) -> Option<&Rc<RefCell<ScanLimitCache>>> {
+        self.scan_limit_cache.cache.get()
+    }
+
+    /// Whether link preflight should scan directly with `memchr` instead of
+    /// initializing the source-wide indexed cache. Marks the first preflight
+    /// in the shared scan slot so repeated probes on long sources build the
+    /// index once.
+    #[inline]
+    pub(in crate::parser::inline) fn try_direct_link_preflight(&self) -> bool {
+        if self.scan_limit_cache.cache.get().is_some() {
+            return false;
+        }
+        let first = !self.scan_limit_cache.preflight_seen.replace(true);
+        first || self.src.len() <= 256
     }
 
     /// Advance over one checked span without emitting nodes and without
@@ -295,8 +347,22 @@ impl<'a> InlineState<'a> {
     /// rules decline to match while `suppress_bracket_links` is set, so the
     /// link scanner owns nested link/image decisions instead of recursing
     /// through the normal dispatcher.
-    pub(crate) fn probe_token(&mut self) -> Option<usize> {
-        self.probe_token_until(|source| source.len())
+    pub(in crate::parser::inline) fn probe_token(&mut self) -> Option<usize> {
+        self.probe_token_inner(None, |source| source.len())
+            .map(|(len, _)| len)
+    }
+
+    /// Like [`probe_token`](Self::probe_token), but bounds literal-text scans to
+    /// `max_literal_len` bytes of [`remaining`](Self::remaining) so bytes past
+    /// the limit are never re-scanned; opaque constructs still see the full
+    /// window.
+    pub(in crate::parser::inline) fn probe_token_with_literal_limit(
+        &mut self,
+        max_literal_len: usize,
+    ) -> Option<usize> {
+        let limit = self.pos.saturating_add(max_literal_len).min(self.pos_max);
+        debug_assert!(self.src.is_char_boundary(limit));
+        self.probe_token_inner(Some(limit), |source| source.len())
             .map(|(len, _)| len)
     }
 
@@ -304,8 +370,17 @@ impl<'a> InlineState<'a> {
     /// offset returned by `literal_length`; opaque rules keep their full span.
     /// Also reports whether every attempted rule permits reuse of the result
     /// in pair probes, including rules that declined to match.
-    pub(crate) fn probe_token_until(
+    pub(in crate::parser::inline) fn probe_token_until(
         &mut self,
+        literal_length: impl FnOnce(&str) -> usize,
+    ) -> Option<(usize, bool)> {
+        self.probe_token_inner(None, literal_length)
+    }
+
+    #[inline]
+    fn probe_token_inner(
+        &mut self,
+        literal_max: Option<usize>,
         literal_length: impl FnOnce(&str) -> usize,
     ) -> Option<(usize, bool)> {
         if self.pos == self.pos_max {
@@ -320,11 +395,19 @@ impl<'a> InlineState<'a> {
             }
 
             reusable &= entry.pair_probe_reusable;
+            let saved_pos_max = self.pos_max;
+            if entry.literal
+                && let Some(limit) = literal_max
+                && limit < self.pos_max
+            {
+                self.pos_max = limit;
+            }
             let check = |state: &mut InlineState<'_>| entry.check.call(state);
             #[cfg(debug_assertions)]
             let matched = super::validation::check_inline(self, rule_index, check);
             #[cfg(not(debug_assertions))]
             let matched = check(self);
+            self.pos_max = saved_pos_max;
 
             if let Some(mut len) = matched {
                 check_progress(rule_index, self.remaining(), len);
@@ -357,7 +440,7 @@ impl<'a> InlineState<'a> {
     /// Same dispatch as [`probe_token`](Self::probe_token), but literal-text
     /// matches are declined so a boundary scanner can tell a construct apart
     /// from ordinary text without moving the cursor on failure.
-    pub(crate) fn probe_opaque_token(&mut self) -> Option<usize> {
+    pub(in crate::parser::inline) fn probe_opaque_token(&mut self) -> Option<usize> {
         if self.pos == self.pos_max {
             return None;
         }
@@ -388,7 +471,7 @@ impl<'a> InlineState<'a> {
     /// Advance syntax owned by a boundary scanner, retaining literal runs but
     /// ending them at opaque constructs. Session scratch remains available to
     /// subsequent checks (notably the code-span search cache).
-    pub(crate) fn advance_probe(&mut self, len: usize, literal: bool) {
+    pub(in crate::parser::inline) fn advance_probe(&mut self, len: usize, literal: bool) {
         if literal {
             self.push_text(self.pos, self.pos + len);
         } else {
@@ -471,9 +554,13 @@ impl<'a> InlineState<'a> {
 
     /// Whether a source-wide special scan has been abandoned.
     pub(crate) fn special_scan_disabled(&self) -> bool {
-        self.shared_ext()
-            .get::<SpecialScanState>()
-            .is_some_and(|state| state.disabled)
+        self.scan_limit_cache_if_init().is_some_and(|cache| {
+            cache
+                .borrow()
+                .ext
+                .get::<SpecialScanState>()
+                .is_some_and(|state| state.disabled)
+        })
     }
 
     /// Mark source-wide special scans as abandoned.
@@ -582,10 +669,11 @@ impl<'a> InlineState<'a> {
         let truncated = if self.depth > self.md.max_nesting {
             // At the nesting limit every scan is treated as truncated; record it
             // so later scans over the same window see the same cutoff.
-            self.scan_limit_cache.borrow_mut().truncated.insert(span);
+            self.scan_limit_cache().borrow_mut().truncated.insert(span);
             true
         } else {
-            self.scan_limit_cache.borrow().truncated.contains(&span)
+            self.scan_limit_cache_if_init()
+                .is_some_and(|cache| cache.borrow().truncated.contains(&span))
         };
         if truncated {
             let len = self.pos_max - self.pos;
@@ -683,11 +771,11 @@ struct SpecialScanState {
 /// end is part of every cutoff key so a truncated subrange does not affect a
 /// scan over a different range.
 #[derive(Debug, Default)]
-pub(crate) struct ScanLimitCache {
+pub(in crate::parser::inline) struct ScanLimitCache {
     /// Recognition context for probes with containers disabled.
     container_probe: Option<Rc<RefCell<ScanLimitCache>>>,
-    pub(crate) link_scan: super::helpers::full_link::LinkScanCache,
-    pub(crate) pair_scan: super::helpers::paired_span::PairScanCache,
+    pub(in crate::parser::inline) link_scan: super::helpers::full_link::LinkScanCache,
+    pub(in crate::parser::inline) pair_scan: super::helpers::paired_span::PairScanCache,
     link_close_positions: Option<Vec<usize>>,
     link_target_positions: Option<Vec<usize>>,
     truncated: HashSet<(usize, usize)>,
@@ -697,7 +785,12 @@ pub(crate) struct ScanLimitCache {
 
 impl ScanLimitCache {
     /// Whether a raw `]` exists in `start..end`. Built once per inline source.
-    pub(crate) fn has_link_close(&mut self, source: &str, start: usize, end: usize) -> bool {
+    pub(in crate::parser::inline) fn has_link_close(
+        &mut self,
+        source: &str,
+        start: usize,
+        end: usize,
+    ) -> bool {
         let positions = self
             .link_close_positions
             .get_or_insert_with(|| memchr::memchr_iter(b']', source.as_bytes()).collect());
@@ -706,7 +799,12 @@ impl ScanLimitCache {
     }
 
     /// Whether a raw `(` exists in `start..end`. Built once per inline source.
-    pub(crate) fn has_link_target(&mut self, source: &str, start: usize, end: usize) -> bool {
+    pub(in crate::parser::inline) fn has_link_target(
+        &mut self,
+        source: &str,
+        start: usize,
+        end: usize,
+    ) -> bool {
         let positions = self
             .link_target_positions
             .get_or_insert_with(|| memchr::memchr_iter(b'(', source.as_bytes()).collect());

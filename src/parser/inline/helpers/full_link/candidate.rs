@@ -5,25 +5,10 @@ use super::config::{
     LinkOptions,
     MarkdownLinkLabel,
 };
-use super::reference::ParseLinkResult;
+use super::scan::{ScanRetention, scan_candidate};
 use crate::document::{Document, NodeId};
 use crate::parser::inline::InlineState;
 use crate::reference::ReferenceMap;
-
-/// Parse one `[label](...)` / `[label][reference]` candidate.
-///
-/// This is the shared syntax behind links, images, and prefixed variants. The
-/// label is scanned first; the suffix then decides between an inline target and
-/// a reference using the same fallback rules as markdown-it's link rule.
-pub(super) fn scan_link_candidate(
-    context: &mut InlineState<'_>,
-    pos: usize,
-    enable_nested: bool,
-    references: Option<&ReferenceMap>,
-    fallback: InlineTargetFallback,
-) -> Option<ParseLinkResult> {
-    super::scan::scan_candidate(context, pos, enable_nested, fallback, references)
-}
 
 pub(super) fn link_check(
     context: &mut InlineState<'_>,
@@ -32,8 +17,15 @@ pub(super) fn link_check(
     fallback: InlineTargetFallback,
 ) -> Option<usize> {
     let references = context.root_ext.and_then(|ext| ext.get::<ReferenceMap>());
-    scan_link_candidate(context, offset, enable_nested, references, fallback)
-        .map(|candidate| candidate.end)
+    scan_candidate(
+        context,
+        offset,
+        enable_nested,
+        fallback,
+        references,
+        ScanRetention::Label,
+    )
+    .map(|candidate| candidate.end)
 }
 
 pub(super) fn link_run(
@@ -46,12 +38,13 @@ pub(super) fn link_run(
     // Parses [link](<to> "stuff") and other link forms (inline target or
     // reference), then parses the label as inline children.
     let references = state.root_ext.and_then(|ext| ext.get::<ReferenceMap>());
-    let candidate = scan_link_candidate(
+    let candidate = scan_candidate(
         state,
         offset,
         enable_nested,
-        references,
         options.inline_target_fallback,
+        references,
+        ScanRetention::None,
     )?;
     // We found the end of the link and know for a fact it's a valid link;
     // all that's left to do is to parse the label contents as inline children.

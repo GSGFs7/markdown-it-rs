@@ -58,7 +58,7 @@ pub fn add<const ENABLE_NESTED: bool>(
     });
     md.inline.add_rule::<LinkScanner<ENABLE_NESTED>>();
     if !md.inline.has_rule::<LinkScannerEnd>() {
-        md.inline.add_rule::<LinkScannerEnd>();
+        md.inline.add_pair_probe_reusable_rule::<LinkScannerEnd>();
     }
 }
 
@@ -79,7 +79,7 @@ pub(crate) fn add_prefix_with_options<const PREFIX: char, const ENABLE_NESTED: b
 ) -> crate::parser::inline::RuleBuilder<'_, crate::parser::inline::RuleEntry> {
     md.ext.insert(LinkCfg::<PREFIX> { factory, options });
     if !md.inline.has_rule::<LinkScannerEnd>() {
-        md.inline.add_rule::<LinkScannerEnd>();
+        md.inline.add_pair_probe_reusable_rule::<LinkScannerEnd>();
     }
     md.inline
         .add_rule::<LinkPrefixScanner<PREFIX, ENABLE_NESTED>>()

@@ -50,7 +50,7 @@ impl NodeRenderer<Softbreak> for SoftbreakRenderer {
 }
 
 pub fn add(md: &mut MarkdownIt) {
-    md.inline.add_rule::<NewlineScanner>();
+    md.inline.add_pair_probe_reusable_rule::<NewlineScanner>();
     md.add_renderer::<Hardbreak, _>("html", HardbreakRenderer);
     md.add_renderer::<Softbreak, _>("html", SoftbreakRenderer);
     md.add_renderer::<Hardbreak, _>("text", PlainTextBreakRenderer);

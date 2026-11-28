@@ -1,4 +1,4 @@
-use super::candidate::scan_link_candidate;
+use super::reference::ParseLinkResult;
 use super::target::{InlineLinkTarget, scan_inline_link_target, skip_link_spaces};
 use super::*;
 use crate::MarkdownIt;
@@ -6,6 +6,23 @@ use crate::document::NodeId;
 use crate::parser::inline::{InlineRule, InlineState};
 use crate::plugins::cmark::inline::link::Link;
 use crate::reference::ReferenceMap;
+
+fn scan_link_candidate(
+    context: &mut InlineState<'_>,
+    pos: usize,
+    enable_nested: bool,
+    references: Option<&ReferenceMap>,
+    fallback: InlineTargetFallback,
+) -> Option<ParseLinkResult> {
+    super::scan::scan_candidate(
+        context,
+        pos,
+        enable_nested,
+        fallback,
+        references,
+        super::scan::ScanRetention::Label,
+    )
+}
 
 // Register both brackets so the built-in text classifier stops at them.
 struct Bracket<const C: char>;
