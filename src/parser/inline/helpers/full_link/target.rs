@@ -23,13 +23,11 @@ pub(super) enum LinkTargetScan {
     Reject,
 }
 
-pub struct ParseLinkFragmentResult {
+pub(crate) struct ParseLinkFragmentResult {
     /// end position
-    pub pos: usize,
-    /// number of linebreaks inside
-    pub lines: usize,
+    pub(crate) pos: usize,
     /// parsed result
-    pub str: String,
+    pub(crate) str: String,
 }
 
 pub(crate) struct ParsedLinkFragment<'a> {
@@ -116,25 +114,14 @@ pub(crate) fn parse_link_destination_cow(
     }
 }
 
-/// Helper function used to parse `<href>` part of the links with optional brackets.
-pub fn parse_link_destination(
+/// Helper function used to parse `"title"` part of the links (with `'title'` or `(title)` alternative syntax).
+pub(crate) fn parse_link_title(
     str: &str,
     start: usize,
     max: usize,
 ) -> Option<ParseLinkFragmentResult> {
-    let parsed = parse_link_destination_cow(str, start, max)?;
-    Some(ParseLinkFragmentResult {
-        pos: parsed.pos,
-        lines: 0,
-        str: parsed.str.into_owned(),
-    })
-}
-
-/// Helper function used to parse `"title"` part of the links (with `'title'` or `(title)` alternative syntax).
-pub fn parse_link_title(str: &str, start: usize, max: usize) -> Option<ParseLinkFragmentResult> {
     let mut chars = str[start..max].chars();
     let mut pos = start + 1;
-    let mut lines = 0;
 
     let marker = match chars.next() {
         Some('"') => '"',
@@ -148,7 +135,6 @@ pub fn parse_link_title(str: &str, start: usize, max: usize) -> Option<ParseLink
             Some(ch) if ch == marker => {
                 return Some(ParseLinkFragmentResult {
                     pos: pos + 1,
-                    lines,
                     str: unescape_all(&str[start + 1..pos]).into_owned(),
                 });
             }
@@ -157,22 +143,10 @@ pub fn parse_link_title(str: &str, start: usize, max: usize) -> Option<ParseLink
             }
             Some('\n') => {
                 pos += 1;
-                lines += 1;
             }
             Some('\\') => {
                 let x = chars.next()?;
                 pos += 1 + x.len_utf8();
-                if x == '\n' {
-                    // [foo]: /url "
-                    // hello
-                    // \
-                    // world
-                    // "
-                    //
-                    // physical line break, must be recorded
-                    // otherwise, some problems may occur during parsing
-                    lines += 1;
-                }
             }
             Some(x) => {
                 pos += x.len_utf8();

@@ -7,7 +7,7 @@ use markdown_it::parser::inline::{InlineParserRule, InlineRule, InlineState};
 struct ConsumeBlock;
 impl BlockRule for ConsumeBlock {
     fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
-        (state.get_line(state.line) == "hide").then_some((None, 1))
+        (state.get_line(state.line()) == "hide").then_some((None, 1))
     }
 }
 
@@ -105,4 +105,27 @@ fn warmed_parser_observes_runtime_settings_and_replaced_engines() {
     md.block = empty.block;
     md.inline = empty.inline;
     assert_eq!(md.render("**x**"), "**x**\n");
+}
+
+#[test]
+fn warmed_parser_observes_reordered_rules_and_config_changes() {
+    let mut md = MarkdownIt::empty();
+    md.inline.add_rule::<Replace<'%', false>>();
+    md.inline.add_rule::<Replace<'%', true>>();
+    assert_eq!(md.render("%"), "first\n");
+
+    // Remove and re-insert with opposite precedence after a warm parse.
+    md.inline.remove_rule::<Replace<'%', true>>();
+    md.inline
+        .add_rule::<Replace<'%', true>>()
+        .before::<Replace<'%', false>>();
+    assert_eq!(md.render("%"), "second\n");
+
+    // Mutable parser settings take effect immediately after prior parses.
+    let mut cmark = MarkdownIt::new();
+    assert_eq!(cmark.render("  # heading"), "<h1>heading</h1>\n");
+    cmark.max_indent = 2;
+    assert_eq!(cmark.render("  # heading"), "<p># heading</p>\n");
+    cmark.render_options.xhtml_out = true;
+    assert_eq!(cmark.render("a  \nb"), "<p>a<br />\nb</p>\n");
 }

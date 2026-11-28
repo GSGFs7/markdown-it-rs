@@ -220,7 +220,7 @@ impl MarkdownIt {
     /// # Panics
     ///
     /// Panics if `T` is already registered, directly or via an alias.
-    pub fn add_rule<T: CoreRule + Default>(&mut self) -> RuleBuilder<'_, CoreRuleRunner> {
+    pub fn add_rule<T: CoreRule + Default>(&mut self) -> RuleBuilder<'_> {
         self.add_rule_instance(T::default())
     }
 
@@ -231,7 +231,7 @@ impl MarkdownIt {
     /// # Panics
     ///
     /// Panics if `T` is already registered, directly or via an alias.
-    pub fn add_rule_instance<T: CoreRule>(&mut self, rule: T) -> RuleBuilder<'_, CoreRuleRunner> {
+    pub fn add_rule_instance<T: CoreRule>(&mut self, rule: T) -> RuleBuilder<'_> {
         assert!(
             !self.has_rule::<T>(),
             "core rule type is already registered: {:?}",
@@ -271,7 +271,7 @@ impl MarkdownIt {
         &mut self,
         mark: RuleMark,
         run: impl Fn(&mut CoreState<'_>) + Send + Sync + 'static,
-    ) -> RuleBuilder<'_, CoreRuleRunner> {
+    ) -> RuleBuilder<'_> {
         assert!(
             !self.ruler.contains(mark.clone()),
             "dynamic core rule mark is already registered: {mark:?}"

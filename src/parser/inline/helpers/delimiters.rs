@@ -5,18 +5,18 @@ use crate::common::utils::{is_markdown_whitespace, is_punct_char};
 
 #[derive(Debug, Clone, Copy)]
 /// Classification of one emphasis delimiter run.
-pub struct DelimiterRun {
+pub(crate) struct DelimiterRun {
     /// Starting marker character.
-    pub marker: char,
+    pub(crate) marker: char,
 
     /// Boolean flag that determines if this delimiter could open an emphasis.
-    pub can_open: bool,
+    pub(crate) can_open: bool,
 
     /// Boolean flag that determines if this delimiter could open an emphasis.
-    pub can_close: bool,
+    pub(crate) can_close: bool,
 
     /// Total length of scanned delimiters.
-    pub length: usize,
+    pub(crate) length: usize,
 }
 
 impl DelimiterRun {

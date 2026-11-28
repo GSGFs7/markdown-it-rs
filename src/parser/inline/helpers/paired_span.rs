@@ -1,75 +1,8 @@
-//! Scan boundaries of custom paired syntax such as `{{value}}` or `[[text]]`.
+//! Internal boundary scanner for custom paired syntax such as `{{value}}` or
+//! `[[text]]`.
 //!
-//! [`scan`] returns UTF-8 byte offsets into its input and keeps the body verbatim.
-//! It does not decode escapes or interpret Markdown — a closer inside a code span
-//! still closes the span. Whether the body is kept literal or parsed as inline
-//! children is up to the caller. Inline containers use the contextual scanner
-//! instead, which skips matched inline constructs and never probes containers.
-//!
-//! Use this helper when:
-//!
-//! - the opening and closing markers are arbitrary strings and may differ;
-//! - the body may stay literal or be parsed as inline children;
-//! - you need escape, nesting, empty-body, or line-break policies.
-//!
-//! Prefer [`code_pair`], [`emph_pair`], or [`full_link`] when the syntax matches
-//! code spans, emphasis-like delimiters, or links. `paired_span` only scans, so
-//! call it from a plugin's low-level parse callback.
-//!
-//! [`code_pair`]: crate::parser::inline::helpers::code_pair
-//! [`emph_pair`]: crate::parser::inline::helpers::emph_pair
-//! [`full_link`]: crate::parser::inline::helpers::full_link
-//!
-//! A literal leaf:
-//!
-//! ```rust
-//! use markdown_it::parser::inline::helpers::paired_span::{
-//!     EscapePolicy, PairOptions,
-//! };
-//! use markdown_it::plugin::PluginSpec;
-//! use markdown_it::MarkdownIt;
-//!
-//! #[derive(Debug)]
-//! struct Variable(String);
-//!
-//! let options = PairOptions::new("{{", "}}").escape(EscapePolicy::Backslash);
-//! let plugin = PluginSpec::new("variable")
-//!     .inline_leaf::<Variable>("variable")
-//!     .marker('{')
-//!     .parse(move |cx| {
-//!         let matched = cx.scan_pair(&options)?;
-//!         let value = Variable(cx.remaining_slice(matched.body)?.to_owned());
-//!         cx.advance_bytes(matched.consumed).then_some(value)
-//!     })
-//!     .render_html(|value, html| { html.element("code").text(&value.0); })
-//!     .finish();
-//! let md = MarkdownIt::builder().plugin(plugin).build();
-//! assert_eq!(md.render("{{*something*}}"), "<p><code>*something*</code></p>\n");
-//! ```
-//!
-//! A container whose body is parsed as Markdown:
-//!
-//! ```rust
-//! use markdown_it::parser::inline::helpers::paired_span::PairOptions;
-//! use markdown_it::plugin::PluginSpec;
-//! use markdown_it::MarkdownIt;
-//!
-//! #[derive(Debug)]
-//! struct Boxed;
-//!
-//! let options = PairOptions::new("[[", "]]");
-//! let plugin = PluginSpec::new("boxed")
-//!     .inline_container::<Boxed>("boxed")
-//!     .marker('[')
-//!     .parse(move |cx| {
-//!         cx.consume_part(&options)?;
-//!         Some(Boxed)
-//!     })
-//!     .html_tag("span")
-//!     .finish();
-//! let md = MarkdownIt::builder().plugin(plugin).build();
-//! assert_eq!(md.render("[[*something*]]"), "<p><span><em>something</em></span></p>\n");
-//! ```
+//! Public configuration and match types ([`PairOptions`], [`EscapePolicy`],
+//! [`NestingPolicy`], [`PairMatch`]) are re-exported from [`crate::plugin`].
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -79,32 +12,100 @@ use std::rc::Rc;
 use crate::parser::inline::InlineState;
 use crate::parser::inline::state::ScanLimitCache;
 
-/// Backslash handling when recognizing markers in the body.
+/// Backslash escape policy for [`PairOptions::escape`].
+///
+/// Controls whether preceding backslashes prevent a marker inside the body from
+/// opening a nested span or closing the current span. Backslashes are preserved
+/// verbatim in the matched body.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum EscapePolicy {
-    /// Backslashes are literal.
+    /// Backslashes are literal and never escape markers.
     #[default]
     None,
-    /// A marker is escaped by an odd run of preceding backslashes.
-    /// Backslashes are preserved in the body. Markers consume atomically, so
-    /// their own trailing backslashes do not escape the next body character.
+    /// A marker preceded by an odd run of backslashes is treated as literal.
+    ///
+    /// Backslashes remain in the body; markers consume atomically, so trailing
+    /// backslashes inside a marker never escape the following body byte.
     Backslash,
 }
 
-/// Whether nested openers must be balanced.
+/// Nesting policy for [`PairOptions::nesting`].
+///
+/// Controls whether matching openers inside the body must be balanced before a
+/// closer ends the span.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum NestingPolicy {
-    /// The first unescaped closer ends the span.
+    /// The first unescaped closer ends the span without balancing openers.
     #[default]
     None,
-    /// Balance nested occurrences of the same marker pair.
+    /// Balance nested occurrences of the same opening and closing markers.
+    ///
+    /// Requires non-overlapping markers (neither marker may be a prefix of the
+    /// other).
     SamePair,
 }
 
-/// Options for scanning a paired span.
+/// Boundary-scanning options for custom paired inline syntax such as `{{value}}`
+/// or `[[text]]`.
 ///
-/// Defaults: no escaping or nesting, empty body allowed, line breaks forbidden.
-/// Fields are private, so the options are always valid.
+/// Pass to [`InlinePluginState::scan_pair`](crate::plugin::InlinePluginState::scan_pair) /
+/// [`consume_pair`](crate::plugin::InlinePluginState::consume_pair) for literal
+/// inline leaves, or to
+/// [`InlineContainerState::consume_part`](crate::plugin::InlineContainerState::consume_part)
+/// for containers whose body is parsed as Markdown children (skipping matched
+/// inline constructs such as code spans).
+///
+/// Defaults: [`EscapePolicy::None`], [`NestingPolicy::None`], empty bodies
+/// allowed, line breaks forbidden.
+///
+/// # Examples
+///
+/// A literal leaf with backslash escaping:
+///
+/// ```rust
+/// use markdown_it::MarkdownIt;
+/// use markdown_it::plugin::{EscapePolicy, PairOptions, PluginSpec};
+///
+/// #[derive(Debug)]
+/// struct Variable(String);
+///
+/// let options = PairOptions::new("{{", "}}").escape(EscapePolicy::Backslash);
+/// let plugin = PluginSpec::new("variable")
+///     .inline_leaf::<Variable>("variable")
+///     .marker('{')
+///     .parse(move |cx| {
+///         let matched = cx.scan_pair(&options)?;
+///         let value = Variable(cx.remaining_slice(matched.body)?.to_owned());
+///         cx.advance_bytes(matched.consumed).then_some(value)
+///     })
+///     .render_html(|value, html| { html.element("code").text(&value.0); })
+///     .finish();
+/// let md = MarkdownIt::builder().plugin(plugin).build();
+/// assert_eq!(md.render("{{*something*}}"), "<p><code>*something*</code></p>\n");
+/// ```
+///
+/// A container whose body is parsed as Markdown:
+///
+/// ```rust
+/// use markdown_it::MarkdownIt;
+/// use markdown_it::plugin::{PairOptions, PluginSpec};
+///
+/// #[derive(Debug)]
+/// struct Boxed;
+///
+/// let options = PairOptions::new("[[", "]]");
+/// let plugin = PluginSpec::new("boxed")
+///     .inline_container::<Boxed>("boxed")
+///     .marker('[')
+///     .parse(move |cx| {
+///         cx.consume_part(&options)?;
+///         Some(Boxed)
+///     })
+///     .html_tag("span")
+///     .finish();
+/// let md = MarkdownIt::builder().plugin(plugin).build();
+/// assert_eq!(md.render("[[*something*]]"), "<p><span><em>something</em></span></p>\n");
+/// ```
 #[derive(Debug, Clone, Copy)]
 pub struct PairOptions<'a> {
     open: &'a str,
@@ -181,7 +182,10 @@ impl<'a> PairOptions<'a> {
     }
 }
 
-/// A matched span. Offsets are byte offsets into the input of [`scan`].
+/// Byte offsets returned by scanning a [`PairOptions`] span.
+///
+/// Both `body` and `consumed` are UTF-8 byte offsets relative to the
+/// `remaining()` slice at the time of the scan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairMatch {
     /// Body between the outer markers, verbatim (whitespace and escapes included).
@@ -195,7 +199,7 @@ pub struct PairMatch {
 /// Returns `None` if the opener is missing, the pair is unclosed, a line break
 /// is forbidden, or an empty body is forbidden. The opening marker is matched
 /// literally; if escapes should apply to it, the caller must check beforehand.
-pub fn scan(src: &str, options: &PairOptions<'_>) -> Option<PairMatch> {
+pub(crate) fn scan(src: &str, options: &PairOptions<'_>) -> Option<PairMatch> {
     let newline_forbidden = !options.allow_line_breaks;
     if !src.starts_with(options.open) || (newline_forbidden && options.open.contains(['\r', '\n']))
     {

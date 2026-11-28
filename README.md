@@ -54,8 +54,7 @@ You can add plugins to it using a declarative high-level API.
 
 ```rust
 use markdown_it::MarkdownIt;
-use markdown_it::parser::inline::helpers::paired_span::{EscapePolicy, PairOptions};
-use markdown_it::plugin::PluginSpec;
+use markdown_it::plugin::{EscapePolicy, PairOptions, PluginSpec};
 
 #[derive(Debug)]
 struct Spoiler;

@@ -5,9 +5,9 @@ use crate::document::{Document, Root};
 /// Shared state passed to core rules.
 pub struct CoreState<'a> {
     /// Source after input normalization.
-    pub source: &'a str,
+    pub(crate) source: &'a str,
     /// Parser configuration and rules.
-    pub md: &'a MarkdownIt,
+    pub(crate) md: &'a MarkdownIt,
     /// Document built by the preceding rules.
     pub document: &'a mut Document,
 }
@@ -19,6 +19,16 @@ impl<'a> CoreState<'a> {
             md,
             document,
         }
+    }
+
+    /// Normalized Markdown source for this parse.
+    pub fn source(&self) -> &'a str {
+        self.source
+    }
+
+    /// Parser instance that owns this core rule.
+    pub fn markdown_it(&self) -> &'a MarkdownIt {
+        self.md
     }
 
     /// Cross-block storage shared with inline parsing.

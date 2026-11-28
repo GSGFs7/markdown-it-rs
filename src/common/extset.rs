@@ -118,7 +118,9 @@ impl SessionExtStorage {
             }
             Self::Two([e0, e1]) if e0.0 == key || e1.0 == key => {
                 let first = e0.0 == key;
-                let Self::Two([e0, e1]) = self else { unreachable!() };
+                let Self::Two([e0, e1]) = self else {
+                    unreachable!()
+                };
                 let target = if first { &mut e0.1 } else { &mut e1.1 };
                 return target.downcast_mut::<T>().unwrap();
             }

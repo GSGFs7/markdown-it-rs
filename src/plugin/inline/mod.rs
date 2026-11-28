@@ -9,3 +9,9 @@ pub use self::container::{InlineContainerBuilder, InlineContainerPart, InlineCon
 pub use self::leaf::InlineLeafBuilder;
 pub use self::pair::{InlinePairBuilder, PairDelimiter};
 pub use self::state::InlinePluginState;
+pub use crate::parser::inline::helpers::paired_span::{
+    EscapePolicy,
+    NestingPolicy,
+    PairMatch,
+    PairOptions,
+};

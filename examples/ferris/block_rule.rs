@@ -18,7 +18,7 @@ impl BlockRule for FerrisBlockScanner {
     // This is a custom function that will be invoked on every line
     // in a block context.
     //
-    // It should get a line number `state.line` and report if your
+    // It should get a line number `state.line()` and report if your
     // custom structure appears there.
     //
     // If custom structure is found, it:
@@ -31,8 +31,8 @@ impl BlockRule for FerrisBlockScanner {
     // cursor or existing nodes from this implementation.
     //
     fn run(state: &mut BlockState) -> Option<(Option<NodeId>, usize)> {
-        // get contents of a line number `state.line` and check it
-        let line = state.get_line(state.line).trim();
+        // get contents of a line number `state.line()` and check it
+        let line = state.get_line(state.line()).trim();
         if !line.starts_with(CRAB_CLAW) {
             return None;
         }

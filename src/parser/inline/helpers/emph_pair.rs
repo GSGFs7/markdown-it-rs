@@ -1,43 +1,11 @@
-//! Fixed-length paired delimiters, such as `*emphasis*` and `~~strikethrough~~`.
+//! Internal helper for fixed-length paired delimiters such as `*emphasis*` and
+//! `~~strikethrough~~`.
 //!
-//! Common uses include:
-//!
-//!  - `*emphasis*` or `_emphasis_` -> `<em>emphasis</em>`
-//!  - `**strong**` or `__strong__` -> `<strong>strong</strong>`
-//!  - `~~strikethrough~~` -> `<s>strikethrough</s>`
-//!  - `==marked==` -> `<mark>marked</mark>`
-//!  - `++inserted++` -> `<ins>inserted</ins>`
-//!  - `~subscript~` -> `<sub>subscript</sub>`
-//!  - `^superscript^` -> `<sup>superscript</sup>`
-//!
-//! Register a custom pair with [add_with]:
-//!  - `MARKER`: delimiter character
-//!  - `LENGTH`: delimiter length (1–3)
-//!  - `CAN_SPLIT_WORD`: allow pairs inside words. For example, CommonMark treats
-//!    `foo*bar*baz` as emphasis but not `foo_bar_baz`.
-//!  - `md`: parser instance
-//!  - `f`: returns the node to create
-//!
-//! Superscript example:
-//!
-//! ```rust
-//! use markdown_it::parser::inline::helpers::emph_pair;
-//! use markdown_it::MarkdownIt;
-//! use markdown_it::document::{NodeId, Node};
-//! use markdown_it::render::{NodeRenderer, RenderContext, Writer};
-//! #[derive(Debug)]
-//! struct Superscript;
-//! struct CustomRenderer;
-//! impl NodeRenderer<Superscript> for CustomRenderer {
-//!     fn render(&self, node: &Node, _: &Superscript, ctx: &mut RenderContext<'_>, out: &mut Writer) {
-//!         out.write_str("<sup>"); ctx.render_children(node.id(), out); out.write_str("</sup>");
-//!     }
-//! }
-//! let md = &mut MarkdownIt::empty();
-//! emph_pair::add_with::<'^', 1, true>(md, |document| document.create_node(Superscript));
-//! md.add_renderer::<Superscript, _>("html", CustomRenderer);
-//! assert_eq!(md.render("e^iπ^+1=0").trim(), "e<sup>iπ</sup>+1=0");
-//! ```
+//! External plugins should use [`PluginSpec::inline_pair`](crate::plugin::PluginSpec::inline_pair).
+//! Internally, register a pair with [`add_with`] or [`add_with_factory`]:
+//! - `MARKER`: delimiter character
+//! - `LENGTH`: delimiter length (1–3)
+//! - `CAN_SPLIT_WORD`: allow pairs inside words (e.g. `foo*bar*baz` vs `foo_bar_baz`)
 //!
 //! These rules run after most inline rules, so `` *foo`bar*baz` `` parses as
 //! `*foo<code>bar*baz</code>`.
@@ -54,7 +22,7 @@ use crate::parser::inline::{InlineParserRule, InlineRule, InlineState};
 
 // --- pub ---
 
-pub fn add_with<const MARKER: char, const LENGTH: u8, const CAN_SPLIT_WORD: bool>(
+pub(crate) fn add_with<const MARKER: char, const LENGTH: u8, const CAN_SPLIT_WORD: bool>(
     md: &mut MarkdownIt,
     f: fn(&mut Document) -> NodeId,
 ) {
@@ -65,7 +33,7 @@ pub fn add_with<const MARKER: char, const LENGTH: u8, const CAN_SPLIT_WORD: bool
 ///
 /// All lengths of a marker must agree on `CAN_SPLIT_WORD`. Captured factories
 /// cannot replace an already registered length.
-pub fn add_with_factory<const MARKER: char, const LENGTH: u8, const CAN_SPLIT_WORD: bool>(
+pub(crate) fn add_with_factory<const MARKER: char, const LENGTH: u8, const CAN_SPLIT_WORD: bool>(
     md: &mut MarkdownIt,
     factory: impl Fn(&mut Document) -> NodeId + Send + Sync + 'static,
 ) {
@@ -202,8 +170,7 @@ fn register<const MARKER: char, const LENGTH: u8, const CAN_SPLIT_WORD: bool>(
 
 // --- scanner ---
 
-#[doc(hidden)]
-pub struct EmphPairScanner<const MARKER: char, const CAN_SPLIT_WORD: bool>;
+pub(crate) struct EmphPairScanner<const MARKER: char, const CAN_SPLIT_WORD: bool>;
 
 impl<const MARKER: char, const CAN_SPLIT_WORD: bool> InlineRule
     for EmphPairScanner<MARKER, CAN_SPLIT_WORD>
@@ -270,20 +237,19 @@ impl<const MARKER: char, const CAN_SPLIT_WORD: bool> InlineRule
 }
 
 #[derive(Debug, Clone, Copy)]
-#[doc(hidden)]
-pub struct EmphMarker {
+pub(crate) struct EmphMarker {
     // Delimiter character.
-    pub marker: char,
+    pub(crate) marker: char,
 
     // Length of the delimiter run.
-    pub length: usize,
+    pub(crate) length: usize,
 
     // Delimiters not yet matched.
-    pub remaining: usize,
+    pub(crate) remaining: usize,
 
     // Whether this run can open or close a pair.
-    pub open: bool,
-    pub close: bool,
+    pub(crate) open: bool,
+    pub(crate) close: bool,
 }
 
 impl EmphMarker {

@@ -52,6 +52,8 @@ pub(super) fn link_run(
     // Parse the label directly (extensions survive) before allocating the node.
     let children = match options.label_context {
         LabelContext::Independent => state.parse_child_at(label_range.clone(), 0, 0, |label| {
+            label.markdown_link_depth = 0;
+            label.html_link_depth = 0;
             label
                 .inline_ext
                 .insert(super::super::delimiters::EmphasisSourceStart(label.pos));
@@ -66,6 +68,7 @@ pub(super) fn link_run(
                 state.depth.saturating_add(1),
                 child_link_level,
                 |label| {
+                    label.markdown_link_depth = label.markdown_link_depth.saturating_add(1);
                     label.inline_ext.insert(MarkdownLinkLabel);
                 },
             )

@@ -20,7 +20,7 @@ pub struct PairDelimiter<const MARKER: char, const LENGTH: u8, const SPLIT: bool
 /// Builds one emphasis-style inline pair inside a [`PluginSpec`].
 ///
 /// A pair contains parsed inline children, using the same delimiter
-/// scanner and matching algorithm as [`emph_pair`](crate::parser::inline::helpers::emph_pair).
+/// scanner and matching algorithm as CommonMark emphasis.
 /// [`delimiter`](Self::delimiter), [`value`](Self::value) and
 /// a renderer ([`html_tag`](Self::html_tag), [`render_html`](Self::render_html),
 /// [`render_text`](Self::render_text) or [`render_with`](Self::render_with)) are

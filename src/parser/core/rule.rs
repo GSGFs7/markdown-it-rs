@@ -14,7 +14,7 @@ type RunFn = dyn Fn(&mut CoreState<'_>) + Send + Sync;
 
 /// Type-erased core rule stored in the ruler.
 #[derive(Clone)]
-pub struct CoreRuleRunner {
+pub(crate) struct CoreRuleRunner {
     run: Arc<RunFn>,
 }
 
@@ -41,4 +41,4 @@ impl fmt::Debug for CoreRuleRunner {
     }
 }
 
-crate::parser::rule::rule_builder!(CoreRule);
+crate::parser::rule::rule_builder!(CoreRule, CoreRuleRunner);

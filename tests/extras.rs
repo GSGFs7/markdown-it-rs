@@ -170,9 +170,10 @@ mod markdown_it_rs_extras {
         struct MyBlockRule;
         impl BlockRule for MyBlockRule {
             fn run(state: &mut BlockState) -> Option<(Option<NodeId>, usize)> {
+                let parent = state.parent_node();
                 let err = state
                     .document
-                    .node_mut(state.node)
+                    .node_mut(parent)
                     .ext_mut()
                     .get_or_insert_default::<NodeErrors>();
                 err.0.push("block");

@@ -37,10 +37,6 @@ pub struct Definition {
 pub struct ReferenceScanner;
 
 impl BlockState<'_> {
-    fn markdown_it(&self) -> &MarkdownIt {
-        self.md
-    }
-
     fn start_line(&self) -> Option<(usize, &str)> {
         if self.line_indent(self.line) >= self.md.max_indent {
             return None;
@@ -281,14 +277,12 @@ fn parse_reference_title(
     };
 
     let mut pos = start + 1;
-    let mut lines = 0;
 
     loop {
         let ch = str[pos..].chars().next()?;
         if ch == marker {
             return Some(full_link::ParseLinkFragmentResult {
                 pos: pos + ch.len_utf8(),
-                lines,
                 str: unescape_all(&str[start + 1..pos]).into_owned(),
             });
         }
@@ -297,7 +291,6 @@ fn parse_reference_title(
             '(' if marker == ')' => return None,
             '\n' => {
                 pos += 1;
-                lines += 1;
                 if pos == str.len() && !append_next_reference_line(state, next_line, str) {
                     return None;
                 }
@@ -306,11 +299,11 @@ fn parse_reference_title(
                 pos += 1;
                 let escaped = str[pos..].chars().next()?;
                 pos += escaped.len_utf8();
-                if escaped == '\n' {
-                    lines += 1;
-                    if pos == str.len() && !append_next_reference_line(state, next_line, str) {
-                        return None;
-                    }
+                if escaped == '\n'
+                    && pos == str.len()
+                    && !append_next_reference_line(state, next_line, str)
+                {
+                    return None;
                 }
             }
             _ => pos += ch.len_utf8(),

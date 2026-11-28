@@ -7,6 +7,13 @@ use crate::parser::inline::{InlineRule, InlineState};
 use crate::plugins::cmark::inline::link::Link;
 use crate::reference::ReferenceMap;
 
+fn add_prefix<const PREFIX: char, const ENABLE_NESTED: bool>(
+    md: &mut MarkdownIt,
+    factory: fn(&mut Document, Option<String>, Option<String>) -> NodeId,
+) {
+    add_prefix_with_options::<PREFIX, ENABLE_NESTED>(md, LinkOptions::default(), factory);
+}
+
 fn scan_link_candidate(
     context: &mut InlineState<'_>,
     pos: usize,
@@ -69,7 +76,7 @@ const LABELS: &[&str] = &[
 fn utf8_parser<const PREFIX: char>() -> MarkdownIt {
     let mut md = MarkdownIt::empty();
     crate::plugins::cmark::add(&mut md);
-    super::add_prefix::<PREFIX, true>(&mut md, |document, href, title| {
+    add_prefix::<PREFIX, true>(&mut md, |document, href, title| {
         document.create_node(Link {
             url: href.unwrap_or_default(),
             title,

@@ -407,9 +407,6 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
             .checked_add(body_lines)
             .expect("block container body end overflowed");
         let node = state.document.create_node(value);
-
-        let old_node = std::mem::replace(&mut state.node, node);
-        let old_line_max = state.line_max;
         let old_blk_indent = state.blk_indent;
         // Never let the declared indent outdent a non-empty body line: nested
         // tokenization would stop there while the container still consumed the
@@ -423,20 +420,14 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
             .min()
             .unwrap_or(content_indent);
         let content_indent = content_indent.min(available_indent);
-        state.blk_indent = old_blk_indent
+        let body_indent = old_blk_indent
             .checked_add(content_indent)
             .expect("block container content indent overflowed");
 
-        state.line = body_start;
-        state.line_max = body_end;
         if body_lines > 0 {
-            state.tokenize_nested();
+            let _ =
+                state.tokenize_nested_range_with_indent(node, body_start..body_end, body_indent);
         }
-
-        state.line = start;
-        state.line_max = old_line_max;
-        state.blk_indent = old_blk_indent;
-        let node = std::mem::replace(&mut state.node, old_node);
         Some((Some(node), total))
     }
 }

@@ -1,8 +1,13 @@
 use std::ops::Range;
 
 use markdown_it::MarkdownIt;
-use markdown_it::parser::inline::helpers::paired_span::{EscapePolicy, NestingPolicy, PairOptions};
-use markdown_it::plugin::{InlineContainerPart, PluginSpec};
+use markdown_it::plugin::{
+    EscapePolicy,
+    InlineContainerPart,
+    NestingPolicy,
+    PairOptions,
+    PluginSpec,
+};
 
 #[derive(Debug)]
 struct Annotation;

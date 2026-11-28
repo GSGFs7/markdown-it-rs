@@ -284,10 +284,7 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
     ///
     /// ```
     /// use markdown_it::MarkdownIt;
-    /// use markdown_it::parser::inline::helpers::paired_span::{
-    ///     EscapePolicy, NestingPolicy, PairOptions,
-    /// };
-    /// use markdown_it::plugin::PluginSpec;
+    /// use markdown_it::plugin::{EscapePolicy, NestingPolicy, PairOptions, PluginSpec};
     ///
     /// #[derive(Debug)]
     /// struct Annotation;

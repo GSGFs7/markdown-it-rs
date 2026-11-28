@@ -14,8 +14,8 @@
 //!
 //! [`PluginSpec`]: crate::plugin::PluginSpec
 
-pub mod code_pair;
-pub mod delimiters;
-pub mod emph_pair;
-pub mod full_link;
-pub mod paired_span;
+pub(crate) mod code_pair;
+pub(crate) mod delimiters;
+pub(crate) mod emph_pair;
+pub(crate) mod full_link;
+pub(crate) mod paired_span;

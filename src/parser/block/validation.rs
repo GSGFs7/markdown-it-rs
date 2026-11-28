@@ -42,7 +42,7 @@ pub(super) fn check_block(
 
 #[derive(Debug, PartialEq)]
 struct BlockCheckSnapshot {
-    cursor: (usize, usize, usize, Option<u32>, u32, bool),
+    cursor: (usize, usize, usize, usize, Option<u32>, u32, bool),
     current_line: Option<(usize, usize, usize, i32)>,
     node_name: &'static str,
     arena_len: usize,
@@ -58,6 +58,7 @@ impl BlockCheckSnapshot {
         Self {
             cursor: (
                 state.line,
+                state.line_min,
                 state.line_max,
                 state.blk_indent,
                 state.list_indent,

@@ -27,8 +27,10 @@ pub trait BlockRule: 'static {
     /// as a paragraph.
     ///
     /// The default reuses [`run`](BlockRule::run) and discards its node, which
-    /// is fine for pass-through constructs; override it when `run` has side
-    /// effects or a match cannot interrupt a paragraph.
+    /// is fine for side-effect-free constructs; it does **not** undo writes to
+    /// `state.document` or `state.root_ext_mut()` (including writes by nested
+    /// child rules). Override it when `run` or its nested children have side
+    /// effects or when a match cannot interrupt a paragraph.
     fn check(state: &mut BlockState<'_>) -> Option<()> {
         let (node, _) = Self::run(state)?;
         if let Some(node) = node {
@@ -46,4 +48,4 @@ pub trait BlockRule: 'static {
     fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)>;
 }
 
-rule_builder!(BlockRule);
+rule_builder!(BlockRule, crate::parser::block::BlockRuleFns);

@@ -109,11 +109,11 @@ fn core_rules_receive_document_source_and_current_parser_configuration() {
     struct ContextRule(Arc<Mutex<Vec<(String, bool)>>>);
     impl CoreRule for ContextRule {
         fn run(&self, state: &mut CoreState<'_>) {
-            assert_eq!(state.source.as_ptr(), state.document.source().as_ptr());
-            self.0
-                .lock()
-                .unwrap()
-                .push((state.source.to_owned(), state.md.render_options.xhtml_out));
+            assert_eq!(state.source().as_ptr(), state.document.source().as_ptr());
+            self.0.lock().unwrap().push((
+                state.source().to_owned(),
+                state.markdown_it().render_options.xhtml_out,
+            ));
         }
     }
 

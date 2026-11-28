@@ -101,6 +101,7 @@ impl InlineRule for HtmlInlineScanner {
             .link_level
             .checked_add(matched.link_level_delta)
             .expect("check link level overflow");
+        update_html_link_depth(state, matched.html_link_delta);
         Some(matched.consumed)
     }
 
@@ -108,6 +109,7 @@ impl InlineRule for HtmlInlineScanner {
         let matched = scan_html_inline(state)?;
 
         state.link_level += matched.link_level_delta;
+        update_html_link_depth(state, matched.html_link_delta);
 
         let (source, document) = state.remaining_and_document();
 
@@ -118,9 +120,18 @@ impl InlineRule for HtmlInlineScanner {
     }
 }
 
+fn update_html_link_depth(state: &mut InlineState<'_>, delta: i32) {
+    if delta > 0 {
+        state.html_link_depth = state.html_link_depth.saturating_add(delta as u32);
+    } else if delta < 0 {
+        state.html_link_depth = state.html_link_depth.saturating_sub(delta.unsigned_abs());
+    }
+}
+
 struct HtmlInlineMatch {
     consumed: usize,
     link_level_delta: i32,
+    html_link_delta: i32,
 }
 
 fn scan_html_inline(state: &mut InlineState<'_>) -> Option<HtmlInlineMatch> {
@@ -145,9 +156,20 @@ fn scan_html_inline(state: &mut InlineState<'_>) -> Option<HtmlInlineMatch> {
     };
 
     let capture = &state.src[pos..end];
+    let link_level_delta = anchor_delta(capture);
+    let html_link_delta = if link_level_delta != 0 {
+        link_level_delta
+    } else if capture.eq_ignore_ascii_case("<a/>") {
+        // HTML5 parses `<a/>` as an opening anchor tag; keep `link_level`
+        // aligned with markdown-it while still preventing nested anchors.
+        1
+    } else {
+        0
+    };
     Some(HtmlInlineMatch {
         consumed: capture.len(),
-        link_level_delta: anchor_delta(capture),
+        link_level_delta,
+        html_link_delta,
     })
 }
 

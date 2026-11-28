@@ -83,6 +83,12 @@ pub struct InlineState<'a> {
     /// inside raw html and markdown links.
     pub(crate) link_level: i32,
 
+    /// Nesting depth of Markdown link labels (for `in_link()`).
+    pub(crate) markdown_link_depth: u32,
+
+    /// Clamped non-negative nesting depth of raw HTML `<a>` tags (for `in_link()`).
+    pub(crate) html_link_depth: u32,
+
     /// When set, the bracket-based link rules decline to match. Full-link
     /// label scanning handles `[` / `![` itself so it never re-enters the
     /// whole inline dispatcher.
@@ -126,10 +132,27 @@ impl<'a> InlineState<'a> {
         self.md
     }
 
+    /// Whether the current inline session is nested inside a Markdown link
+    /// label or an open raw HTML anchor tag (used to prevent nested anchors).
+    pub fn in_link(&self) -> bool {
+        self.markdown_link_depth > 0 || self.html_link_depth > 0
+    }
+
+    /// Document-wide extensions collected during block parsing (for example
+    /// [`ReferenceMap`](crate::reference::ReferenceMap)), if available.
+    pub fn root_ext(&self) -> Option<&'a RootExtSet> {
+        self.root_ext
+    }
+
     /// Extension caches shared by nested sessions over the same source.
     ///
-    /// Keep source-wide data here; range- or link-specific state belongs in
-    /// session scratch. Drop the borrow before starting another session.
+    /// Scope: shared across the root inline session and normal child sessions
+    /// over the same source window, and cleared when the root inline session
+    /// ends. Paired-span boundary probes run against an isolated probe cache
+    /// with its own `shared_ext`, so entries must affect performance only.
+    /// Drop the returned [`RefMut`] before calling
+    /// [`parse_subrange`](Self::parse_subrange) or invoking rules that may
+    /// borrow `shared_ext` again, or borrowing will panic.
     pub fn shared_ext(&self) -> RefMut<'_, InlineRootExtSet> {
         RefMut::map(self.scan_limit_cache().borrow_mut(), |cache| &mut cache.ext)
     }
@@ -194,6 +217,8 @@ impl<'a> InlineState<'a> {
             scan_limit_cache: Cow::Owned(SharedScanSlot::default()),
             root_ext,
             link_level: 0,
+            markdown_link_depth: 0,
+            html_link_depth: 0,
             suppress_bracket_links: false,
             suppress_inline_containers: false,
             ruleset,
@@ -284,6 +309,8 @@ impl<'a> InlineState<'a> {
             scan_limit_cache: Cow::Borrowed(self.scan_limit_cache.as_ref()),
             root_ext: self.root_ext,
             link_level,
+            markdown_link_depth: self.markdown_link_depth,
+            html_link_depth: self.html_link_depth,
             suppress_bracket_links: self.suppress_bracket_links,
             suppress_inline_containers: self.suppress_inline_containers,
             ruleset: self.ruleset,

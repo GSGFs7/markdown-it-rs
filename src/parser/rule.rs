@@ -1,15 +1,15 @@
 //! Shared ordering builder implementation for parser rule chains.
 
 macro_rules! rule_builder {
-    ($var: ident) => {
+    ($var: ident, $item: ty) => {
         /// Adjust positioning of a newly added rule in the chain.
-        pub struct RuleBuilder<'a, T> {
-            item: &'a mut crate::common::ruler::RuleItem<crate::common::RuleMark, T>,
+        pub struct RuleBuilder<'a> {
+            item: &'a mut crate::common::ruler::RuleItem<crate::common::RuleMark, $item>,
         }
 
-        impl<'a, T> RuleBuilder<'a, T> {
+        impl<'a> RuleBuilder<'a> {
             pub(crate) fn new(
-                item: &'a mut crate::common::ruler::RuleItem<crate::common::RuleMark, T>,
+                item: &'a mut crate::common::ruler::RuleItem<crate::common::RuleMark, $item>,
             ) -> Self {
                 Self { item }
             }

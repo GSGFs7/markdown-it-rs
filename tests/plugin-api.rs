@@ -53,9 +53,7 @@ fn inline_container_parses_children_through_the_public_api() {
 }
 
 #[test]
-fn inline_pair_lowers_to_low_level_rule_and_keeps_captured_values() {
-    use markdown_it::parser::inline::helpers::emph_pair::EmphPairScanner;
-
+fn inline_pair_keeps_captured_values() {
     #[derive(Debug)]
     struct Pair(String);
 
@@ -67,7 +65,6 @@ fn inline_pair_lowers_to_low_level_rule_and_keeps_captured_values() {
         .html_tag("mark")
         .finish();
     let md = MarkdownIt::builder().plugin(pair).build();
-    assert!(md.inline.has_rule::<EmphPairScanner<'🦀', true>>());
 
     let document = md.parse("🦀🦀a **b**🦀🦀");
     assert_eq!(
@@ -79,45 +76,6 @@ fn inline_pair_lowers_to_low_level_rule_and_keeps_captured_values() {
     assert_eq!(wrapper.cast::<Pair>().unwrap().0, "captured configuration");
     #[cfg(feature = "sourcemap")]
     assert_eq!(wrapper.srcmap().unwrap().get_byte_offsets(), (0, 23));
-}
-
-#[test]
-fn inline_pair_and_later_low_level_registration_share_the_scanner() {
-    use markdown_it::parser::inline::helpers::emph_pair;
-
-    #[derive(Debug)]
-    struct One;
-    #[derive(Debug)]
-    struct Two;
-
-    struct OneRenderer;
-    impl markdown_it::render::NodeRenderer<One> for OneRenderer {
-        fn render(
-            &self,
-            node: &markdown_it::document::Node,
-            _: &One,
-            context: &mut markdown_it::render::RenderContext<'_>,
-            output: &mut markdown_it::render::Writer,
-        ) {
-            output.write_str("<i>");
-            context.render_children(node.id(), output);
-            output.write_str("</i>");
-        }
-    }
-
-    let pair = PluginSpec::new("two")
-        .inline_pair::<Two>("two")
-        .delimiter::<'%', 2, true>()
-        .value(|| Two)
-        .html_tag("b")
-        .finish();
-    let mut md = MarkdownIt::builder().plugin(pair).build();
-    emph_pair::add_with::<'%', 1, true>(&mut md, |document| document.create_node(One));
-    md.add_renderer::<One, _>("html", OneRenderer);
-    assert_eq!(
-        md.render("%one% and %%two%%"),
-        "<p><i>one</i> and <b>two</b></p>\n"
-    );
 }
 
 #[test]
@@ -772,4 +730,350 @@ fn custom_plugin_installer_runs() {
 
     let md = MarkdownIt::builder().plugin(SetLimit).build();
     assert_eq!(md.max_nesting, 7);
+}
+
+#[test]
+fn before_and_after_do_not_require_target_unless_explicitly_requested() {
+    let optional_order = token_leaf("only", '@', "OK")
+        .before("nonexistent")
+        .after("also-missing");
+    let md = MarkdownIt::builder().plugin(optional_order).build();
+    assert_eq!(md.render("@"), "<p>OK</p>\n");
+}
+
+#[test]
+fn nested_plugin_groups_support_same_name_merge_and_inherited_ordering() {
+    #[derive(Debug)]
+    struct Token(&'static str);
+
+    let merged = PluginSpec::new("suite")
+        .with(
+            PluginSpec::new("suite")
+                .inline_leaf::<Token>("first")
+                .marker('@')
+                .parse(|cx| cx.consume("@a").then_some(Token("A")))
+                .render_html(|token, html| {
+                    html.text(token.0);
+                })
+                .finish(),
+        )
+        .with(
+            PluginSpec::new("suite")
+                .inline_leaf::<Token>("second")
+                .marker('@')
+                .parse(|cx| cx.consume("@b").then_some(Token("B")))
+                .render_html(|token, html| {
+                    html.text(token.0);
+                })
+                .finish(),
+        );
+    let md = MarkdownIt::builder().plugin(merged).build();
+    assert_eq!(md.render("@a @b"), "<p>A B</p>\n");
+
+    // Distinct child plugin inside a group inherits parent ordering against a sibling.
+    let winner = PluginSpec::new("group")
+        .with(token_leaf("inner", '@', "WIN"))
+        .before("fallback");
+    let fallback = token_leaf("fallback", '@', "LOSE");
+    let md = MarkdownIt::builder()
+        .plugin(fallback)
+        .plugin(winner)
+        .build();
+    assert_eq!(md.render("@"), "<p>WIN</p>\n");
+}
+
+#[test]
+fn l2_block_and_inline_rules_work_through_encapsulated_state_methods() {
+    use markdown_it::document::{Node, NodeId, Text};
+    use markdown_it::parser::block::{BlockRule, BlockState, NestedBlockStop};
+    use markdown_it::parser::inline::{InlineRule, InlineState};
+    use markdown_it::reference::ReferenceMap;
+    use markdown_it::render::{NodeRenderer, RenderContext, Writer};
+
+    #[derive(Debug)]
+    struct BoxBlock;
+
+    struct BoxBlockRenderer;
+    impl NodeRenderer<BoxBlock> for BoxBlockRenderer {
+        fn render(&self, node: &Node, _: &BoxBlock, cx: &mut RenderContext<'_>, out: &mut Writer) {
+            cx.cr(out);
+            out.write_str("<section>");
+            cx.render_children(node.id(), out);
+            out.write_str("</section>");
+            cx.cr(out);
+        }
+    }
+
+    struct BoxRule;
+    impl BlockRule for BoxRule {
+        fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
+            let start = state.line();
+            if state.line_indent(start) >= state.markdown_it().max_indent
+                || state.get_line(start) != "+++"
+            {
+                return None;
+            }
+            let mut end = start + 1;
+            while end < state.line_max() && state.get_line(end) != "+++" {
+                end += 1;
+            }
+            if end >= state.line_max() {
+                return None;
+            }
+
+            // Exercise safe read-only accessors, bounds checks, and nested tokenization
+            // without mutating shared extensions (since `BoxRule` uses default `check`).
+            assert!(!state.source().is_empty());
+            assert!(start >= state.line_min());
+            let _ = state.parent_node();
+            assert!(!state.test_rules_at(state.line_max()));
+            if state.line_min() > 0 {
+                assert!(!state.test_rules_at(state.line_min() - 1));
+            }
+
+            let node = state.document.create_node(BoxBlock);
+            assert!(state.tokenize_nested_range(node, end..start).is_none());
+            assert!(
+                state
+                    .tokenize_nested_range_with_indent(node, start + 1..end, i32::MAX as usize + 1)
+                    .is_none()
+            );
+            assert!(
+                state
+                    .tokenize_nested_range_with_indent(node, start + 1..end, usize::MAX)
+                    .is_none()
+            );
+            if state.line_min() > 0 {
+                assert!(
+                    state
+                        .tokenize_nested_range(node, state.line_min() - 1..end)
+                        .is_none()
+                );
+            }
+            let stop = state
+                .tokenize_nested_range_with_indent(node, start + 1..end, state.block_indent())
+                .unwrap();
+            assert_eq!(stop, NestedBlockStop::Completed);
+            assert_eq!(state.line(), start);
+            Some((Some(node), end - start + 1))
+        }
+    }
+
+    struct ExtWriterRule;
+    impl BlockRule for ExtWriterRule {
+        fn check(state: &mut BlockState<'_>) -> Option<()> {
+            (state.get_line(state.line()) == "SET_EXT").then_some(())
+        }
+
+        fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
+            if state.get_line(state.line()) != "SET_EXT" {
+                return None;
+            }
+            state.root_ext_mut().insert(42u32);
+            assert_eq!(state.root_ext().get::<u32>(), Some(&42));
+            Some((None, 1))
+        }
+    }
+
+    struct WikiLinkRule;
+    impl InlineRule for WikiLinkRule {
+        const MARKER: char = '$';
+
+        fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
+            if !state.remaining().starts_with("$ref") {
+                return None;
+            }
+            let has_ref = state
+                .root_ext()
+                .and_then(|ext| ext.get::<ReferenceMap>())
+                .is_some_and(|refs| refs.get("k").is_some());
+            let label = if state.in_link() {
+                "IN_LINK"
+            } else if has_ref {
+                "FOUND"
+            } else {
+                "MISSING"
+            };
+            Some((Some(state.document.create_node(Text::new(label))), 4))
+        }
+    }
+
+    let mut md = MarkdownIt::with_preset(markdown_it::presets::Preset::CommonMark);
+    md.block.add_rule::<BoxRule>().before_all();
+    md.block.add_rule::<ExtWriterRule>().before_all();
+    md.add_renderer::<BoxBlock, _>("html", BoxBlockRenderer);
+    md.inline.add_rule::<WikiLinkRule>();
+
+    // Interrupting a paragraph directly (no blank line) exercises default
+    // `BlockRule::check` + `tight` restoration under debug validation.
+    // Also verify `in_link()` stays true inside `<a href>` after unmatched `</a>`
+    // and inside HTML5 `<a/>`.
+    assert_eq!(
+        md.render(
+            "[k]: https://example.test\n\nSET_EXT\n\nparagraph\n+++\nhello $ref [$ref](/u) </a> <a href=\"/o\">$ref</a> <a/>$ref</a> $ref\n+++\n"
+        ),
+        "<p>paragraph</p>\n<section>\n<p>hello FOUND <a href=\"/u\">IN_LINK</a> </a> <a href=\"/o\">IN_LINK</a> <a/>IN_LINK</a> FOUND</p>\n</section>\n"
+    );
+
+    // Explicit body indentation lets a 4-space-indented body parse as paragraph
+    // rather than an indented code block, and outdent is reported accurately.
+    struct IndentedBoxRule;
+    impl BlockRule for IndentedBoxRule {
+        fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
+            let start = state.line();
+            if state.get_line(start) != ":::indented" {
+                return None;
+            }
+            let mut end = start + 1;
+            while end < state.line_max() && state.get_line(end) != ":::" {
+                end += 1;
+            }
+            if end >= state.line_max() {
+                return None;
+            }
+            let node = state.document.create_node(BoxBlock);
+            let stop = state
+                .tokenize_nested_range_with_indent(node, start + 1..end, state.block_indent() + 4)
+                .unwrap();
+            assert_eq!(stop, NestedBlockStop::Completed);
+            Some((Some(node), end - start + 1))
+        }
+    }
+    md.block.add_rule::<IndentedBoxRule>().before_all();
+    assert_eq!(
+        md.render(":::indented\n    plain text\n:::\n"),
+        "<section>\n<p>plain text</p>\n</section>\n"
+    );
+
+    // Outdent and max_nesting outcomes are reported distinctly.
+    struct OutcomeProbe;
+    impl BlockRule for OutcomeProbe {
+        fn check(_: &mut BlockState<'_>) -> Option<()> {
+            None
+        }
+
+        fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
+            let start = state.line();
+            let is_outdent = match state.get_line(start) {
+                "OUTDENT" => true,
+                "NEST" => false,
+                _ => return None,
+            };
+            let node = state.document.create_node(BoxBlock);
+            let stop = state
+                .tokenize_nested_range_with_indent(
+                    node,
+                    start + 1..state.line_max(),
+                    if is_outdent { 4 } else { 0 },
+                )
+                .unwrap();
+            let expected = if is_outdent {
+                NestedBlockStop::Outdented(start + 1)
+            } else {
+                NestedBlockStop::NestingLimit
+            };
+            assert_eq!(stop, expected);
+            Some((Some(node), state.line_max() - start))
+        }
+    }
+    md.block.add_rule::<OutcomeProbe>().before_all();
+    assert_eq!(
+        md.render("OUTDENT\nnot indented\n"),
+        "<section></section>\n"
+    );
+    md.max_nesting = 1;
+    assert_eq!(md.render("NEST\ntoo deep\n"), "<section></section>\n");
+}
+
+#[test]
+fn block_container_unwind_restores_blockquote_and_list_state() {
+    use markdown_it::document::{Node, NodeId};
+    use markdown_it::parser::block::{BlockRule, BlockState, NestedBlockStop};
+    use markdown_it::render::{NodeRenderer, RenderContext, Writer};
+
+    #[derive(Debug)]
+    struct CatchBox;
+
+    struct CatchBoxRenderer;
+    impl NodeRenderer<CatchBox> for CatchBoxRenderer {
+        fn render(&self, node: &Node, _: &CatchBox, cx: &mut RenderContext<'_>, out: &mut Writer) {
+            cx.cr(out);
+            out.write_str("<div class=\"caught\">");
+            cx.render_children(node.id(), out);
+            out.write_str("</div>");
+            cx.cr(out);
+        }
+    }
+
+    struct BoomRule;
+    impl BlockRule for BoomRule {
+        fn check(_: &mut BlockState<'_>) -> Option<()> {
+            None
+        }
+
+        fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
+            if state.get_line(state.line()) == "BOOM" {
+                panic!("simulated child rule panic");
+            }
+            None
+        }
+    }
+
+    struct CatchRule;
+    impl BlockRule for CatchRule {
+        fn check(state: &mut BlockState<'_>) -> Option<()> {
+            (state.get_line(state.line()) == "TRY").then_some(())
+        }
+
+        fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
+            let start = state.line();
+            if state.get_line(start) != "TRY" {
+                return None;
+            }
+            let mut end = start + 1;
+            while end < state.line_max() && state.get_line(end) != "END" {
+                end += 1;
+            }
+            if end >= state.line_max() {
+                return None;
+            }
+            let original_body_line = state.get_line(start + 1).to_owned();
+            let node = state.document.create_node(CatchBox);
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                state.tokenize_nested_range(node, start + 1..end)
+            }));
+            assert!(res.is_err());
+            // Outer state (cursor, indentation, line offsets) must still parse siblings cleanly.
+            assert_eq!(state.line(), start);
+            assert_eq!(state.block_indent(), 0);
+            assert_eq!(state.get_line(start + 1), original_body_line);
+            let ok = state.tokenize_nested_range(node, start + 1..start + 1);
+            assert_eq!(ok, Some(NestedBlockStop::Completed));
+            Some((Some(node), end - start + 1))
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    markdown_it::plugins::extra::footnote::add(&mut md);
+    md.block.add_rule::<CatchRule>().before_all();
+    md.block.add_rule::<BoomRule>().before_all();
+    md.add_renderer::<CatchBox, _>("html", CatchBoxRenderer);
+
+    // Panic inside a blockquote, then resume parsing the sibling paragraph.
+    assert_eq!(
+        md.render("TRY\n> BOOM\nEND\n\nafter quote\n"),
+        "<div class=\"caught\"></div>\n<p>after quote</p>\n"
+    );
+
+    // Panic inside a list item, then resume parsing the sibling paragraph.
+    assert_eq!(
+        md.render("TRY\n- BOOM\nEND\n\nafter list\n"),
+        "<div class=\"caught\"></div>\n<p>after list</p>\n"
+    );
+
+    // Panic inside a footnote definition, then inspect the definition line and resume.
+    assert_eq!(
+        md.render("TRY\n[^a]: BOOM\nEND\n\nafter footnote\n"),
+        "<div class=\"caught\"></div>\n<p>after footnote</p>\n"
+    );
 }

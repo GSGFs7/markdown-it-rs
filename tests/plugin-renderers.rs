@@ -284,3 +284,36 @@ fn pair_html_tag_can_replace_a_custom_html_renderer_and_keep_other_formats() {
     );
     assert_eq!(md.render_document(&document, "text"), "plain\n");
 }
+
+#[test]
+fn builtin_renderer_override_affects_only_target_type_and_format() {
+    use markdown_it::plugins::cmark::block::paragraph::Paragraph;
+
+    struct DivParagraph;
+    impl NodeRenderer<Paragraph> for DivParagraph {
+        fn render(&self, node: &Node, _: &Paragraph, cx: &mut RenderContext<'_>, out: &mut Writer) {
+            cx.cr(out);
+            out.write_str("<div class=\"p\">");
+            cx.render_children(node.id(), out);
+            out.write_str("</div>");
+            cx.cr(out);
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    let document = md.parse("hello **world**");
+    assert_eq!(
+        md.render_document(&document, "html"),
+        "<p>hello <strong>world</strong></p>\n"
+    );
+    assert_eq!(md.render_document(&document, "text"), "hello world\n");
+
+    // Replacing a built-in HTML renderer returns true and leaves other formats
+    // and payload types untouched.
+    assert!(md.add_renderer::<Paragraph, _>("html", DivParagraph));
+    assert_eq!(
+        md.render_document(&document, "html"),
+        "<div class=\"p\">hello <strong>world</strong></div>\n"
+    );
+    assert_eq!(md.render_document(&document, "text"), "hello world\n");
+}

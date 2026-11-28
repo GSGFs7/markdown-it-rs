@@ -1,48 +1,66 @@
 //! Block parsing state and execution.
 
+use std::ops::Range;
+
 use super::{BlockRuleFns, LineOffset, build_line_offsets};
 use crate::MarkdownIt;
 use crate::common::extset::RootExtSet;
 use crate::document::{Document, NodeId};
 use crate::parser::pipeline::PendingInline;
 
+/// Outcome of tokenizing a nested block line range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NestedBlockStop {
+    /// Every line in the requested range was processed.
+    Completed,
+    /// Tokenization stopped early at the given absolute line index because its
+    /// indentation fell below the active container's [`BlockState::block_indent`].
+    Outdented(usize),
+    /// Tokenization hit [`MarkdownIt::max_nesting`] and skipped the remaining
+    /// lines in the window.
+    NestingLimit,
+}
+
 /// State passed to block rules while building block nodes directly.
 pub struct BlockState<'a> {
     /// Markdown source.
-    pub src: &'a str,
+    pub(crate) src: &'a str,
 
     /// Link to the parser instance.
-    pub md: &'a MarkdownIt,
+    pub(crate) md: &'a MarkdownIt,
 
     /// Start/end/etc. positions for each source line.
-    pub line_offsets: Vec<LineOffset>,
+    pub(crate) line_offsets: Vec<LineOffset>,
 
     /// Current line index.
-    pub line: usize,
+    pub(crate) line: usize,
+
+    /// Minimum allowed line index for the active block window.
+    pub(crate) line_min: usize,
 
     /// Maximum allowed line index.
-    pub line_max: usize,
+    pub(crate) line_max: usize,
 
     /// Current block content indent.
-    pub blk_indent: usize,
+    pub(crate) blk_indent: usize,
 
     /// Current node, block rules add children to it.
-    pub node: NodeId,
+    pub(crate) node: NodeId,
 
     /// Arena receiving parsed nodes.
     pub document: &'a mut Document,
 
     /// Whether there are no empty lines between paragraphs.
-    pub tight: bool,
+    pub(crate) tight: bool,
 
     /// Indent of the current list block.
-    pub list_indent: Option<u32>,
+    pub(crate) list_indent: Option<u32>,
 
     /// Current nesting level, incremented by recursive block rules.
-    pub level: u32,
+    pub(crate) level: u32,
 
     /// Cross-block storage shared with inline parsing (e.g. link references).
-    pub root_ext: RootExtSet,
+    pub(crate) root_ext: RootExtSet,
 
     rules: &'a [BlockRuleFns],
 }
@@ -61,6 +79,7 @@ impl<'a> BlockState<'a> {
             md,
             line_offsets,
             line: 0,
+            line_min: 0,
             line_max,
             blk_indent: 0,
             node: document.root(),
@@ -74,7 +93,7 @@ impl<'a> BlockState<'a> {
     }
 
     /// Generate tokens for input range.
-    pub(in crate::parser) fn tokenize(&mut self) {
+    pub(in crate::parser) fn tokenize(&mut self) -> NestedBlockStop {
         stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
             let mut has_empty_lines = false;
 
@@ -86,13 +105,13 @@ impl<'a> BlockState<'a> {
 
                 // Termination condition for nested calls, used by blockquotes & lists.
                 if self.line_indent(self.line) < 0 {
-                    break;
+                    return NestedBlockStop::Outdented(self.line);
                 }
 
                 // If nesting level exceeded, skip the tail.
                 if self.level >= self.md.max_nesting {
                     self.line = self.line_max;
-                    break;
+                    return NestedBlockStop::NestingLimit;
                 }
 
                 let mut matched = None;
@@ -161,18 +180,142 @@ impl<'a> BlockState<'a> {
                     self.line += 1;
                 }
             }
-        });
+
+            NestedBlockStop::Completed
+        })
+    }
+
+    /// Complete normalized Markdown source.
+    pub fn source(&self) -> &'a str {
+        self.src
+    }
+
+    /// Parser instance that owns this block rule.
+    pub fn markdown_it(&self) -> &'a MarkdownIt {
+        self.md
+    }
+
+    /// Absolute index of the current line within the active block window.
+    pub fn line(&self) -> usize {
+        self.line
+    }
+
+    /// Inclusive lower bound (absolute line index) of the active block window.
+    pub fn line_min(&self) -> usize {
+        self.line_min
+    }
+
+    /// Exclusive upper bound (absolute line index) of the active block window.
+    pub fn line_max(&self) -> usize {
+        self.line_max
+    }
+
+    /// Active container indentation width in columns.
+    pub fn block_indent(&self) -> usize {
+        self.blk_indent
+    }
+
+    /// Parent node currently receiving block children.
+    pub fn parent_node(&self) -> NodeId {
+        self.node
+    }
+
+    /// Cross-block extension storage shared with inline parsing.
+    pub fn root_ext(&self) -> &RootExtSet {
+        &self.root_ext
+    }
+
+    /// Mutable access to cross-block extension storage.
+    pub fn root_ext_mut(&mut self) -> &mut RootExtSet {
+        &mut self.root_ext
     }
 
     /// Tokenize the contents of a nested block container.
     ///
     /// Block rules that recursively invoke the block parser must use this
     /// method so [`MarkdownIt::max_nesting`] can stop excessively deep input.
-    pub fn tokenize_nested(&mut self) {
+    pub(crate) fn tokenize_nested(&mut self) {
         let old_level = self.level;
         self.level = self.level.saturating_add(1);
-        self.tokenize();
+        let _ = self.tokenize();
         self.level = old_level;
+    }
+
+    /// Tokenize absolute `lines` as nested block children of `parent`, keeping
+    /// the current [`block_indent`](Self::block_indent).
+    ///
+    /// Returns `None` without changing state if `lines` is reversed or lies
+    /// outside [`line_min`](Self::line_min)`..`[`line_max`](Self::line_max).
+    /// Restores cursor, window bounds, parent node, indentation, nesting depth,
+    /// and paragraph tightness afterward, including on unwind; writes already
+    /// committed to [`document`](Self::document) or [`root_ext`](Self::root_ext)
+    /// can survive an unwind.
+    pub fn tokenize_nested_range(
+        &mut self,
+        parent: NodeId,
+        lines: Range<usize>,
+    ) -> Option<NestedBlockStop> {
+        let indent = self.blk_indent;
+        self.tokenize_nested_range_with_indent(parent, lines, indent)
+    }
+
+    /// Like [`tokenize_nested_range`](Self::tokenize_nested_range), but parses
+    /// the nested body with explicit container indentation `indent`.
+    ///
+    /// Returns `None` without changing state if `lines` is invalid or `indent`
+    /// exceeds `i32::MAX as usize`.
+    pub fn tokenize_nested_range_with_indent(
+        &mut self,
+        parent: NodeId,
+        lines: Range<usize>,
+        indent: usize,
+    ) -> Option<NestedBlockStop> {
+        if lines.start < self.line_min
+            || lines.start > lines.end
+            || lines.end > self.line_max
+            || i32::try_from(indent).is_err()
+        {
+            return None;
+        }
+        struct NestedRangeGuard<'s, 'a> {
+            state: &'s mut BlockState<'a>,
+            old_node: NodeId,
+            old_line: usize,
+            old_line_min: usize,
+            old_line_max: usize,
+            old_blk_indent: usize,
+            old_level: u32,
+            old_tight: bool,
+        }
+        impl Drop for NestedRangeGuard<'_, '_> {
+            fn drop(&mut self) {
+                self.state.node = self.old_node;
+                self.state.line = self.old_line;
+                self.state.line_min = self.old_line_min;
+                self.state.line_max = self.old_line_max;
+                self.state.blk_indent = self.old_blk_indent;
+                self.state.level = self.old_level;
+                self.state.tight = self.old_tight;
+            }
+        }
+
+        let guard = NestedRangeGuard {
+            old_node: self.node,
+            old_line: self.line,
+            old_line_min: self.line_min,
+            old_line_max: self.line_max,
+            old_blk_indent: self.blk_indent,
+            old_level: self.level,
+            old_tight: self.tight,
+            state: self,
+        };
+        guard.state.node = parent;
+        guard.state.line = lines.start;
+        guard.state.line_min = lines.start;
+        guard.state.line_max = lines.end;
+        guard.state.blk_indent = indent;
+        guard.state.level = guard.old_level.saturating_add(1);
+        Some(guard.state.tokenize())
     }
 
     /// Run every block rule's check at the current line without consuming it;
@@ -192,6 +335,33 @@ impl<'a> BlockState<'a> {
             }
         }
         false
+    }
+
+    /// Run every block rule's check at absolute line index `line` without
+    /// consuming it.
+    ///
+    /// Returns `false` if `line` lies outside
+    /// [`line_min`](Self::line_min)`..`[`line_max`](Self::line_max) or no rule
+    /// matches. Restores [`line`](Self::line) afterward, including on unwind.
+    pub fn test_rules_at(&mut self, line: usize) -> bool {
+        if line < self.line_min || line >= self.line_max {
+            return false;
+        }
+        struct LineGuard<'s, 'a> {
+            state: &'s mut BlockState<'a>,
+            old_line: usize,
+        }
+        impl Drop for LineGuard<'_, '_> {
+            fn drop(&mut self) {
+                self.state.line = self.old_line;
+            }
+        }
+        let guard = LineGuard {
+            old_line: self.line,
+            state: self,
+        };
+        guard.state.line = line;
+        guard.state.test_rules_at_line()
     }
 
     /// Whether the given line is empty.
@@ -214,7 +384,8 @@ impl<'a> BlockState<'a> {
     /// current list item.
     pub fn line_indent(&self, line: usize) -> i32 {
         self.line_offsets.get(line).map_or(0, |offsets| {
-            offsets.indent_nonspace - self.blk_indent as i32
+            let blk_indent = i32::try_from(self.blk_indent).unwrap_or(i32::MAX);
+            offsets.indent_nonspace.saturating_sub(blk_indent)
         })
     }
 
@@ -226,11 +397,16 @@ impl<'a> BlockState<'a> {
         &self.src[offsets.first_nonspace..offsets.line_end]
     }
 
-    /// Cut the range of lines `begin..end` (excluding `end`) from the source
-    /// without preceding indent.
+    /// Cut the absolute line range `begin..end` (excluding `end`) from the
+    /// source, stripping up to `indent` leading columns.
     ///
-    /// Returns the lines plus a mapping from the start of each result line to
-    /// the start of each source line.
+    /// Returns the extracted lines plus a mapping from each result line start
+    /// to its source byte offset.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `end` exceeds the document's line count (in particular, callers
+    /// should keep `begin..end` inside [`line_min`](Self::line_min)`..=`[`line_max`](Self::line_max)).
     pub fn get_lines(
         &self,
         begin: usize,
@@ -250,14 +426,17 @@ impl<'a> BlockState<'a> {
 
             // Strip the indent, expanding tabs with the container's tab stops;
             // a cut inside a tab is re-added as spaces.
-            let target = indent as i32;
-            let mut line_indent = 0i32;
+            let mut line_indent = 0usize;
             let mut first = offsets.content_start;
 
-            while first < offsets.line_end && line_indent < target {
+            while first < offsets.line_end && line_indent < indent {
                 match self.src.as_bytes()[first] {
                     b' ' => line_indent += 1,
-                    b'\t' => line_indent += 4 - (line_indent + offsets.tab_offset) % 4,
+                    b'\t' => {
+                        let column =
+                            (line_indent as i128 + i128::from(offsets.tab_offset)).rem_euclid(4);
+                        line_indent += 4 - column as usize;
+                    }
                     // Consumed list markers count as whitespace.
                     _ if first < offsets.first_nonspace => line_indent += 1,
                     _ => break,
@@ -268,8 +447,8 @@ impl<'a> BlockState<'a> {
             #[cfg(feature = "sourcemap")]
             mapping.push((result.len(), first));
 
-            if line_indent > target {
-                result += &" ".repeat((line_indent - target) as usize);
+            if line_indent > indent {
+                result += &" ".repeat(line_indent - indent);
             }
             result += &self.src[first..offsets.line_end];
             if add_last_lf {

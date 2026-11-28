@@ -291,24 +291,9 @@ impl BlockRule for ContainerDirectiveScanner {
             &name,
         );
 
-        // replace state
-        let old_node = std::mem::replace(&mut state.node, directive_node);
-        let old_line_max = state.line_max;
-
-        // limit render behavior
-        state.line = start_line + 1;
-        state.line_max = next_line;
-
-        // recursion tokenize
-        state.tokenize_nested();
-
-        // recover state
-        state.line = start_line;
-        state.line_max = old_line_max;
-
-        let node = std::mem::replace(&mut state.node, old_node);
+        let _ = state.tokenize_nested_range(directive_node, start_line + 1..next_line);
         Some((
-            Some(node),
+            Some(directive_node),
             next_line - start_line + if have_end_marker { 1 } else { 0 },
         ))
     }

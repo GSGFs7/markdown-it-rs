@@ -17,6 +17,18 @@
 //! - [`PluginSpec::block_container`] for nested block bodies;
 //! - [`PluginSpec::transform`] for document rewrites after parsing.
 //!
+//! ## Paired spans
+//!
+//! Custom delimited constructs such as `{{value}}` or `[[text]]` can scan their
+//! boundaries with [`PairOptions`], configured via [`EscapePolicy`] and
+//! [`NestingPolicy`], returning byte offsets in a [`PairMatch`]:
+//!
+//! - In an inline leaf ([`InlinePluginState::scan_pair`] /
+//!   [`InlinePluginState::consume_pair`]), scanning keeps the body literal.
+//! - In an inline container ([`InlineContainerState::scan_pair`] /
+//!   [`InlineContainerState::consume_part`]), scanning skips matched inline
+//!   constructs (such as code spans) and parses the body as Markdown children.
+//!
 //! ## Naming and ordering
 //!
 //! Rule names are unique within a plugin across all rule kinds, but scoped to
@@ -95,13 +107,17 @@ pub use self::builder::MarkdownItBuilder;
 pub use self::container_context::{ContainerHtml, ContainerText};
 pub use self::html::{Html, HtmlElement};
 pub use self::inline::{
+    EscapePolicy,
     InlineContainerBuilder,
     InlineContainerPart,
     InlineContainerState,
     InlineLeafBuilder,
     InlinePairBuilder,
     InlinePluginState,
+    NestingPolicy,
     PairDelimiter,
+    PairMatch,
+    PairOptions,
 };
 pub use self::renderer::WithRenderer;
 pub use self::spec::PluginSpec;

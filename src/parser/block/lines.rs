@@ -2,14 +2,14 @@ use memchr::memchr2_iter;
 
 /// Holds start/end/etc. positions for a specific source text line.
 #[derive(Debug, Clone)]
-pub struct LineOffset {
+pub(crate) struct LineOffset {
     /// `line_start` is the actual start of the line.
     ///
     ///     # const IGNORE : &str = stringify! {
     ///     "  >  blockquote\r\n"
     ///      ^-- it will always point here (must not be modified by rules)
     ///     # };
-    pub line_start: usize,
+    pub(crate) line_start: usize,
 
     /// `line_end` is first newline character after the line,
     /// or position after string length if there aren't any newlines left.
@@ -18,7 +18,7 @@ pub struct LineOffset {
     ///     "  >  blockquote\r\n"
     ///                     ^-- it will point here
     ///     # };
-    pub line_end: usize,
+    pub(crate) line_end: usize,
 
     /// `first_nonspace` is the byte offset of the first non-space character in
     /// the current line.
@@ -32,7 +32,7 @@ pub struct LineOffset {
     /// It will be modified by rules (list and blockquote), chars before it
     /// must be treated as whitespaces.
     ///
-    pub first_nonspace: usize,
+    pub(crate) first_nonspace: usize,
 
     /// `indent_nonspace` is the indent (amount of virtual spaces from start)
     /// of first non-space character in the current line, taking into account
@@ -51,16 +51,16 @@ pub struct LineOffset {
     /// that this rule can only be a paragraph continuation (used in blockquotes),
     /// so you must take into account that any math can end up negative.
     ///
-    pub indent_nonspace: i32,
+    pub(crate) indent_nonspace: i32,
 
     /// Column offset added when expanding tabs. Corresponds to markdown-it's
     /// `bsCount`; only blockquotes change it.
-    pub tab_offset: i32,
+    pub(crate) tab_offset: i32,
 
     /// Byte offset of the line content after container markers. Corresponds to
     /// markdown-it's `bMarks`; starts at `line_start` and is advanced by
     /// blockquotes and footnotes.
-    pub content_start: usize,
+    pub(crate) content_start: usize,
 }
 
 pub(crate) fn build_line_offsets(src: &str) -> Vec<LineOffset> {

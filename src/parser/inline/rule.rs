@@ -24,18 +24,30 @@ pub trait InlineRule: 'static {
     /// ordering rules, e.g. `after_named("emphasis")`.
     const NAMES: &'static [&'static str] = &[];
 
-    /// Probes the current position while scanning text, returning the number of
-    /// bytes this construct consumes when it starts here.
+    /// Probes the current position while scanning boundaries, returning the
+    /// number of UTF-8 bytes this construct consumes when it starts here.
     ///
-    /// Return `Some(n)` only when `n > 0`.
+    /// # Contract
+    ///
+    /// - Inspect only [`InlineState::remaining`] and parser/root configuration;
+    ///   never assume the full inline source extends beyond the current window.
+    /// - Return `Some(n)` only when `n > 0` and on a UTF-8 boundary.
+    /// - Keep `check` free of persistent document mutations: it may run
+    ///   multiple times during link-label or paired-span probing and its
+    ///   [`on_finish`](InlineState::on_finish) callbacks are never executed.
+    /// - Child probes inherit the active link context and share the
+    ///   [`MarkdownIt::max_nesting`](crate::MarkdownIt::max_nesting) budget;
+    ///   custom rules registered via `add_rule` are never assumed to be
+    ///   result-cacheable across unrelated positions.
+    ///
+    /// The default calls [`run`](InlineRule::run) and discards the returned
+    /// node, which does **not** undo side effects in `state.document` or
+    /// `shared_ext`. Override `check` whenever `run` mutates shared state,
+    /// allocates child subtrees, or has different matching rules.
     ///
     /// # Panics
     ///
     /// Panics if a match returns a zero length, even in release builds.
-    ///
-    /// The default reuses [`run`](InlineRule::run) and discards its node, which
-    /// is fine for simple matches; override it when `run` has side effects or
-    /// when matching conditions differ.
     fn check(state: &mut InlineState<'_>) -> Option<usize> {
         let (node, len) = Self::run(state)?;
         if let Some(node) = node {
@@ -59,4 +71,4 @@ pub trait InlineRule: 'static {
     fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)>;
 }
 
-crate::parser::rule::rule_builder!(InlineRule);
+crate::parser::rule::rule_builder!(InlineRule, crate::parser::inline::RuleEntry);

@@ -356,14 +356,32 @@ impl BlockRule for ListScanner {
             })
         };
 
+        let start_line = state.line;
+        struct ListGuard<'s, 'a> {
+            state: &'s mut BlockState<'a>,
+            old_node: NodeId,
+            start_line: usize,
+        }
+        impl Drop for ListGuard<'_, '_> {
+            fn drop(&mut self) {
+                self.state.line = self.start_line;
+                self.state.node = self.old_node;
+            }
+        }
+
         let old_node = std::mem::replace(&mut state.node, new_node);
+        let list_guard = ListGuard {
+            state,
+            old_node,
+            start_line,
+        };
+        let state = &mut *list_guard.state;
 
         //
         // Iterate list items
         //
 
-        let start_line = state.line;
-        let mut next_line = state.line;
+        let mut next_line = start_line;
         let mut prev_empty_end = false;
         let mut tight = true;
         let mut current_line;
@@ -396,27 +414,68 @@ impl BlockRule for ListScanner {
             //  ^^^^^ - calculating total length of this thing
             let indent = initial + indent_after_marker;
 
-            // Run subparser & write tokens
-            let old_node = std::mem::replace(&mut state.node, state.document.create_node(ListItem));
+            // Run subparser & write tokens with unwind-safe restoration.
+            struct ListItemGuard<'s, 'a> {
+                state: &'s mut BlockState<'a>,
+                item_line: usize,
+                old_node: NodeId,
+                old_tight: bool,
+                old_list_indent: Option<u32>,
+                old_blk_indent: usize,
+                old_line_min: usize,
+                old_level: u32,
+                old_lineoffset: Option<crate::parser::block::LineOffset>,
+            }
+            impl Drop for ListItemGuard<'_, '_> {
+                fn drop(&mut self) {
+                    self.state.blk_indent = self.old_blk_indent;
+                    self.state.list_indent = self.old_list_indent;
+                    self.state.line_min = self.old_line_min;
+                    self.state.level = self.old_level;
+                    if let Some(offset) = self.old_lineoffset.take() {
+                        self.state.line_offsets[self.item_line] = offset;
+                    }
+                    self.state.tight = self.old_tight;
+                    self.state.node = self.old_node;
+                }
+            }
 
-            // change current state, then restore it after parser subcall
+            let item_node = state.document.create_node(ListItem);
+            let old_node = std::mem::replace(&mut state.node, item_node);
             let old_tight = state.tight;
             let old_lineoffset = offsets.clone();
+            let old_list_indent = state.list_indent;
+            let old_blk_indent = state.blk_indent;
+            let old_line_min = state.line_min;
+            let old_level = state.level;
+
+            let item_guard = ListItemGuard {
+                state,
+                item_line: next_line,
+                old_node,
+                old_tight,
+                old_list_indent,
+                old_blk_indent,
+                old_line_min,
+                old_level,
+                old_lineoffset: Some(old_lineoffset),
+            };
+            let item_state = &mut *item_guard.state;
 
             //  - example list
             // ^ listIndent position will be here
             //   ^ blkIndent position will be here
             //
-            let old_list_indent = state.list_indent;
-            state.list_indent = Some(state.blk_indent as u32);
-            state.blk_indent = indent;
+            item_state.list_indent = Some(old_blk_indent as u32);
+            item_state.blk_indent = indent;
+            item_state.line_min = next_line;
 
-            state.tight = true;
-            state.line_offsets[next_line].first_nonspace =
-                first_nonspace + state.line_offsets[next_line].line_start;
-            state.line_offsets[next_line].indent_nonspace = indent_nonspace as i32;
+            item_state.tight = true;
+            item_state.line_offsets[next_line].first_nonspace =
+                first_nonspace + item_state.line_offsets[next_line].line_start;
+            item_state.line_offsets[next_line].indent_nonspace = indent_nonspace as i32;
 
-            if reached_end_of_line && state.is_empty(next_line + 1) {
+            if reached_end_of_line && item_state.is_empty(next_line + 1) {
                 // workaround for this case
                 // (list item is empty, list terminates before "foo"):
                 // ~~~~~~~~
@@ -424,43 +483,37 @@ impl BlockRule for ListScanner {
                 //
                 //     foo
                 // ~~~~~~~~
-                state.line = if state.line + 2 < state.line_max {
-                    state.line + 2
+                item_state.line = if item_state.line + 2 < item_state.line_max {
+                    item_state.line + 2
                 } else {
-                    state.line_max
+                    item_state.line_max
                 }
             } else {
-                state.line = next_line;
+                item_state.line = next_line;
                 // markdown-it counts both the list and its item as containers.
-                let old_level = state.level;
-                state.level = state.level.saturating_add(1);
-                state.tokenize_nested();
-                state.level = old_level;
+                item_state.level = old_level.saturating_add(1);
+                item_state.tokenize_nested();
             }
 
             // If any of list item is tight, mark list as tight
-            if !state.tight || prev_empty_end {
+            if !item_state.tight || prev_empty_end {
                 tight = false;
             }
 
             // Item become loose if finish with empty line,
             // but we should filter last element, because it means list finish
-            prev_empty_end = (state.line - next_line) > 1 && state.is_empty(state.line - 1);
+            let end_line = item_state.line;
+            prev_empty_end = (end_line - next_line) > 1 && item_state.is_empty(end_line - 1);
+            drop(item_guard);
 
-            state.blk_indent = state.list_indent.unwrap() as usize;
-            state.list_indent = old_list_indent;
-            state.line_offsets[next_line] = old_lineoffset;
-            state.tight = old_tight;
-
-            let node = std::mem::replace(&mut state.node, old_node);
             #[cfg(feature = "sourcemap")]
             {
-                let end_line = state.line;
                 let srcmap = state.get_map(next_line, end_line - 1);
-                state.document.node_mut(node).set_srcmap(srcmap);
+                state.document.node_mut(item_node).set_srcmap(srcmap);
             }
-            state.document.push_child(state.node, node);
-            next_line = state.line;
+            state.document.push_child(state.node, item_node);
+            next_line = end_line;
+            state.line = next_line;
 
             if next_line >= state.line_max {
                 break;
@@ -519,9 +572,8 @@ impl BlockRule for ListScanner {
         }
 
         // Finalize list
-        state.line = start_line;
-        let node = std::mem::replace(&mut state.node, old_node);
-        Some((Some(node), next_line - state.line))
+        drop(list_guard);
+        Some((Some(new_node), next_line - start_line))
     }
 }
 

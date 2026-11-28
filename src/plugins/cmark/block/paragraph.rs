@@ -45,10 +45,7 @@ impl BlockRule for ParagraphScanner {
             }
 
             // Some tags can terminate paragraph without empty line.
-            let old_line = state.line;
-            state.line = next_line;
-            let interrupted = test_paragraph_rules_at_line(state);
-            state.line = old_line;
+            let interrupted = test_paragraph_rules_at(state, next_line);
             if interrupted {
                 break;
             }
@@ -72,13 +69,35 @@ pub struct ParagraphScanner;
 #[derive(Debug)]
 pub(super) struct ParagraphInterrupt;
 
-pub(super) fn test_paragraph_rules_at_line(state: &mut BlockState<'_>) -> bool {
-    let old_context = state.root_ext.insert(ParagraphInterrupt);
-    let interrupted = state.test_rules_at_line();
-    if let Some(old_context) = old_context {
-        state.root_ext.insert(old_context);
-    } else {
-        state.root_ext.remove::<ParagraphInterrupt>();
+fn test_paragraph_rules_at(state: &mut BlockState<'_>, line: usize) -> bool {
+    struct InterruptGuard<'s, 'a> {
+        state: &'s mut BlockState<'a>,
+        old_line: usize,
+        old_context: Option<ParagraphInterrupt>,
     }
-    interrupted
+    impl Drop for InterruptGuard<'_, '_> {
+        fn drop(&mut self) {
+            self.state.line = self.old_line;
+            if let Some(old_context) = self.old_context.take() {
+                self.state.root_ext.insert(old_context);
+            } else {
+                self.state.root_ext.remove::<ParagraphInterrupt>();
+            }
+        }
+    }
+
+    let old_line = state.line;
+    let old_context = state.root_ext.insert(ParagraphInterrupt);
+    let guard = InterruptGuard {
+        state,
+        old_line,
+        old_context,
+    };
+    guard.state.line = line;
+    guard.state.test_rules_at_line()
+}
+
+pub(super) fn test_paragraph_rules_at_line(state: &mut BlockState<'_>) -> bool {
+    let line = state.line;
+    test_paragraph_rules_at(state, line)
 }

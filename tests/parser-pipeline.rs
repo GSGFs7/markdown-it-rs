@@ -323,7 +323,7 @@ fn consume_only_block_rule_preserves_surrounding_nodes_and_source_maps() {
     struct ConsumeLine;
     impl BlockRule for ConsumeLine {
         fn check(state: &mut BlockState<'_>) -> Option<()> {
-            (state.get_line(state.line) == "%%").then_some(())
+            (state.get_line(state.line()) == "%%").then_some(())
         }
 
         fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
@@ -1831,7 +1831,7 @@ fn direct_core_preparations_share_rule_order_and_lifetime() {
     }
     impl<const AFTER_BLOCK: bool> CoreRule for Preparation<AFTER_BLOCK> {
         fn run(&self, state: &mut CoreState<'_>) {
-            Self::prepare(state.source, state.md, state.root_ext_mut());
+            Self::prepare(state.source(), state.markdown_it(), state.root_ext_mut());
         }
     }
 

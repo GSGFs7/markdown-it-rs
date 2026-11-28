@@ -1508,3 +1508,59 @@ fn inline_container_source_reference_survives_cursor_advance() {
     let md = MarkdownIt::builder().plugin(plugin).build();
     assert_eq!(md.render("{hi}"), "<p><span>hi</span></p>\n");
 }
+
+#[test]
+fn inline_pair_lowers_to_emph_pair_scanner() {
+    use crate::parser::inline::helpers::emph_pair::EmphPairScanner;
+
+    #[derive(Debug)]
+    struct Pair;
+
+    let pair = PluginSpec::new("pair")
+        .inline_pair::<Pair>("pair")
+        .delimiter::<'🦀', 2, true>()
+        .value(|| Pair)
+        .html_tag("mark")
+        .finish();
+    let md = MarkdownIt::builder().plugin(pair).build();
+    assert!(md.inline.has_rule::<EmphPairScanner<'🦀', true>>());
+}
+
+#[test]
+fn inline_pair_and_later_emph_pair_registration_share_the_scanner() {
+    use crate::parser::inline::helpers::emph_pair;
+
+    #[derive(Debug)]
+    struct One;
+    #[derive(Debug)]
+    struct Two;
+
+    struct OneRenderer;
+    impl crate::render::NodeRenderer<One> for OneRenderer {
+        fn render(
+            &self,
+            node: &crate::document::Node,
+            _: &One,
+            context: &mut crate::render::RenderContext<'_>,
+            output: &mut crate::render::Writer,
+        ) {
+            output.write_str("<i>");
+            context.render_children(node.id(), output);
+            output.write_str("</i>");
+        }
+    }
+
+    let pair = PluginSpec::new("two")
+        .inline_pair::<Two>("two")
+        .delimiter::<'%', 2, true>()
+        .value(|| Two)
+        .html_tag("b")
+        .finish();
+    let mut md = MarkdownIt::builder().plugin(pair).build();
+    emph_pair::add_with::<'%', 1, true>(&mut md, |document| document.create_node(One));
+    md.add_renderer::<One, _>("html", OneRenderer);
+    assert_eq!(
+        md.render("%one% and %%two%%"),
+        "<p><i>one</i> and <b>two</b></p>\n"
+    );
+}

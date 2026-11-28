@@ -8,11 +8,10 @@ mod state;
 mod validation;
 
 pub(crate) use self::document::parse_document;
-pub use self::lines::LineOffset;
-pub(crate) use self::lines::{build_line_offsets, find_indent_of_from_column};
+pub(crate) use self::lines::{LineOffset, build_line_offsets, find_indent_of_from_column};
 pub use self::parser::BlockParserRule;
 pub use self::rule::*;
-pub use self::state::BlockState;
+pub use self::state::{BlockState, NestedBlockStop};
 use crate::MarkdownIt;
 use crate::common::RuleMark;
 use crate::common::ruler::Ruler;
@@ -53,7 +52,7 @@ impl BlockParser {
     ///
     /// The returned [`RuleBuilder`] positions the rule relative to existing
     /// rules. Names from [`BlockRule::NAMES`] become ordering aliases.
-    pub fn add_rule<T: BlockRule>(&mut self) -> RuleBuilder<'_, BlockRuleFns> {
+    pub fn add_rule<T: BlockRule>(&mut self) -> RuleBuilder<'_> {
         let item = self.ruler.add(RuleMark::of::<T>(), (T::check, T::run));
         for name in T::NAMES {
             item.alias(RuleMark::named(*name));
