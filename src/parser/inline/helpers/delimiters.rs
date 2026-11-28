@@ -52,27 +52,28 @@ fn scan_delims_default(
         ' '
     };
 
-    let mut chars = src[start..pos_max].chars();
+    let run = &src[start..pos_max];
+    let mut chars = run.chars();
     let marker = chars.next().unwrap();
-    let next_char;
-    let mut count = 1;
 
-    loop {
-        match chars.next() {
-            None => {
-                next_char = ' ';
-                break;
+    let (count, next_char) = if marker.is_ascii() {
+        let marker = marker as u8;
+        let count = run.as_bytes()[1..]
+            .iter()
+            .position(|&byte| byte != marker)
+            .map_or(run.len(), |offset| offset + 1);
+        (count, run[count..].chars().next().unwrap_or(' '))
+    } else {
+        let mut count = 1;
+        let next_char = loop {
+            match chars.next() {
+                Some(c) if c == marker => count += 1,
+                Some(c) => break c,
+                None => break ' ',
             }
-            Some(x) => {
-                if x != marker {
-                    // treat end of the line as a whitespace
-                    next_char = x;
-                    break;
-                }
-            }
-        }
-        count += 1;
-    }
+        };
+        (count, next_char)
+    };
 
     let is_last_punct_char = last_char.is_ascii_punctuation() || is_punct_char(last_char);
     let is_next_punct_char = next_char.is_ascii_punctuation() || is_punct_char(next_char);
