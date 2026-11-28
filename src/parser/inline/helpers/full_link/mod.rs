@@ -40,6 +40,7 @@ pub(crate) use self::config::{
     LinkOptions,
 };
 pub(crate) use self::scan::LinkScanCache;
+pub(crate) use self::target::parse_link_destination_cow;
 pub use self::target::{ParseLinkFragmentResult, parse_link_destination, parse_link_title};
 
 /// Register a link rule with an arena node factory.

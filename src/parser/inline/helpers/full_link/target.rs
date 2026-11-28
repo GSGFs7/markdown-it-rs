@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::config::InlineTargetFallback;
 use crate::MarkdownIt;
 use crate::common::utils::unescape_all;
@@ -30,12 +32,17 @@ pub struct ParseLinkFragmentResult {
     pub str: String,
 }
 
-/// Helper function used to parse `<href>` part of the links with optional brackets.
-pub fn parse_link_destination(
+pub(crate) struct ParsedLinkFragment<'a> {
+    pub(crate) pos: usize,
+    pub(crate) str: Cow<'a, str>,
+}
+
+/// Borrow the raw destination slice when it contains no escapes or entities.
+pub(crate) fn parse_link_destination_cow(
     str: &str,
     start: usize,
     max: usize,
-) -> Option<ParseLinkFragmentResult> {
+) -> Option<ParsedLinkFragment<'_>> {
     let mut chars = str[start..max].chars().peekable();
     let mut pos = start;
 
@@ -46,10 +53,9 @@ pub fn parse_link_destination(
             match chars.next() {
                 Some('\n' | '<') | None => return None,
                 Some('>') => {
-                    return Some(ParseLinkFragmentResult {
+                    return Some(ParsedLinkFragment {
                         pos: pos + 1,
-                        lines: 0,
-                        str: unescape_all(&str[start + 1..pos]).into_owned(),
+                        str: unescape_all(&str[start + 1..pos]),
                     });
                 }
                 Some('\\') => {
@@ -103,12 +109,25 @@ pub fn parse_link_destination(
             return None;
         }
 
-        Some(ParseLinkFragmentResult {
+        Some(ParsedLinkFragment {
             pos,
-            lines: 0,
-            str: unescape_all(&str[start..pos]).into_owned(),
+            str: unescape_all(&str[start..pos]),
         })
     }
+}
+
+/// Helper function used to parse `<href>` part of the links with optional brackets.
+pub fn parse_link_destination(
+    str: &str,
+    start: usize,
+    max: usize,
+) -> Option<ParseLinkFragmentResult> {
+    let parsed = parse_link_destination_cow(str, start, max)?;
+    Some(ParseLinkFragmentResult {
+        pos: parsed.pos,
+        lines: 0,
+        str: parsed.str.into_owned(),
+    })
 }
 
 /// Helper function used to parse `"title"` part of the links (with `'title'` or `(title)` alternative syntax).
@@ -221,7 +240,7 @@ pub(super) fn scan_inline_link_target(
 
     // [link](  <href>  "title"  )
     //          ^^^^^^ parsing link destination
-    if let Some(result) = parse_link_destination(source, pos, max) {
+    if let Some(result) = parse_link_destination_cow(source, pos, max) {
         // An invalid destination leaves the cursor untouched so the candidate
         // can still be rejected or fall back to a reference.
         if let Some(candidate) = prepare_link_destination(md.link_formatter.as_ref(), &result.str) {

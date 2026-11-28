@@ -167,7 +167,7 @@ fn scan_reference(state: &mut BlockState<'_>) -> Option<(Definition, usize)> {
     //            ^^^^^^^^^^^ parse this
     let href;
     {
-        let res = full_link::parse_link_destination(&str, pos, str.len())?;
+        let res = full_link::parse_link_destination_cow(&str, pos, str.len())?;
         if pos == res.pos {
             return None;
         }
