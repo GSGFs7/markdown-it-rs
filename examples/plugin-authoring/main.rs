@@ -2,17 +2,29 @@
 #[path = "src/lib.rs"]
 pub mod authoring;
 
-use authoring::{admonition, container, counted, gh_alert, label, notice, wrap};
+use authoring::{
+    admonition,
+    callout,
+    container,
+    counted,
+    gh_alert,
+    label,
+    notice,
+    ruby,
+    wiki_link,
+    wrap,
+};
 use markdown_it::MarkdownIt;
 
 fn main() {
     let md = MarkdownIt::builder()
         .plugin(label::label_plugin("ready 雪<&"))
         .plugin(notice::notice_plugin())
+        .plugin(ruby::ruby_plugin())
         .build();
     println!(
-        "Configured leaf plugins:\n{}",
-        md.render("@ok\n\n:: A notice")
+        "Configured leaf & ruby plugins:\n{}",
+        md.render("@ok [**漢字**]{*かんじ*}\n\n:: A notice")
     );
 
     let md = MarkdownIt::builder()
@@ -21,6 +33,16 @@ fn main() {
     println!(
         "Configured block container:\n{}",
         md.render("::: note\nbody *here*\n:::")
+    );
+
+    let mut md = MarkdownIt::with_preset(markdown_it::presets::Preset::CommonMark);
+    callout::install(&mut md);
+    wiki_link::install(&mut md);
+    println!(
+        "Low-level indented callout & wiki link:\n{}",
+        md.render(
+            "[guide]: https://example.test/guide\n\n>>> Tip\n    Read @{guide} or [outer @{guide}](/u).\n"
+        )
     );
 
     let mut md = MarkdownIt::new();
