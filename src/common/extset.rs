@@ -109,7 +109,7 @@ impl SessionExtStorage {
 
     fn get_or_insert_with<T: Extension>(&mut self, f: impl FnOnce() -> T) -> &mut T {
         let key = TypeKey::of::<T>();
-        match self {
+        match &*self {
             Self::One(k, _) if *k == key => {
                 let Self::One(_, v) = self else {
                     unreachable!()
@@ -117,10 +117,13 @@ impl SessionExtStorage {
                 return v.downcast_mut::<T>().unwrap();
             }
             Self::Two([e0, e1]) if e0.0 == key || e1.0 == key => {
-                let target = if e0.0 == key { &mut e0.1 } else { &mut e1.1 };
+                let first = e0.0 == key;
+                let Self::Two([e0, e1]) = self else { unreachable!() };
+                let target = if first { &mut e0.1 } else { &mut e1.1 };
                 return target.downcast_mut::<T>().unwrap();
             }
-            Self::Map(map) => {
+            Self::Map(_) => {
+                let Self::Map(map) = self else { unreachable!() };
                 let result = map.entry(key).or_insert_with(|| Box::new(f()));
                 return result.downcast_mut::<T>().unwrap();
             }
@@ -320,14 +323,17 @@ impl NodeExtSlimStorage {
 
     fn get_or_insert_with<T: Extension>(&mut self, f: impl FnOnce() -> T) -> &mut T {
         let key = TypeKey::of::<T>();
-        match self.0.as_deref_mut() {
+        match self.0.as_deref() {
             Some(NodeExtInner::One(k, _)) if *k == key => {
                 let Some(NodeExtInner::One(_, v)) = self.0.as_deref_mut() else {
                     unreachable!()
                 };
                 return v.downcast_mut::<T>().unwrap();
             }
-            Some(NodeExtInner::Map(map)) => {
+            Some(NodeExtInner::Map(_)) => {
+                let Some(NodeExtInner::Map(map)) = self.0.as_deref_mut() else {
+                    unreachable!()
+                };
                 let result = map.entry(key).or_insert_with(|| Box::new(f()));
                 return result.downcast_mut::<T>().unwrap();
             }
