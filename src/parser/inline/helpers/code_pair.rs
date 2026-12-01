@@ -149,8 +149,12 @@ fn scan_code_pair_bounds<const MARKER: char>(
         content_start += marker_width;
     }
 
-    let cache = inline_ext.get_or_insert_default::<CodePairCache<MARKER>>();
-    if cache.scanned && cache.max.get(marker_len).copied().unwrap_or(0) <= start {
+    if inline_ext
+        .get::<CodePairCache<MARKER>>()
+        .is_some_and(|cache| {
+            cache.scanned && cache.max.get(marker_len).copied().unwrap_or(0) <= start
+        })
+    {
         return None;
     }
 
@@ -173,7 +177,7 @@ fn scan_code_pair_bounds<const MARKER: char>(
             });
         }
 
-        let cache = inline_ext.get_mut::<CodePairCache<MARKER>>().unwrap();
+        let cache = inline_ext.get_or_insert_default::<CodePairCache<MARKER>>();
         while cache.max.len() <= closer_len {
             cache.max.push(0);
         }
@@ -183,8 +187,7 @@ fn scan_code_pair_bounds<const MARKER: char>(
     }
 
     inline_ext
-        .get_mut::<CodePairCache<MARKER>>()
-        .unwrap()
+        .get_or_insert_default::<CodePairCache<MARKER>>()
         .scanned = true;
     None
 }
@@ -236,6 +239,7 @@ mod tests {
         assert!(
             scan_code_pair_bounds::<'`'>(source, 0, source.len(), false, &mut scratch).is_none()
         );
+        assert!(scratch.contains::<CodePairCache<'`'>>());
         // The unclosed two-marker closer was cached; the marker run at its
         // start must not be reused as a shorter opener.
         assert!(
@@ -245,6 +249,10 @@ mod tests {
         assert!(
             scan_code_pair_bounds::<'`'>(source, 3, source.len(), true, &mut scratch).is_none()
         );
+
+        let mut matched_scratch = InlineRootExtSet::new();
+        assert!(scan_code_pair_bounds::<'`'>("`ok`", 0, 4, false, &mut matched_scratch).is_some());
+        assert!(matched_scratch.is_empty());
     }
 }
 

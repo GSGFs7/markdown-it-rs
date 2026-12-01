@@ -324,8 +324,8 @@ fn scan_and_match<const MARKER: char>(state: &mut InlineState, closer_token: Nod
     let openers_parameter = (closer.open as usize) * 3 + length_class;
     let min_opener_idx = state
         .inline_ext
-        .get_or_insert_default::<OpenersBottom>()
-        .get(MARKER, openers_parameter);
+        .get::<OpenersBottom>()
+        .map_or(0, |openers| openers.get(MARKER, openers_parameter));
 
     // Snapshot factories to avoid repeated extension lookups.
     let fns = state
@@ -407,13 +407,17 @@ fn scan_and_match<const MARKER: char>(state: &mut InlineState, closer_token: Nod
         }
     }
 
-    let openers = state.inline_ext.get_or_insert_default::<OpenersBottom>();
     if let Some(removed_from) = removed_from {
-        openers.rebase_after_removal(removed_from);
+        if let Some(openers) = state.inline_ext.get_mut::<OpenersBottom>() {
+            openers.rebase_after_removal(removed_from);
+        }
     } else {
         // Cache the failure bound to keep the scan linear.
         // https://github.com/commonmark/cmark/issues/178#issuecomment-270417442
-        openers.set(MARKER, openers_parameter, closer_idx);
+        state
+            .inline_ext
+            .get_or_insert_default::<OpenersBottom>()
+            .set(MARKER, openers_parameter, closer_idx);
     }
 
     // Keep a partially matched closer so its remaining delimiters become text.
