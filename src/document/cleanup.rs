@@ -4,10 +4,10 @@
 //! fragments (such as emphasis delimiter runs), empty `Text` nodes, or
 //! adjacent `Text` siblings so fragment cleanup can skip untouched subtrees.
 
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::collections::HashMap;
 
-use super::{Document, NodeId, NodeValue, StructuralEvent, Text};
+use super::{Document, NodeId, NodeValue, StructuralEvent};
 use crate::parser::inline::helpers::emph_pair::EmphMarker;
 
 /// Lightweight classification stored in `NodeData`'s padding bytes to avoid
@@ -22,19 +22,10 @@ pub(super) enum FragmentState {
 }
 
 impl FragmentState {
-    /// Classify a freshly constructed payload with type checks that can constant-fold.
+    /// Classify a freshly constructed non-`Text` payload; constant-folds at monomorphization.
     #[inline]
-    pub(super) fn from_value<T: NodeValue>(value: &T) -> Self {
-        if TypeId::of::<T>() == TypeId::of::<Text>() {
-            let text = (value as &dyn Any)
-                .downcast_ref::<Text>()
-                .expect("checked Text TypeId");
-            if text.as_str().is_empty() {
-                Self::EmptyOrEditedText
-            } else {
-                Self::NonEmptyText
-            }
-        } else if TypeId::of::<T>() == TypeId::of::<EmphMarker>() {
+    pub(super) fn from_non_text_type<T: NodeValue>() -> Self {
+        if TypeId::of::<T>() == TypeId::of::<EmphMarker>() {
             Self::Fragment
         } else {
             Self::Other
