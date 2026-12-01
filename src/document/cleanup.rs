@@ -1,14 +1,11 @@
-//! Dirty-parent tracking for temporary inline fragment cleanup.
+//! Dirty-parent tracking for inline text fragment cleanup.
 //!
-//! `Document` records parent nodes that may contain unresolved temporary
-//! fragments (such as emphasis delimiter runs), empty `Text` nodes, or
+//! `Document` records parent nodes that may contain empty `Text` nodes or
 //! adjacent `Text` siblings so fragment cleanup can skip untouched subtrees.
 
-use std::any::TypeId;
 use std::collections::HashMap;
 
-use super::{Document, NodeId, NodeValue, StructuralEvent};
-use crate::parser::inline::helpers::emph_pair::EmphMarker;
+use super::{Document, NodeId, StructuralEvent};
 
 /// Lightweight classification stored in `NodeData`'s padding bytes to avoid
 /// `TypeId` and vtable downcasts when attaching ordinary nodes.
@@ -18,20 +15,9 @@ pub(super) enum FragmentState {
     Other = 0,
     NonEmptyText = 1,
     EmptyOrEditedText = 2,
-    Fragment = 3,
 }
 
 impl FragmentState {
-    /// Classify a freshly constructed non-`Text` payload; constant-folds at monomorphization.
-    #[inline]
-    pub(super) fn from_non_text_type<T: NodeValue>() -> Self {
-        if TypeId::of::<T>() == TypeId::of::<EmphMarker>() {
-            Self::Fragment
-        } else {
-            Self::Other
-        }
-    }
-
     #[inline]
     pub(super) fn is_text_kind(self) -> bool {
         matches!(self, Self::NonEmptyText | Self::EmptyOrEditedText)
@@ -51,7 +37,7 @@ impl FragmentState {
                 *prev_is_text = true;
                 adjacent
             }
-            Self::EmptyOrEditedText | Self::Fragment => true,
+            Self::EmptyOrEditedText => true,
         }
     }
 }

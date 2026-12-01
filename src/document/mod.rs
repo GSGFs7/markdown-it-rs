@@ -30,8 +30,8 @@ pub struct Document {
     source: Arc<str>,
     arena: Arena<Node>,
     root: NodeId,
-    /// Candidate parents that may require fragment cleanup (`EmphMarker`,
-    /// empty `Text`, or adjacent `Text` children). Present only before cleanup.
+    /// Candidate parents that may require fragment cleanup (empty `Text` or
+    /// adjacent `Text` children). Present only before cleanup.
     dirty_cleanup_parents: Option<Vec<NodeId>>,
 }
 
@@ -136,12 +136,6 @@ impl Document {
             Some(node) => node,
             None => panic!("invalid or stale node ID: {id:?}"),
         }
-    }
-
-    /// Replace a node's payload in place while keeping cleanup tracking in sync.
-    #[track_caller]
-    pub(crate) fn replace_node_value<T: NodeValue>(&mut self, id: NodeId, value: T) {
-        self.replace_node_data(id, data::NodeData::new(value));
     }
 
     /// Replace a node's stored payload data while keeping cleanup tracking in sync.

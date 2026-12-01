@@ -45,7 +45,7 @@ impl NodeData {
             (state, NodeStorage::Text(text))
         } else {
             (
-                FragmentState::from_non_text_type::<T>(),
+                FragmentState::Other,
                 NodeStorage::Boxed(TypeKey::of::<T>(), Box::new(value)),
             )
         };
