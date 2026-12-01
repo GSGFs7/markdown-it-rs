@@ -16,7 +16,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::MarkdownIt;
-use crate::document::{Document, NodeId, Text};
+use crate::document::{Document, NodeChildren, NodeId, Text};
 use crate::parser::core::{CoreRule, CoreState};
 use crate::parser::inline::{InlineParserRule, InlineRule, InlineState};
 
@@ -206,37 +206,163 @@ impl<const MARKER: char, const CAN_SPLIT_WORD: bool> InlineRule
         );
         let scanned_bytes = scanned.byte_length();
 
-        // Avoid temporary nodes for non-opening runs before any node exists.
-        // Preserve node indices and newline handling.
-        if state.nodes().is_empty() && !MARKER.is_whitespace() && !scanned.can_open {
+        // Avoid touching the delimiter stack for non-opening runs when no
+        // prior delimiters exist. Preserve newline trailing-space handling.
+        if state.delimiters.is_empty() && !MARKER.is_whitespace() && !scanned.can_open {
             state.push_text(state.pos, state.pos + scanned_bytes);
             return Some((None, scanned_bytes));
         }
 
         state.flush_text();
 
-        let mut closer = state.document.create_node(EmphMarker {
+        let closer = PendingDelimiter {
+            node_pos: state.nodes().len(),
             marker: MARKER,
             length: scanned.length,
             remaining: scanned.length,
             open: scanned.can_open,
             close: scanned.can_close,
-        });
-        #[cfg(feature = "sourcemap")]
-        let srcmap = state.get_map(state.pos, state.pos + scanned_bytes);
-        #[cfg(feature = "sourcemap")]
-        state.document.node_mut(closer).set_srcmap(srcmap);
+            #[cfg(feature = "sourcemap")]
+            srcmap: state.get_map(state.pos, state.pos + scanned_bytes),
+        };
 
-        closer = scan_and_match::<MARKER>(state, closer);
-
-        // scan_and_match may set a map spanning earlier delimiters. Push directly
-        // so tokenize does not overwrite it with this delimiter's span.
-        state.push_node(closer);
+        if let Some(remaining_closer) = scan_and_match::<MARKER>(state, closer) {
+            state.delimiters.push(remaining_closer);
+        }
         Some((None, scanned_bytes))
     }
 }
 
 #[derive(Debug, Clone, Copy)]
+pub(in crate::parser::inline) struct PendingDelimiter {
+    node_pos: usize,
+    marker: char,
+    length: usize,
+    remaining: usize,
+    open: bool,
+    close: bool,
+    #[cfg(feature = "sourcemap")]
+    srcmap: Option<crate::common::sourcemap::SourcePos>,
+}
+
+impl PendingDelimiter {
+    fn append_to(&self, content: &mut String) {
+        content.reserve(self.remaining * self.marker.len_utf8());
+        for _ in 0..self.remaining {
+            content.push(self.marker);
+        }
+    }
+
+    fn into_text(self) -> Text {
+        let mut encoded = [0; 4];
+        Text::new(self.marker.encode_utf8(&mut encoded).repeat(self.remaining))
+    }
+}
+
+/// Off-AST emphasis delimiter stack for one inline session.
+///
+/// Most emphasis runs are non-nested (depth <= 1), so inlining 0/1 entries
+/// avoids heap allocations while keeping all temporary delimiters out of the AST.
+#[derive(Debug, Default)]
+pub(in crate::parser::inline) enum PendingDelimiters {
+    #[default]
+    Empty,
+    One(PendingDelimiter),
+    Many(Vec<PendingDelimiter>),
+}
+
+impl PendingDelimiters {
+    #[inline]
+    pub(in crate::parser::inline) const fn new() -> Self {
+        Self::Empty
+    }
+
+    #[inline]
+    pub(in crate::parser::inline) fn len(&self) -> usize {
+        match self {
+            Self::Empty => 0,
+            Self::One(_) => 1,
+            Self::Many(many) => many.len(),
+        }
+    }
+
+    #[inline]
+    pub(in crate::parser::inline) fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
+    fn as_slice(&self) -> &[PendingDelimiter] {
+        match self {
+            Self::Empty => &[],
+            Self::One(one) => std::slice::from_ref(one),
+            Self::Many(many) => many,
+        }
+    }
+
+    #[inline]
+    fn as_mut_slice(&mut self) -> &mut [PendingDelimiter] {
+        match self {
+            Self::Empty => &mut [],
+            Self::One(one) => std::slice::from_mut(one),
+            Self::Many(many) => many,
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, delimiter: PendingDelimiter) {
+        match self {
+            Self::Empty => *self = Self::One(delimiter),
+            Self::One(first) => {
+                let mut vec = Vec::with_capacity(4);
+                vec.push(*first);
+                vec.push(delimiter);
+                *self = Self::Many(vec);
+            }
+            Self::Many(many) => many.push(delimiter),
+        }
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<PendingDelimiter> {
+        match self {
+            Self::Empty => None,
+            Self::One(one) => {
+                let one = *one;
+                *self = Self::Empty;
+                Some(one)
+            }
+            Self::Many(many) => many.pop(),
+        }
+    }
+
+    #[inline]
+    fn split_off(&mut self, at: usize) -> Self {
+        match self {
+            Self::Empty => {
+                debug_assert_eq!(at, 0);
+                Self::Empty
+            }
+            Self::One(one) => match at {
+                0 => {
+                    let one = *one;
+                    *self = Self::Empty;
+                    Self::One(one)
+                }
+                1 => Self::Empty,
+                _ => unreachable!("delimiter split index out of bounds"),
+            },
+            Self::Many(many) => match many.len() - at {
+                0 => Self::Empty,
+                1 => Self::One(many.pop().unwrap()),
+                _ => Self::Many(many.split_off(at)),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+#[allow(dead_code)]
 pub(crate) struct EmphMarker {
     // Delimiter character.
     pub(crate) marker: char,
@@ -276,7 +402,8 @@ impl EmphMarker {
 /// Cached lower search bounds, indexed by marker and
 /// `(closer.open as usize) * 3 + length_class`.
 ///
-/// Values are node indices and must be clamped when earlier nodes are removed.
+/// Values are indices into `InlineState.delimiters` and must be clamped when
+/// earlier delimiters are removed.
 #[derive(Debug, Default)]
 struct OpenersBottom(HashMap<char, [usize; 6]>);
 
@@ -289,7 +416,7 @@ impl OpenersBottom {
         self.0.entry(marker).or_default()[parameter] = value;
     }
 
-    /// Clamp bounds after nodes at or past `removal_index` were removed.
+    /// Clamp bounds after delimiters at or past `removal_index` were removed.
     fn rebase_after_removal(&mut self, removal_index: usize) {
         for bound in self.0.values_mut().flatten() {
             *bound = (*bound).min(removal_index);
@@ -297,20 +424,15 @@ impl OpenersBottom {
     }
 }
 
-/// Match the closing delimiter at the end of the node stack with an opener,
-/// nesting any matched content under the new node.
-fn scan_and_match<const MARKER: char>(state: &mut InlineState, closer_token: NodeId) -> NodeId {
-    if state.nodes().is_empty() {
-        return closer_token;
-    } // must have at least opener and closer
-
-    let mut closer = *state
-        .document
-        .node(closer_token)
-        .cast::<EmphMarker>()
-        .unwrap();
-    if !closer.close {
-        return closer_token;
+/// Match `closer` against the off-AST delimiter stack, nesting any matched
+/// content under the new pair node. Returns `Some(closer)` if unmatched
+/// delimiters remain.
+fn scan_and_match<const MARKER: char>(
+    state: &mut InlineState,
+    mut closer: PendingDelimiter,
+) -> Option<PendingDelimiter> {
+    if state.delimiters.is_empty() || !closer.close {
+        return Some(closer);
     }
 
     // Lower bounds from previous failed searches, cached per marker, length
@@ -336,22 +458,26 @@ fn scan_and_match<const MARKER: char>(state: &mut InlineState, closer_token: Nod
         .fns
         .clone();
 
-    let closer_idx = state.nodes().len() - 1;
-    let mut idx = closer_idx;
-    // Earliest opener removed by a match; later indices shift and need clamping.
+    let closer_node_pos = closer.node_pos;
+    // Skip a trailing delimiter that has no nodes between it and `closer`.
+    let scan_end = if state
+        .delimiters
+        .as_slice()
+        .last()
+        .is_some_and(|last| last.node_pos == closer_node_pos)
+    {
+        state.delimiters.len() - 1
+    } else {
+        state.delimiters.len()
+    };
+    let mut idx = scan_end;
+    // Earliest delimiter index removed by a match; later bounds need clamping.
     let mut removed_from: Option<usize> = None;
+
     while idx > min_opener_idx {
         idx -= 1;
 
-        let Some(mut opener) = state
-            .document
-            .node(state.nodes()[idx])
-            .cast::<EmphMarker>()
-            .copied()
-        else {
-            continue;
-        };
-
+        let mut opener = state.delimiters.as_slice()[idx];
         if opener.open && opener.marker == closer.marker && !is_odd_match(&opener, &closer) {
             while closer.remaining > 0 && opener.remaining > 0 {
                 let max_marker_len = min(3, min(opener.remaining, closer.remaining));
@@ -363,47 +489,45 @@ fn scan_and_match<const MARKER: char>(state: &mut InlineState, closer_token: Nod
                     break;
                 };
 
+                // Materialize any inner unmatched delimiters strictly between
+                // `opener` and `closer` into the matched children range.
+                if state.delimiters.len() > idx + 1 {
+                    let inner = state.delimiters.split_off(idx + 1);
+                    let (document, nodes) = state.document_and_nodes_mut();
+                    materialize_delimiters(document, nodes, opener.node_pos, inner.as_slice());
+                    removed_from = Some(removed_from.map_or(idx + 1, |e| e.min(idx + 1)));
+                }
+
                 closer.remaining -= marker_len;
                 opener.remaining -= marker_len;
 
                 let new_token = marker_fn.create(state.document);
-                let children = state.split_off_nodes(idx + 1);
+                let children = state.split_off_nodes(opener.node_pos);
                 state.document.attach_children(new_token, children);
 
                 #[cfg(feature = "sourcemap")]
-                {
-                    let opener_token = *state.nodes().last().unwrap();
-                    update_pair_sourcemaps(
-                        state.document,
-                        opener_token,
-                        closer_token,
-                        new_token,
-                        marker_len * MARKER.len_utf8(),
-                    );
-                }
+                update_pair_sourcemaps(
+                    state.document,
+                    &mut opener.srcmap,
+                    &mut closer.srcmap,
+                    new_token,
+                    marker_len * MARKER.len_utf8(),
+                );
 
-                // Drop the opener once fully matched.
-                if opener.remaining == 0 {
-                    let removed = state.pop_node().unwrap();
-                    state.document.discard_node(removed);
-                }
-
-                removed_from = Some(removed_from.map_or(idx, |earliest| earliest.min(idx)));
                 state.push_node(new_token);
+                removed_from = Some(removed_from.map_or(idx, |e| e.min(idx)));
             }
-        }
 
-        if opener.remaining > 0 {
-            let id = state.nodes()[idx];
-            *state
-                .document
-                .node_mut(id)
-                .cast_mut::<EmphMarker>()
-                .unwrap() = opener; // Reuse the allocation.
-        } // otherwise node was already deleted
+            if opener.remaining == 0 {
+                let popped = state.delimiters.pop();
+                debug_assert!(popped.is_some() && state.delimiters.len() == idx);
+            } else {
+                state.delimiters.as_mut_slice()[idx] = opener;
+            }
 
-        if closer.remaining == 0 {
-            break;
+            if closer.remaining == 0 {
+                break;
+            }
         }
     }
 
@@ -417,24 +541,18 @@ fn scan_and_match<const MARKER: char>(state: &mut InlineState, closer_token: Nod
         state
             .inline_ext
             .get_or_insert_default::<OpenersBottom>()
-            .set(MARKER, openers_parameter, closer_idx);
+            .set(MARKER, openers_parameter, scan_end);
     }
 
-    // Keep a partially matched closer so its remaining delimiters become text.
     if closer.remaining > 0 {
-        *state
-            .document
-            .node_mut(closer_token)
-            .cast_mut::<EmphMarker>()
-            .unwrap() = closer;
-        closer_token
+        closer.node_pos = state.nodes().len();
+        Some(closer)
     } else {
-        state.document.discard_node(closer_token);
-        state.pop_node().unwrap()
+        None
     }
 }
 
-fn is_odd_match(opener: &EmphMarker, closer: &EmphMarker) -> bool {
+fn is_odd_match(opener: &PendingDelimiter, closer: &PendingDelimiter) -> bool {
     // The rule of three applies only to CommonMark `*`/`_` emphasis.
     if !matches!(opener.marker, '*' | '_') {
         return false;
@@ -445,6 +563,116 @@ fn is_odd_match(opener: &EmphMarker, closer: &EmphMarker) -> bool {
     let adjacent = opener.close || closer.open;
     let both_multiples = opener.length.is_multiple_of(3) && closer.length.is_multiple_of(3);
     adjacent && (opener.length + closer.length).is_multiple_of(3) && !both_multiples
+}
+
+/// Convert any leftover unmatched delimiters at the end of an inline session
+/// into merged `Text` nodes before finish callbacks observe `state.nodes()`.
+#[cold]
+#[inline(never)]
+pub(in crate::parser::inline) fn flush_unmatched_delimiters(state: &mut InlineState<'_>) {
+    let (document, nodes, delimiters) = state.take_delimiters_and_nodes_mut();
+    if !delimiters.is_empty() {
+        materialize_delimiters(document, nodes, 0, delimiters.as_slice());
+    }
+}
+
+#[cfg(feature = "sourcemap")]
+fn extend_text_srcmap(
+    document: &mut Document,
+    target: NodeId,
+    added: Option<crate::common::sourcemap::SourcePos>,
+) {
+    if let (Some(first), Some(last)) = (document.node(target).srcmap(), added) {
+        let (start, _) = first.get_byte_offsets();
+        let (_, end) = last.get_byte_offsets();
+        if start <= end {
+            document
+                .node_mut(target)
+                .set_srcmap(Some(crate::common::sourcemap::SourcePos::new(start, end)));
+        }
+    }
+}
+
+/// Materialize sorted unmatched `delims` (all having `node_pos >= start_pos`)
+/// into `nodes[start_pos..]`, merging adjacent `Text` fragments in place.
+fn materialize_delimiters(
+    document: &mut Document,
+    nodes: &mut NodeChildren,
+    start_pos: usize,
+    delims: &[PendingDelimiter],
+) {
+    if delims.is_empty() {
+        return;
+    }
+
+    // Fast path: single trailing delimiter appended onto an existing trailing Text node.
+    if delims.len() == 1 && delims[0].node_pos == nodes.len() {
+        let d = delims[0];
+        if d.node_pos > start_pos {
+            let prev = nodes[d.node_pos - 1];
+            if document.node(prev).is::<Text>() {
+                let content = document.materialize_text(prev).unwrap();
+                d.append_to(content);
+                #[cfg(feature = "sourcemap")]
+                extend_text_srcmap(document, prev, d.srcmap);
+                return;
+            }
+        }
+        let text = document.create_node(d.into_text());
+        #[cfg(feature = "sourcemap")]
+        document.node_mut(text).set_srcmap(d.srcmap);
+        nodes.push(text);
+        return;
+    }
+
+    let tail = nodes.split_off(start_pos);
+    let tail_slice = tail.as_slice();
+    let mut prev_text: Option<NodeId> = None;
+    let mut delim_idx = 0;
+
+    for i in 0..=tail_slice.len() {
+        let pos = start_pos + i;
+        while delim_idx < delims.len() && delims[delim_idx].node_pos == pos {
+            let d = delims[delim_idx];
+            delim_idx += 1;
+            if let Some(prev) = prev_text {
+                let content = document.materialize_text(prev).unwrap();
+                d.append_to(content);
+                #[cfg(feature = "sourcemap")]
+                extend_text_srcmap(document, prev, d.srcmap);
+            } else {
+                let text = document.create_node(d.into_text());
+                #[cfg(feature = "sourcemap")]
+                document.node_mut(text).set_srcmap(d.srcmap);
+                nodes.push(text);
+                prev_text = Some(text);
+            }
+        }
+
+        if i < tail_slice.len() {
+            let id = tail_slice[i];
+            if document.node(id).is::<Text>() {
+                if let Some(prev) = prev_text {
+                    #[cfg(feature = "sourcemap")]
+                    let added_map = document.node(id).srcmap();
+                    let content = std::mem::take(document.materialize_text(id).unwrap());
+                    document.materialize_text(prev).unwrap().push_str(&content);
+                    #[cfg(feature = "sourcemap")]
+                    extend_text_srcmap(document, prev, added_map);
+                    document.discard_node(id);
+                } else if document.text(id).unwrap().is_empty() {
+                    document.discard_node(id);
+                } else {
+                    nodes.push(id);
+                    prev_text = Some(id);
+                }
+            } else {
+                nodes.push(id);
+                prev_text = None;
+            }
+        }
+    }
+    debug_assert_eq!(delim_idx, delims.len());
 }
 
 // --- post process ---
@@ -572,19 +800,16 @@ fn fragments_join_children(document: &mut Document, nodes: &mut Vec<NodeId>) {
 #[cfg(feature = "sourcemap")]
 fn update_pair_sourcemaps(
     document: &mut Document,
-    opener: NodeId,
-    closer: NodeId,
+    opener_map: &mut Option<crate::common::sourcemap::SourcePos>,
+    closer_map: &mut Option<crate::common::sourcemap::SourcePos>,
     pair: NodeId,
     mark_bytes: usize,
 ) {
-    let (Some(opener_map), Some(closer_map)) = (
-        document.node(opener).srcmap(),
-        document.node(closer).srcmap(),
-    ) else {
+    let (Some(open_pos), Some(close_pos)) = (*opener_map, *closer_map) else {
         return;
     };
-    let (open_start, open_end) = opener_map.get_byte_offsets();
-    let (close_start, close_end) = closer_map.get_byte_offsets();
+    let (open_start, open_end) = open_pos.get_byte_offsets();
+    let (close_start, close_end) = close_pos.get_byte_offsets();
     // Skip invalid or overflowing source-map hints instead of panicking.
     let Some((open_marker_end, close_marker_start)) = open_end
         .checked_sub(mark_bytes)
@@ -593,21 +818,30 @@ fn update_pair_sourcemaps(
         return;
     };
     let ranges = [
-        (opener, open_start, open_marker_end),
-        (closer, close_marker_start, close_end),
-        (pair, open_marker_end, close_marker_start),
+        (open_start, open_marker_end),
+        (close_marker_start, close_end),
+        (open_marker_end, close_marker_start),
     ];
     if ranges
         .iter()
-        .any(|&(_, start, end)| document.source().get(start..end).is_none())
+        .any(|&(start, end)| document.source().get(start..end).is_none())
     {
         return;
     }
-    for (node, start, end) in ranges {
-        document
-            .node_mut(node)
-            .set_srcmap(Some(crate::common::sourcemap::SourcePos::new(start, end)));
-    }
+    *opener_map = Some(crate::common::sourcemap::SourcePos::new(
+        open_start,
+        open_marker_end,
+    ));
+    *closer_map = Some(crate::common::sourcemap::SourcePos::new(
+        close_marker_start,
+        close_end,
+    ));
+    document
+        .node_mut(pair)
+        .set_srcmap(Some(crate::common::sourcemap::SourcePos::new(
+            open_marker_end,
+            close_marker_start,
+        )));
 }
 
 #[cfg(test)]
@@ -984,65 +1218,29 @@ mod tests {
         let source = "***";
         let mut document = Document::new(source, crate::document::Root::new(source));
         let root = document.root();
-        let marker = |open, close| EmphMarker {
-            marker: '*',
-            length: 3,
-            remaining: 3,
-            open,
-            close,
-        };
-        let opener = document.create_node(marker(true, false));
-        let closer = document.create_node(marker(false, true));
         let pair = document.create_node(Text::new("x"));
-        document.push_child(root, opener);
-        document.push_child(root, closer);
         document.push_child(root, pair);
 
         // Too short for the marker bytes: leave all maps untouched instead of
         // underflowing the subtraction.
-        document
-            .node_mut(opener)
-            .set_srcmap(Some(SourcePos::new(0, 1)));
-        document
-            .node_mut(closer)
-            .set_srcmap(Some(SourcePos::new(2, 3)));
-        update_pair_sourcemaps(&mut document, opener, closer, pair, 2);
-        assert_eq!(
-            document.node(opener).srcmap().unwrap().get_byte_offsets(),
-            (0, 1)
-        );
-        assert_eq!(
-            document.node(closer).srcmap().unwrap().get_byte_offsets(),
-            (2, 3)
-        );
+        let mut opener_map = Some(SourcePos::new(0, 1));
+        let mut closer_map = Some(SourcePos::new(2, 3));
+        update_pair_sourcemaps(&mut document, &mut opener_map, &mut closer_map, pair, 2);
+        assert_eq!(opener_map.unwrap().get_byte_offsets(), (0, 1));
+        assert_eq!(closer_map.unwrap().get_byte_offsets(), (2, 3));
         assert!(document.node(pair).srcmap().is_none());
 
         // Reversed hints are ignored instead of producing reversed ranges.
-        document
-            .node_mut(opener)
-            .set_srcmap(Some(SourcePos::new(2, 1)));
-        update_pair_sourcemaps(&mut document, opener, closer, pair, 0);
-        assert_eq!(
-            document.node(opener).srcmap().unwrap().get_byte_offsets(),
-            (2, 1)
-        );
+        opener_map = Some(SourcePos::new(2, 1));
+        update_pair_sourcemaps(&mut document, &mut opener_map, &mut closer_map, pair, 0);
+        assert_eq!(opener_map.unwrap().get_byte_offsets(), (2, 1));
 
         // Well-formed hints are still updated as before.
-        document
-            .node_mut(opener)
-            .set_srcmap(Some(SourcePos::new(0, 2)));
-        document
-            .node_mut(closer)
-            .set_srcmap(Some(SourcePos::new(1, 3)));
-        update_pair_sourcemaps(&mut document, opener, closer, pair, 1);
-        assert_eq!(
-            document.node(opener).srcmap().unwrap().get_byte_offsets(),
-            (0, 1)
-        );
-        assert_eq!(
-            document.node(closer).srcmap().unwrap().get_byte_offsets(),
-            (2, 3)
-        );
+        opener_map = Some(SourcePos::new(0, 2));
+        closer_map = Some(SourcePos::new(1, 3));
+        update_pair_sourcemaps(&mut document, &mut opener_map, &mut closer_map, pair, 1);
+        assert_eq!(opener_map.unwrap().get_byte_offsets(), (0, 1));
+        assert_eq!(closer_map.unwrap().get_byte_offsets(), (2, 3));
         assert_eq!(
             document.node(pair).srcmap().unwrap().get_byte_offsets(),
             (1, 2)

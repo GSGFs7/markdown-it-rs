@@ -67,19 +67,6 @@ impl NodeChildren {
         }
     }
 
-    #[inline]
-    pub(crate) fn pop(&mut self) -> Option<NodeId> {
-        match self {
-            Self::Empty => None,
-            Self::One([id]) => {
-                let id = *id;
-                *self = Self::Empty;
-                Some(id)
-            }
-            Self::Many(many) => many.pop(),
-        }
-    }
-
     pub(crate) fn insert(&mut self, index: usize, id: NodeId) {
         match self {
             Self::Empty => {
@@ -216,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn push_pop_insert_remove_preserve_order_and_capacity() {
+    fn push_insert_remove_preserve_order_and_capacity() {
         let mut children = NodeChildren::new();
         assert!(children.is_empty());
 
@@ -224,9 +211,9 @@ mod tests {
         assert!(matches!(children, NodeChildren::One(_)));
         assert_eq!(&*children, &[id(1)]);
 
-        assert_eq!(children.pop(), Some(id(1)));
+        assert_eq!(children.remove(0), id(1));
         assert!(matches!(children, NodeChildren::Empty));
-        assert_eq!(children.pop(), None);
+        assert!(children.is_empty());
 
         children.insert(0, id(2));
         children.insert(0, id(1));
@@ -237,8 +224,8 @@ mod tests {
         assert_eq!(&*children, &[id(1), id(3)]);
 
         // Removing from Many keeps the backing Vec capacity instead of ping-ponging.
-        assert_eq!(children.pop(), Some(id(3)));
-        assert_eq!(children.pop(), Some(id(1)));
+        assert_eq!(children.remove(1), id(3));
+        assert_eq!(children.remove(0), id(1));
         assert!(matches!(children, NodeChildren::Many(ref v) if v.capacity() >= 4));
     }
 

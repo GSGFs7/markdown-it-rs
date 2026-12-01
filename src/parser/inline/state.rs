@@ -105,6 +105,9 @@ pub struct InlineState<'a> {
     /// Nodes accumulated for the current inline container; rules append to it.
     nodes: NodeChildren,
 
+    /// Off-AST emphasis delimiter stack for this inline session.
+    pub(in crate::parser::inline) delimiters: super::helpers::emph_pair::PendingDelimiters,
+
     /// Arena shared by nested inline sessions.
     pub document: &'a mut Document,
 
@@ -224,6 +227,7 @@ impl<'a> InlineState<'a> {
             ruleset,
             scan_hooks: Cow::Owned(OnceCell::new()),
             nodes: NodeChildren::new(),
+            delimiters: super::helpers::emph_pair::PendingDelimiters::new(),
             document,
             pending_text: None,
         };
@@ -235,11 +239,6 @@ impl<'a> InlineState<'a> {
     /// Append a node accumulated by this inline session.
     pub(crate) fn push_node(&mut self, node: NodeId) {
         self.nodes.push(node);
-    }
-
-    /// Remove and return the most recently accumulated node.
-    pub(crate) fn pop_node(&mut self) -> Option<NodeId> {
-        self.nodes.pop()
     }
 
     /// Detach every node at or past `at`, returning them in order.
@@ -316,6 +315,7 @@ impl<'a> InlineState<'a> {
             ruleset: self.ruleset,
             scan_hooks: Cow::Borrowed(self.scan_hooks.as_ref()),
             nodes: NodeChildren::new(),
+            delimiters: super::helpers::emph_pair::PendingDelimiters::new(),
             document: &mut *self.document,
             pending_text: None,
         };
@@ -323,6 +323,23 @@ impl<'a> InlineState<'a> {
             source: &source[start..end],
             state: child,
         })
+    }
+
+    pub(in crate::parser::inline) fn take_delimiters_and_nodes_mut(
+        &mut self,
+    ) -> (
+        &mut Document,
+        &mut NodeChildren,
+        super::helpers::emph_pair::PendingDelimiters,
+    ) {
+        let delimiters = std::mem::take(&mut self.delimiters);
+        (self.document, &mut self.nodes, delimiters)
+    }
+
+    pub(in crate::parser::inline) fn document_and_nodes_mut(
+        &mut self,
+    ) -> (&mut Document, &mut NodeChildren) {
+        (self.document, &mut self.nodes)
     }
 
     /// Disable containers and switch to probe-scoped caches shared across
@@ -751,7 +768,8 @@ impl<'a> InlineState<'a> {
     fn finish(mut self) -> NodeChildren {
         // Only reuse an owned input buffer; cloning a borrowed parent source
         // for each child range would be quadratic.
-        if self.nodes.is_empty() && matches!(self.src, Cow::Owned(_)) {
+        if self.nodes.is_empty() && self.delimiters.is_empty() && matches!(self.src, Cow::Owned(_))
+        {
             if let Some((start, end)) = self.pending_text.take() {
                 #[cfg(feature = "sourcemap")]
                 let srcmap = self.get_map(start, end);
@@ -769,6 +787,10 @@ impl<'a> InlineState<'a> {
             }
         }
         self.flush_text();
+
+        if !self.delimiters.is_empty() {
+            super::helpers::emph_pair::flush_unmatched_delimiters(&mut self);
+        }
 
         if let Some(callbacks) = self.inline_ext.remove::<FinishCallbacks>() {
             for callback in callbacks.0 {

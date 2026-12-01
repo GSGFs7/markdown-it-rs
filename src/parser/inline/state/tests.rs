@@ -44,6 +44,7 @@ impl<'a> InlineState<'a> {
             suppress_inline_containers: false,
             ruleset,
             nodes: NodeChildren::new(),
+            delimiters: super::super::helpers::emph_pair::PendingDelimiters::new(),
             document,
             pending_text: None,
         }
@@ -116,6 +117,7 @@ fn parent_state<'a>(
         suppress_inline_containers: false,
         ruleset,
         nodes: vec![document.create_node(Text::new("sentinel"))].into(),
+        delimiters: super::super::helpers::emph_pair::PendingDelimiters::new(),
         document,
         pending_text: Some((0, 3)),
     }
@@ -147,6 +149,7 @@ fn check_state<'a>(
         suppress_inline_containers: false,
         ruleset,
         nodes: NodeChildren::new(),
+        delimiters: super::super::helpers::emph_pair::PendingDelimiters::new(),
         document,
         pending_text: None,
     }
@@ -208,6 +211,7 @@ fn finishing_nodes_preserves_source_and_byte_mapping() {
         suppress_inline_containers: false,
         ruleset: &ruleset,
         nodes: vec![document.create_node(Text::new("x"))].into(),
+        delimiters: super::super::helpers::emph_pair::PendingDelimiters::new(),
         document: &mut document,
         pending_text: Some((4, 7)),
     };
