@@ -1,53 +1,30 @@
-//! Directive syntax.
+//! Directive syntax: text (`:name{k=v}`), leaf (`::name{k=v}`), and container
+//! (`:::name{k=v}\n...\n:::`).
 //!
-//! Supports text directives (`:name{key=value}`),
-//! leaf directives (`::name{key=value}`),
-//! and container directives:
-//!
-//! ```markdown
-//! :::name{key=value}
-//! content
-//! :::
-//! ```
-//!
-//! By default, text directives render to `<span class="directive name">`,
-//! while leaf and container directives render to `<div class="directive name">`.
-//! Parsed attributes are appended to the rendered HTML element.
-//!
-//! Custom renderers registered with [`add_render`] are matched by directive
-//! kind and name and receive the parsed attributes and node.
+//! By default, text directives render as `<span class="directive name">` and block
+//! directives as `<div class="directive name">` with parsed attributes appended.
+//! Use [`add_render`] to register custom renderers by kind and name.
 //!
 //! # Security
 //!
-//! This plugin does not sanitize directive attributes. Attribute names and
-//! values are copied to the rendered HTML element after HTML escaping. Event
-//! handlers, CSS, URLs, and other active attributes are not validated.
-//!
-//! Enable this plugin only for trusted input, or sanitize the final HTML with
-//! a policy appropriate for your application. Custom renderers have the same
-//! trust boundary: use [`DirectiveRenderer::text`] for user-provided text, validate
-//! URL-bearing attributes separately, and reserve [`DirectiveRenderer::text_raw`] for
-//! trusted HTML.
+//! Directive attributes are HTML-escaped, not sanitized (event handlers, CSS,
+//! URLs, etc. are not validated). Enable only for trusted input or sanitize the
+//! rendered HTML. In custom renderers, use [`DirectiveRenderer::text`] for
+//! untrusted text, validate URL attributes, and reserve
+//! [`DirectiveRenderer::text_raw`] for trusted HTML.
 //!
 //! ```rust
-//! use markdown_it::plugins::directives::{self, DirectiveKind, DirectiveNode, DirectiveRenderer};
 //! use markdown_it::MarkdownIt;
+//! use markdown_it::plugins::directives::{self, DirectiveKind, DirectiveNode, DirectiveRenderer};
 //!
 //! fn render_badge(
-//!     kind: DirectiveKind,
-//!     name: &str,
+//!     _: DirectiveKind,
+//!     _: &str,
 //!     attrs: &[(String, String)],
-//!     _node: DirectiveNode<'_>,
+//!     _: DirectiveNode<'_>,
 //!     fmt: &mut DirectiveRenderer<'_, '_>,
 //! ) {
-//!     assert_eq!(kind, DirectiveKind::Text);
-//!     assert_eq!(name, "badge");
-//!
-//!     let label = attrs
-//!         .iter()
-//!         .find_map(|(key, value)| (key == "label").then_some(value.as_str()))
-//!         .unwrap_or("");
-//!
+//!     let label = attrs.iter().find(|(k, _)| k == "label").map_or("", |(_, v)| v.as_str());
 //!     fmt.open("mark", &[("class".into(), "badge".to_owned())]);
 //!     fmt.text(label);
 //!     fmt.close("mark");
@@ -57,10 +34,8 @@
 //! markdown_it::plugins::cmark::add(&mut md);
 //! directives::add(&mut md);
 //! directives::add_render(&mut md, DirectiveKind::Text, "badge", render_badge);
-//!
-//! let html = md.render("status: :badge{label=\"Beta\"}");
 //! assert_eq!(
-//!     html.trim(),
+//!     md.render("status: :badge{label=\"Beta\"}").trim(),
 //!     r#"<p>status: <mark class="badge">Beta</mark></p>"#,
 //! );
 //! ```
@@ -148,6 +123,7 @@ impl InlineRule for TextDirective {
     }
 }
 
+/// Block rule for leaf directives (`::name{key=value}`).
 pub struct LeafDirectiveScanner;
 
 impl BlockRule for LeafDirectiveScanner {
@@ -177,6 +153,7 @@ impl BlockRule for LeafDirectiveScanner {
     }
 }
 
+/// Block rule for container directives (`:::name{key=value} ... :::`).
 pub struct ContainerDirectiveScanner;
 
 impl ContainerDirectiveScanner {
@@ -312,13 +289,9 @@ pub enum DirectiveKind {
     Container,
 }
 
-/// Custom renderer callback for a directive.
+/// Custom renderer callback for a directive. Render children with `fmt.contents(node.children())`.
 ///
-/// Receives the directive kind, name, parsed attributes, node, and renderer.
-/// Use [`DirectiveRenderer::text`] for user-provided text and
-/// [`DirectiveRenderer::text_raw`] for trusted HTML.
-///
-/// Render children with `fmt.contents(node.children())`.
+/// See the [module security note](self#security) regarding escaping and sanitization.
 pub type DirectiveRenderFn =
     fn(DirectiveKind, &str, &[(String, String)], DirectiveNode<'_>, &mut DirectiveRenderer<'_, '_>);
 
@@ -330,31 +303,38 @@ pub struct DirectiveNode<'a> {
 }
 
 impl<'a> DirectiveNode<'a> {
+    /// Return the node's payload type name.
     pub fn name(self) -> &'static str {
         self.node.name()
     }
 
+    /// Return `true` if this node's payload has concrete type `T`.
     pub fn is<T: NodeValue>(self) -> bool {
         self.node.is::<T>()
     }
 
+    /// Downcast and borrow this node's payload as `T`.
     pub fn cast<T: NodeValue>(self) -> Option<&'a T> {
         self.node.cast::<T>()
     }
 
+    /// Borrow this node's HTML attributes.
     pub fn attrs(self) -> &'a [HtmlAttribute] {
         self.node.attrs()
     }
 
+    /// Best-effort source offsets for this node (see [`Node::srcmap`]).
     #[cfg(feature = "sourcemap")]
     pub fn srcmap(self) -> Option<crate::common::sourcemap::SourcePos> {
         self.node.srcmap()
     }
 
+    /// Borrow this node's extension set.
     pub fn ext(self) -> &'a NodeExtSet {
         self.node.ext()
     }
 
+    /// Iterate over this node's direct children.
     pub fn children(self) -> impl ExactSizeIterator<Item = Self> + 'a {
         self.node.children().iter().map(move |&id| Self {
             document: self.document,
@@ -370,26 +350,36 @@ pub struct DirectiveRenderer<'r, 'd> {
 }
 
 impl DirectiveRenderer<'_, '_> {
+    /// Borrow the active [`RenderOptions`].
     pub fn options(&self) -> &RenderOptions {
         self.context.options()
     }
 
+    /// Return whether XHTML-style self-closing tags are enabled.
     pub fn is_xhtml(&self) -> bool {
         self.options().xhtml_out
     }
 
+    /// Write an opening HTML tag `<tag ...>` with escaped attribute values.
     pub fn open(&mut self, tag: &str, attrs: &[HtmlAttribute]) {
         write_html_open(self.output, tag, attrs);
     }
 
+    /// Write a closing HTML tag `</tag>`.
     pub fn close(&mut self, tag: &str) {
         write_html_close(self.output, tag);
     }
 
+    /// Write a self-closing HTML tag (`<tag ...>` or `<tag ... />` when XHTML mode is enabled).
     pub fn self_close(&mut self, tag: &str, attrs: &[HtmlAttribute]) {
         write_html_self_close(self.output, tag, attrs, self.context.options().xhtml_out);
     }
 
+    /// Render the given child nodes into the output stream.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any node belongs to a different document than the one being rendered.
     pub fn contents<'a>(&mut self, nodes: impl IntoIterator<Item = DirectiveNode<'a>>) {
         for node in nodes {
             assert!(
@@ -402,10 +392,12 @@ impl DirectiveRenderer<'_, '_> {
         }
     }
 
+    /// Ensure the output ends with a newline unless it is empty.
     pub fn cr(&mut self) {
         self.context.cr(self.output);
     }
 
+    /// Write a soft line break (`<br>` + newline when `options().breaks` is enabled, otherwise a newline).
     pub fn softbreak(&mut self) {
         if self.options().breaks {
             self.self_close("br", &[]);
@@ -413,14 +405,17 @@ impl DirectiveRenderer<'_, '_> {
         self.cr();
     }
 
+    /// Write HTML-escaped text (safe for untrusted user text).
     pub fn text(&mut self, text: &str) {
         write_html_text(self.output, text);
     }
 
+    /// Write raw HTML verbatim without escaping (trusted HTML only).
     pub fn text_raw(&mut self, text: &str) {
         self.output.write_str(text);
     }
 
+    /// Mutably borrow the per-render [`RenderExtSet`].
     pub fn ext(&mut self) -> &mut RenderExtSet {
         self.context.ext()
     }
@@ -725,6 +720,7 @@ impl NodeRenderer<ContainerDirective> for DirectiveNodeRenderer {
 
 // --- pub method ---
 
+/// Register text, leaf, and container directive rules and their default renderers.
 pub fn add(md: &mut MarkdownIt) {
     md.inline.add_rule::<TextDirective>();
     md.block.add_rule::<LeafDirectiveScanner>();
@@ -739,9 +735,7 @@ pub fn add(md: &mut MarkdownIt) {
 
 /// Register a custom renderer for directives matching `kind` and `name`.
 ///
-/// If no custom renderer is registered for a directive, the default HTML
-/// renderer is used. Neither renderer path performs sanitization; use trusted
-/// input or sanitize the final HTML.
+/// Unmatched directives fall back to the default HTML renderer (see [module security note](self#security)).
 pub fn add_render(
     md: &mut MarkdownIt,
     kind: DirectiveKind,

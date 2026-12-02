@@ -58,10 +58,6 @@ pub enum NestingPolicy {
 /// Defaults: [`EscapePolicy::None`], [`NestingPolicy::None`], empty bodies
 /// allowed, line breaks forbidden.
 ///
-/// # Examples
-///
-/// A literal leaf with backslash escaping:
-///
 /// ```rust
 /// use markdown_it::MarkdownIt;
 /// use markdown_it::plugin::{EscapePolicy, PairOptions, PluginSpec};
@@ -84,28 +80,8 @@ pub enum NestingPolicy {
 /// assert_eq!(md.render("{{*something*}}"), "<p><code>*something*</code></p>\n");
 /// ```
 ///
-/// A container whose body is parsed as Markdown:
-///
-/// ```rust
-/// use markdown_it::MarkdownIt;
-/// use markdown_it::plugin::{PairOptions, PluginSpec};
-///
-/// #[derive(Debug)]
-/// struct Boxed;
-///
-/// let options = PairOptions::new("[[", "]]");
-/// let plugin = PluginSpec::new("boxed")
-///     .inline_container::<Boxed>("boxed")
-///     .marker('[')
-///     .parse(move |cx| {
-///         cx.consume_part(&options)?;
-///         Some(Boxed)
-///     })
-///     .html_tag("span")
-///     .finish();
-/// let md = MarkdownIt::builder().plugin(plugin).build();
-/// assert_eq!(md.render("[[*something*]]"), "<p><span><em>something</em></span></p>\n");
-/// ```
+/// See [`InlineContainerBuilder::parse`](crate::plugin::InlineContainerBuilder::parse)
+/// for a parsed-container example.
 #[derive(Debug, Clone, Copy)]
 pub struct PairOptions<'a> {
     open: &'a str,

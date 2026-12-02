@@ -15,14 +15,17 @@ pub struct Node {
 }
 
 impl Node {
+    /// Return this node's [`NodeId`] within its owning document.
     pub fn id(&self) -> NodeId {
         self.id
     }
 
+    /// Return this node's parent ID, or `None` if detached or the document root.
     pub fn parent(&self) -> Option<NodeId> {
         self.parent
     }
 
+    /// Return this node's ordered direct child IDs.
     pub fn children(&self) -> &[NodeId] {
         &self.children
     }
@@ -56,34 +59,42 @@ impl Node {
         self.data.transparent = transparent;
     }
 
+    /// Borrow this node's extension set.
     pub fn ext(&self) -> &NodeExtSet {
         &self.data.ext
     }
 
+    /// Mutably borrow this node's extension set.
     pub fn ext_mut(&mut self) -> &mut NodeExtSet {
         &mut self.data.ext
     }
 
+    /// Borrow this node's HTML attributes.
     pub fn attrs(&self) -> &HtmlAttributes {
         &self.data.attrs
     }
 
+    /// Mutably borrow this node's HTML attributes.
     pub fn attrs_mut(&mut self) -> &mut HtmlAttributes {
         &mut self.data.attrs
     }
 
+    /// Return the payload's Rust type name.
     pub fn name(&self) -> &'static str {
         self.data.name()
     }
 
+    /// Return `true` if this node's payload has concrete type `T`.
     pub fn is<T: NodeValue>(&self) -> bool {
         self.data.is::<T>()
     }
 
+    /// Downcast and borrow this node's payload as `T`.
     pub fn cast<T: NodeValue>(&self) -> Option<&T> {
         self.data.cast::<T>()
     }
 
+    /// Downcast and mutably borrow this node's payload as `T`.
     pub fn cast_mut<T: NodeValue>(&mut self) -> Option<&mut T> {
         self.data.cast_mut::<T>()
     }

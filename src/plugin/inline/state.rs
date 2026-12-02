@@ -28,39 +28,27 @@ impl<'a> InlinePluginState<'a> {
         &self.source[self.consumed..]
     }
 
-    /// Return the part of [`remaining`](Self::remaining) covered by `range`.
-    ///
-    /// Offsets are relative to the remaining source. Returns `None` if the
-    /// range is reversed, out of bounds, or not on UTF-8 boundaries.
+    /// Slice of [`remaining`](Self::remaining), or `None` if out of bounds or not on UTF-8 boundaries.
     pub fn remaining_slice(&self, range: Range<usize>) -> Option<&'a str> {
         self.remaining().get(range)
     }
 
-    /// The complete source window visible to this rule.
+    /// Complete source window visible to this rule.
     pub fn source(&self) -> &'a str {
         self.source
     }
 
-    /// Return the part of [`source`](Self::source) covered by `range`.
-    ///
-    /// Offsets are relative to the complete source window. Returns `None` if
-    /// the range is reversed, out of bounds, or not on UTF-8 boundaries.
+    /// Slice of [`source`](Self::source), or `None` if out of bounds or not on UTF-8 boundaries.
     pub fn source_slice(&self, range: Range<usize>) -> Option<&'a str> {
         self.source.get(range)
     }
 
-    /// Scan a paired span at the start of [`remaining`](Self::remaining).
-    ///
-    /// The returned offsets are relative to the remaining source. Use
-    /// [`consume_pair`](Self::consume_pair) to scan and advance in one step.
+    /// Scan a paired span at the start of [`remaining`](Self::remaining) (offsets relative to `remaining`).
     pub fn scan_pair(&self, options: &PairOptions<'_>) -> Option<PairMatch> {
         paired_span::scan(self.remaining(), options)
     }
 
-    /// Scan a paired span and consume its bytes.
-    ///
-    /// The returned offsets are relative to the previous
-    /// [`remaining`](Self::remaining), before the cursor advances.
+    /// Scan a paired span and advance past it (offsets relative to the pre-advance [`remaining`](Self::remaining)).
     pub fn consume_pair(&mut self, options: &PairOptions<'_>) -> Option<PairMatch> {
         let matched = self.scan_pair(options)?;
         self.advance_bytes(matched.consumed).then_some(matched)
@@ -91,17 +79,14 @@ impl<'a> InlinePluginState<'a> {
         }
     }
 
-    /// Consume one character, returning it when one is available.
+    /// Consume and return the next character, if any.
     pub fn consume_char(&mut self) -> Option<char> {
         let ch = self.remaining().chars().next()?;
         self.consumed += ch.len_utf8();
         Some(ch)
     }
 
-    /// Advance the cursor by exactly `bytes` bytes.
-    ///
-    /// Returns `false` without moving the cursor when the range is outside the
-    /// source or not on a UTF-8 boundary.
+    /// Advance by `bytes`, returning `false` without moving if out of bounds or off a UTF-8 boundary.
     pub fn advance_bytes(&mut self, bytes: usize) -> bool {
         if self.remaining().get(bytes..).is_none() {
             return false;

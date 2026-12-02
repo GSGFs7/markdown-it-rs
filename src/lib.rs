@@ -1,5 +1,26 @@
-// show readme in doc
-#![doc = include_str!("../README.md")]
+//! A Rust-native, AST-first Markdown parser with
+//! [markdown-it.js](https://github.com/markdown-it/markdown-it)-compatible rendering.
+//!
+//! ```rust
+//! use markdown_it::MarkdownIt;
+//!
+//! let md = MarkdownIt::new();
+//! assert_eq!(
+//!     md.render("Hello **world**!"),
+//!     "<p>Hello <strong>world</strong>!</p>\n"
+//! );
+//! ```
+//!
+//! ## Module layout
+//!
+//! - [`plugin`] — High-level declarative plugin builder API. Start here for most custom
+//!   syntax and transforms.
+//! - [`parser`] — Low-level parsing engine and rule extension API.
+//! - [`plugins`] — Ready-to-use bundled syntax plugins.
+//! - [`document`] / [`render`] — Arena-backed AST, structured editing, and format-specific
+//!   rendering.
+//! - [`presets`] / [`links`] / [`reference`](mod@reference) / [`common`] — Built-in parser presets,
+//!   link validation/normalization policy, reference definitions, and shared utilities.
 // for bragging rights
 #![forbid(unsafe_code)]
 //
@@ -13,10 +34,6 @@
 #![allow(clippy::collapsible_match)]
 //
 #![warn(unreachable_pub)]
-// package is markdown-it-rs, but lib name is markdown-it.
-// add this to tall rust-analyzer use markdown-it-rs as doc url.
-// https://doc.rust-lang.org/rustdoc/write-documentation/the-doc-attribute.html#html_root_url
-#![doc(html_root_url = "https://docs.rs/markdown-it-rs/0.7.0/")]
 
 pub mod common;
 pub mod document;

@@ -14,34 +14,41 @@ macro_rules! rule_builder {
                 Self { item }
             }
 
+            /// Place this rule before the rule of type `U` (if present).
             pub fn before<U: $var>(self) -> Self {
                 self.item.before(crate::common::RuleMark::of::<U>());
                 self
             }
 
+            /// Place this rule before any rule identified by `mark` (if present).
             pub fn before_mark(self, mark: crate::common::RuleMark) -> Self {
                 self.item.before(mark);
                 self
             }
 
+            /// Place this rule before any rule with alias `name` (if present).
             pub fn before_named(self, name: impl Into<std::sync::Arc<str>>) -> Self {
                 self.before_mark(crate::common::RuleMark::named(name))
             }
 
+            /// Place this rule after the rule of type `U` (if present).
             pub fn after<U: $var>(self) -> Self {
                 self.item.after(crate::common::RuleMark::of::<U>());
                 self
             }
 
+            /// Place this rule after any rule identified by `mark` (if present).
             pub fn after_mark(self, mark: crate::common::RuleMark) -> Self {
                 self.item.after(mark);
                 self
             }
 
+            /// Place this rule after any rule with alias `name` (if present).
             pub fn after_named(self, name: impl Into<std::sync::Arc<str>>) -> Self {
                 self.after_mark(crate::common::RuleMark::named(name))
             }
 
+            /// Place this rule as early as possible while honoring dependencies.
             pub fn before_all(self) -> Self {
                 self.item.before_all();
                 self
@@ -53,16 +60,19 @@ macro_rules! rule_builder {
                 self
             }
 
+            /// Attach type `U` as an additional ordering alias for this rule.
             pub fn alias<U: $var>(self) -> Self {
                 self.item.alias(crate::common::RuleMark::of::<U>());
                 self
             }
 
+            /// Attach `mark` as an additional ordering alias for this rule.
             pub fn alias_mark(self, mark: crate::common::RuleMark) -> Self {
                 self.item.alias(mark);
                 self
             }
 
+            /// Attach `name` as an additional ordering alias for this rule.
             pub fn alias_named(self, name: impl Into<std::sync::Arc<str>>) -> Self {
                 self.alias_mark(crate::common::RuleMark::named(name))
             }

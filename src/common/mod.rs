@@ -1,7 +1,9 @@
-//! Self-contained modules used for miscellaneous purposes.
+//! Shared foundational utilities used across document, parser, and plugin modules.
 //!
-//! These are all candidates for being separated into different crates,
-//! tell me if functionality they provide is useful enough to do that.
+//! Includes typed extension sets ([`extset`]), ordered rule storage ([`ruler`]),
+//! stable rule/type keys ([`typekey`]), optional source position mapping
+//! (`sourcemap`, behind the `sourcemap` feature), and Markdown character/entity
+//! helpers ([`utils`]).
 
 pub mod extset;
 pub mod ruler;

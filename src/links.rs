@@ -1,7 +1,17 @@
-//! Link validator and formatter
+//! Parser-level link validation and normalization policy.
+//!
+//! [`LinkFormatter`] is invoked during parsing (by link, autolink, reference,
+//! and linkify rules) to normalize destinations and filter unsafe URL schemes
+//! before AST nodes are constructed.
+//!
+//! Low-level URL percent-encoding, decoding, and punycode conversion are
+//! delegated to the companion `markdown-it-rs-url` crate (`mdurl`); this module
+//! defines the parser's pluggable policy trait and its default
+//! markdown-it.js-compatible implementation ([`MDLinkFormatter`]).
 
 use std::fmt::Debug;
 
+/// Pluggable policy for validating and normalizing link destinations during parsing.
 pub trait LinkFormatter: Debug + Send + Sync {
     /// Validate link url, return `Some(())` if it is allowed
     /// and `None` if it is a security risk.
@@ -27,6 +37,7 @@ pub trait LinkFormatter: Debug + Send + Sync {
 pub struct MDLinkFormatter;
 
 impl MDLinkFormatter {
+    /// Create a default [`MDLinkFormatter`].
     pub fn new() -> Self {
         Self
     }

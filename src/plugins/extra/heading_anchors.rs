@@ -22,6 +22,7 @@ use crate::plugins::cmark::inline::newline::Softbreak;
 
 // --- pub method ---
 
+/// Register heading anchors with [`HeadingAnchorsOptions::default`].
 pub fn add(md: &mut MarkdownIt) {
     add_with_options(md, HeadingAnchorsOptions::default());
 }
@@ -35,11 +36,15 @@ pub fn add_with_options(md: &mut MarkdownIt, options: HeadingAnchorsOptions) {
 
 // --- config ---
 
+/// Algorithm used to turn heading text into an HTML `id` slug.
 #[derive(Clone, Copy, Debug, Default)]
 pub enum SlugStrategy {
+    /// Replace runs of non-alphanumeric characters with a single `-` (see [`simple_slugify_fn`]).
     #[default]
     Simple,
+    /// GitHub-compatible heading slug rules (see [`github_slugify_fn`]).
     GitHub,
+    /// User-supplied slug generator.
     Custom(fn(&str) -> String),
 }
 
@@ -53,29 +58,36 @@ impl SlugStrategy {
     }
 }
 
+/// How to handle headings that already carry an `id` attribute.
 #[derive(Clone, Copy, Debug, Default)]
 pub enum ExistingIdPolicy {
+    /// Keep the existing `id` and reserve it against collisions.
     #[default]
     Keep,
+    /// Replace the existing `id` with a freshly generated slug.
     Override,
 }
 
-/// how to process empty slug. such as "# !!!"
+/// How to handle headings whose text produces an empty slug (e.g. `# !!!`).
 #[derive(Clone, Debug, Default)]
 pub enum EmptySlugPolicy {
-    /// not add id attr
+    /// Omit the `id` attribute (removing any existing `id` when overriding).
     #[default]
     Skip,
-    /// use a string as a default slug. such as "section"
+    /// Fall back to the given base string (e.g. `"section"`).
     Use(String),
 }
 
+/// Configuration for [`add_with_options`] and [`HeadingAnchorsRule`].
 #[derive(Clone, Debug, Default)]
 pub struct HeadingAnchorsOptions {
+    /// Slug generation algorithm (default: [`SlugStrategy::Simple`]).
     pub strategy: SlugStrategy,
+    /// Behavior when a heading already has an `id` (default: [`ExistingIdPolicy::Keep`]).
     pub existing_id: ExistingIdPolicy,
+    /// Behavior when slugification produces an empty string (default: [`EmptySlugPolicy::Skip`]).
     pub empty_slug: EmptySlugPolicy,
-    /// add a prefix? if set "doc-": "# hello" -> `id="doc-hello"`
+    /// Optional prefix prepended to generated slugs (e.g. `"doc-"` -> `id="doc-hello"`).
     pub prefix: Option<String>,
 }
 
@@ -144,10 +156,12 @@ pub fn github_slugify_fn(s: &str) -> String {
     result
 }
 
+/// Return whether `node` is an ATX or Setext heading.
 pub fn is_heading(node: &Node) -> bool {
     node.is::<ATXHeading>() || node.is::<SetextHeader>()
 }
 
+/// Deduplicate `slug` against `used_ids` by appending `-1`, `-2`, ... as needed.
 pub fn unique_slug(
     slug: String,
     used_ids: &mut HashSet<String>,
@@ -251,10 +265,12 @@ pub struct HeadingAnchorsRule {
 }
 
 impl HeadingAnchorsRule {
+    /// Create a heading-anchor rule with the given `options`.
     pub fn new(options: HeadingAnchorsOptions) -> Self {
         Self { options }
     }
 
+    /// Borrow the rule's configuration.
     pub fn options(&self) -> &HeadingAnchorsOptions {
         &self.options
     }

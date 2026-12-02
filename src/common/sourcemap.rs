@@ -1,28 +1,11 @@
-//! Tools to work with source positions and mapping.
+//! Source byte ranges and `line:column` mapping (requires the `sourcemap` feature).
 //!
-//! The `sourcemap` Cargo feature makes the parser record source byte ranges on
-//! AST nodes, which can be read with `Node::srcmap` and converted to
-//! `line:column` positions with [`SourcePos::get_positions`].
+//! Recorded [`SourcePos`] offsets refer to [`Document::source`](crate::document::Document::source)
+//! (NUL replaced with U+FFFD) and are unvalidated hints that may go stale after edits;
+//! validate with `document.source().get(start..end)` before slicing. Out-of-range offsets
+//! passed to [`SourcePos::get_positions`] clamp to the end of the source.
 //!
-//! If you need source positions as HTML attributes (`data-sourcepos`), enable
-//! the feature and add the [`crate::plugins::sourcepos`] plugin:
-//!
-//! ```rust
-//! let md = &mut markdown_it::MarkdownIt::empty();
-//! markdown_it::plugins::cmark::add(md);
-//! markdown_it::plugins::sourcepos::add(md);
-//!
-//! assert_eq!(
-//!     md.render("# hello").trim(),
-//!     r#"<h1 data-sourcepos="1:1-1:7">hello</h1>"#,
-//! );
-//! ```
-//!
-//! Enable the feature in `Cargo.toml`:
-//!
-//! ```toml
-//! markdown-it-rs = { version = "0.7", features = ["sourcemap"] }
-//! ```
+//! To emit `data-sourcepos` HTML attributes, also add [`crate::plugins::sourcepos`].
 
 #[derive(Debug)]
 /// Holds source code, allows to calculate `line:column` from byte offset.
@@ -80,7 +63,7 @@ impl SourceWithLineStarts {
     }
 
     fn get_position(&self, byte_offset: usize) -> (u32, u32) {
-        let byte_offset = byte_offset + 1; // include current char
+        let byte_offset = byte_offset.saturating_add(1); // include current char
         let found = match self
             .marks
             .binary_search_by(|mark| mark.offset.cmp(&byte_offset))
@@ -199,5 +182,9 @@ mod tests {
         assert_eq!(SourcePos::new(100, 0).get_positions(&map).0, (2, 0));
         let map = SourceWithLineStarts::new("123\n456");
         assert_eq!(SourcePos::new(100, 0).get_positions(&map).0, (2, 3));
+        assert_eq!(
+            SourcePos::new(usize::MAX, usize::MAX).get_positions(&map),
+            ((2, 3), (2, 3))
+        );
     }
 }

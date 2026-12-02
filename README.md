@@ -87,7 +87,7 @@ assert_eq!(
 );
 ```
 
-See the `examples/ferris` folder for a detailed guide to the low-level rule API.
+See the `examples/ferris` folder for a detailed guide to the markdown-it style low-level rule API (Core / Inline / Block).
 
 ## Related projects
 

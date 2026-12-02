@@ -88,10 +88,7 @@ impl<T: NodeValue, D, V, R> InlinePairBuilder<T, D, V, R> {
         }
     }
 
-    /// Register an HTML callback that can render the pair's children.
-    ///
-    /// Use [`ContainerHtml::render_children`] to render the parsed body.
-    /// Repeated registrations for the same format replace earlier ones.
+    /// Register an HTML callback (use [`ContainerHtml::render_children`] for the body).
     pub fn render_html<F>(self, render: F) -> InlinePairBuilder<T, D, V, WithRenderer>
     where
         F: for<'a, 'b> Fn(&T, &mut ContainerHtml<'a, 'b>) + Send + Sync + 'static,
@@ -99,9 +96,7 @@ impl<T: NodeValue, D, V, R> InlinePairBuilder<T, D, V, R> {
         self.render_with("html", ContainerHtmlRenderer::<F, T, false>::new(render))
     }
 
-    /// Register a plain-text callback that can render the pair's children.
-    ///
-    /// Use [`ContainerText::render_children`] to render the parsed body.
+    /// Register a plain-text callback (use [`ContainerText::render_children`] for the body).
     pub fn render_text<F>(self, render: F) -> InlinePairBuilder<T, D, V, WithRenderer>
     where
         F: for<'a, 'b> Fn(&T, &mut ContainerText<'a, 'b>) + Send + Sync + 'static,
@@ -109,11 +104,7 @@ impl<T: NodeValue, D, V, R> InlinePairBuilder<T, D, V, R> {
         self.render_with("text", ContainerTextRenderer::<F, T, false>::new(render))
     }
 
-    /// Register an HTML renderer that wraps the pair's children in `tag`.
-    ///
-    /// This is a shortcut for [`render_with`](Self::render_with). Existing node
-    /// attributes are written on the tag. The last renderer registered for a
-    /// payload type and format wins.
+    /// Wrap the pair's children in HTML `tag`, preserving node attributes.
     ///
     /// # Panics
     ///
@@ -124,40 +115,9 @@ impl<T: NodeValue, D, V, R> InlinePairBuilder<T, D, V, R> {
         self.render_with("html", InlinePairRenderer { tag })
     }
 
-    /// Register a low-level renderer for an output format.
+    /// Register a low-level [`NodeRenderer`] for `format`.
     ///
-    /// May be called repeatedly for different formats. The last registration
-    /// for a payload type and format wins, just like [`MarkdownIt::add_renderer`].
-    /// The renderer can use [`RenderContext::render_children`] to emit the
-    /// pair's parsed children in the active output format.
-    ///
-    /// ```
-    /// use markdown_it::MarkdownIt;
-    /// use markdown_it::document::Node;
-    /// use markdown_it::render::{NodeRenderer, RenderContext, Writer};
-    /// use markdown_it::plugin::PluginSpec;
-    ///
-    /// #[derive(Debug)]
-    /// struct Spoiler;
-    /// struct SpoilerRenderer;
-    /// impl NodeRenderer<Spoiler> for SpoilerRenderer {
-    ///     fn render(&self, node: &Node, _: &Spoiler, cx: &mut RenderContext<'_>, out: &mut Writer) {
-    ///         out.write_str("<span class=\"spoiler\">");
-    ///         cx.render_children(node.id(), out);
-    ///         out.write_str("</span>");
-    ///     }
-    /// }
-    ///
-    /// let spoiler = PluginSpec::new("spoiler")
-    ///     .inline_pair::<Spoiler>("spoiler")
-    ///     .delimiter::<'|', 2, true>()
-    ///     .value(|| Spoiler)
-    ///     .render_with("html", SpoilerRenderer)
-    ///     .finish();
-    /// let md = MarkdownIt::builder().plugin(spoiler).build();
-    /// assert_eq!(md.render("||**secret**||"),
-    ///     "<p><span class=\"spoiler\"><strong>secret</strong></span></p>\n");
-    /// ```
+    /// Use [`RenderContext::render_children`] to emit the pair's children.
     pub fn render_with<N: NodeRenderer<T>>(
         mut self,
         format: impl Into<String>,

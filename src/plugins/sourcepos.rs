@@ -1,22 +1,18 @@
-//! Add source mapping to resulting HTML, looks like this: `<stuff data-sourcepos="1:1-2:3">`.
+//! Emit `data-sourcepos="start_line:start_col-end_line:end_col"` attributes on rendered HTML
+//! (requires the `sourcemap` feature).
 //!
-//! Enabling the `sourcemap` Cargo feature makes the parser record source
-//! positions on AST nodes. This plugin is what turns those recorded positions
-//! into HTML attributes; without it the rendered HTML has no source positions.
-//! If you only need positions in the AST, enable the feature without adding this
-//! plugin. See [`crate::common::sourcemap`] for details.
-//!
-//! ```toml
-//! markdown-it-rs = { version = "0.7", features = ["sourcemap"] }
-//! ```
+//! Enabling `sourcemap` alone records [`SourcePos`] on AST nodes; add this plugin
+//! to serialize them to HTML. See [`crate::common::sourcemap`] for offset semantics.
 //!
 //! ```rust
 //! let md = &mut markdown_it::MarkdownIt::empty();
 //! markdown_it::plugins::cmark::add(md);
 //! markdown_it::plugins::sourcepos::add(md);
 //!
-//! let html = md.render("# hello");
-//! assert_eq!(html.trim(), r#"<h1 data-sourcepos="1:1-1:7">hello</h1>"#);
+//! assert_eq!(
+//!     md.render("# hello").trim(),
+//!     r#"<h1 data-sourcepos="1:1-1:7">hello</h1>"#,
+//! );
 //! ```
 use crate::MarkdownIt;
 use crate::common::sourcemap::{SourcePos, SourceWithLineStarts};

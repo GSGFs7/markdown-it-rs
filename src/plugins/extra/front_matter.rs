@@ -1,3 +1,24 @@
+//! YAML (`---`) and TOML (`+++`) front matter at the start of a document.
+//!
+//! Parsed front matter emits no AST node and is stored in the document root's
+//! extensions as [`FrontMatter`].
+//!
+//! ```rust
+//! use markdown_it::MarkdownIt;
+//! use markdown_it::document::Root;
+//! use markdown_it::plugins::extra::front_matter::{self, FrontMatter, FrontMatterKind};
+//!
+//! let mut md = MarkdownIt::empty();
+//! markdown_it::plugins::cmark::add(&mut md);
+//! front_matter::add(&mut md);
+//!
+//! let doc = md.parse("---\ntitle: Hello\n---\n\nBody");
+//! let fm = doc.value::<Root>(doc.root()).unwrap().ext.get::<FrontMatter>().unwrap();
+//! assert_eq!(fm.kind, FrontMatterKind::Yaml);
+//! assert_eq!(fm.raw(), "title: Hello");
+//! assert_eq!(md.render_document(&doc, "html"), "<p>Body</p>\n");
+//! ```
+
 use crate::MarkdownIt;
 use crate::document::NodeId;
 use crate::parser::block::{BlockRule, BlockState};
@@ -5,17 +26,24 @@ use crate::parser::block::{BlockRule, BlockState};
 /// Default maximum number of document lines searched for the closing delimiter.
 pub const DEFAULT_MAX_LINES: usize = 256;
 
+/// Front-matter delimiter syntax.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrontMatterKind {
+    /// YAML front matter delimited by `---`.
     Yaml,
+    /// TOML front matter delimited by `+++`.
     Toml,
 }
 
+/// Extracted front matter stored in [`Root::ext`](crate::document::Root::ext).
 #[derive(Debug, Clone)]
 pub struct FrontMatter {
+    /// Detected front-matter syntax (`Yaml` or `Toml`).
     pub kind: FrontMatterKind,
     raw: String,
+    /// Zero-based opening delimiter line index.
     pub start_line: usize,
+    /// Zero-based closing delimiter line index.
     pub end_line: usize,
 }
 
@@ -45,6 +73,7 @@ impl FrontMatter {
         self.raw = raw.into();
     }
 
+    /// Parse the raw front-matter text with a caller-supplied parser function.
     pub fn parse_with<T, E>(
         &self,
         parser: impl FnOnce(FrontMatterKind, &str) -> Result<T, E>,
@@ -58,6 +87,7 @@ struct FrontMatterSettings {
     max_lines: usize,
 }
 
+/// Block rule that extracts leading YAML/TOML front matter into root extensions.
 pub struct FrontMatterScanner;
 
 impl BlockRule for FrontMatterScanner {
@@ -103,15 +133,18 @@ fn scan_front_matter<'a>(
     Some((kind, end_line))
 }
 
+/// Register the front-matter scanner with [`DEFAULT_MAX_LINES`].
 pub fn add(md: &mut MarkdownIt) {
     add_with_max_lines(md, DEFAULT_MAX_LINES);
 }
 
+/// Register the front-matter scanner, scanning at most `max_lines` lines for the closing delimiter.
 pub fn add_with_max_lines(md: &mut MarkdownIt, max_lines: usize) {
     md.ext.insert(FrontMatterSettings { max_lines });
     md.block.add_rule::<FrontMatterScanner>().before_all();
 }
 
+/// Update the maximum number of lines scanned for the closing front-matter delimiter.
 pub fn set_max_lines(md: &mut MarkdownIt, max_lines: usize) {
     md.ext.insert(FrontMatterSettings { max_lines });
 }

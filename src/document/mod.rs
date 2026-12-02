@@ -1,4 +1,9 @@
-//! Document storage.
+//! Arena-backed Markdown AST, structured editing, and text projections.
+//!
+//! A [`Document`] owns the parsed source text and an arena of [`Node`]s
+//! addressed by generational [`NodeId`]s. Structural edits operate directly on
+//! [`Document`]; deferred content edits use [`edit::EditBatch`], and read-only
+//! character streams use [`text::TextEvents`].
 
 mod arena;
 mod children;
@@ -25,6 +30,12 @@ pub use self::value::{HtmlAttribute, HtmlAttributes, NodeValue};
 
 /// A parsed Markdown document and its source text.
 ///
+/// All [`NodeId`]s are document-local. Unless noted otherwise (such as
+/// [`Document::get_node`]), methods taking a `NodeId` panic if the ID is
+/// unknown or stale. Structural attachment methods (`push_child`,
+/// `insert_before`, `insert_after`, `replace_node`, `wrap_children`,
+/// `replace_children`) also forbid ancestor cycles, which are checked when
+/// debug assertions are enabled.
 #[derive(Debug)]
 pub struct Document {
     source: Arc<str>,
@@ -104,7 +115,8 @@ impl Document {
     /// Access a node by its [`NodeId`] in this document.
     ///
     /// # Panics
-    /// Panics if the slot is unknown or the generation is stale.
+    ///
+    /// Panics if `id` is invalid or stale.
     #[track_caller]
     pub fn node(&self, id: NodeId) -> &Node {
         match self.arena.get(id) {
@@ -116,7 +128,8 @@ impl Document {
     /// Mutably access a node by its [`NodeId`] in this document.
     ///
     /// # Panics
-    /// Panics if the slot is unknown or the generation is stale.
+    ///
+    /// Panics if `id` is invalid or stale.
     #[track_caller]
     pub fn node_mut(&mut self, id: NodeId) -> &mut Node {
         if self.is_tracking_cleanup() {
@@ -150,39 +163,43 @@ impl Document {
         }
     }
 
-    /// Borrow a node's payload through its owning document.
+    /// Borrow a node's payload as `T`, returning `None` on type mismatch.
     ///
     /// # Panics
-    /// Panics if the ID is invalid or stale.
+    ///
+    /// Panics if `id` is invalid or stale.
     #[inline]
     #[track_caller]
     pub fn value<T: NodeValue>(&self, id: NodeId) -> Option<&T> {
         self.node(id).cast::<T>()
     }
 
-    /// Mutably borrow a node's payload without changing its type or identity.
+    /// Mutably borrow a node's payload as `T` without changing its type or identity.
     ///
     /// # Panics
-    /// Panics if the ID is invalid or stale. It must originate from this document.
+    ///
+    /// Panics if `id` is invalid or stale.
     #[inline]
     #[track_caller]
     pub fn value_mut<T: NodeValue>(&mut self, id: NodeId) -> Option<&mut T> {
         self.node_mut(id).cast_mut::<T>()
     }
 
-    /// Return the parent of a valid node, or None for the document root.
+    /// Return the parent of a node, or `None` for the document root.
     ///
     /// # Panics
-    /// Panics if the slot is unknown or the generation is stale.
+    ///
+    /// Panics if `id` is invalid or stale.
     #[track_caller]
     pub fn parent(&self, id: NodeId) -> Option<NodeId> {
         self.node(id).parent()
     }
 
-    /// Return the ordered children of a valid node.
+    /// Return the ordered children of a node.
     ///
     /// # Panics
-    /// Panics if the slot is unknown or the generation is stale.
+    ///
+    /// Panics if `id` is invalid or stale.
     #[track_caller]
     pub fn children(&self, id: NodeId) -> &[NodeId] {
         self.node(id).children()
@@ -190,10 +207,8 @@ impl Document {
 
     /// Visit `root` and its descendants in preorder.
     ///
-    /// This reuses [`Document::events`], so traversal memory grows with nesting
-    /// depth rather than with the number of siblings. The callback receives
-    /// node IDs and cannot mutate the document during the walk; collect IDs
-    /// first, then apply structural edits after it returns.
+    /// Reuses [`Document::events`] (memory scales with nesting depth). Collect
+    /// IDs during the walk and apply structural edits afterward.
     ///
     /// ```
     /// use markdown_it::MarkdownIt;
@@ -219,16 +234,13 @@ impl Document {
         }
     }
 
-    /// Attach a detached node to a parent.
-    ///
-    /// The caller must ensure attaching would not create a cycle. Ancestor
-    /// cycles are checked only with debug assertions enabled.
+    /// Attach a detached `child` to `parent`.
     ///
     /// # Panics
     ///
-    /// Panics if either ID is invalid, `child` is not detached or is the root,
-    /// or `parent` equals `child`. Ancestor cycles panic before mutation only
-    /// with debug assertions enabled.
+    /// Panics if either ID is invalid, `child` is already attached or is the
+    /// root, or `parent` equals `child`. Ancestor cycles panic only when debug
+    /// assertions are enabled.
     #[track_caller]
     pub fn push_child(&mut self, parent: NodeId, child: NodeId) {
         self.check_attachment(parent, child);
@@ -251,7 +263,8 @@ impl Document {
         &self.source
     }
 
-    /// Detach all children, preserving their order, IDs, metadata and subtrees.
+    /// Detach all children of `parent`, preserving their order, IDs, metadata,
+    /// and subtrees.
     ///
     /// Reattach them with [`Self::push_child`] or [`Self::replace_children`],
     /// or delete them with [`Self::discard_node`].

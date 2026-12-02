@@ -60,16 +60,13 @@ impl<T: NodeValue> NodeRenderer<T> for BlockContainerTagRenderer<T> {
 type ContainerParseFn<T> =
     Arc<dyn Fn(&BlockContainerState<'_>) -> Option<BlockContainerParse<T>> + Send + Sync + 'static>;
 
-/// Layout returned by a block container parser.
+/// Layout returned by a block container parser (line counts relative to the opening line).
 ///
-/// The ranges are relative to the line where the container starts. `open_lines`
-/// must be at least one. The builder parses `body_lines` as nested block
-/// content and skips `close_lines`; an unclosed container is represented by
-/// `close_lines == 0` and a body that extends to the end of the visible block
-/// window. Use [`BlockContainerParse::new`] for a one-line opening and
-/// [`BlockContainerParse::closed_at`] for a one-line closing marker; use
-/// [`BlockContainerParse::body_until`] with
-/// [`close_lines`](BlockContainerParse::close_lines) for multi-line closings.
+/// `open_lines` must be `>= 1`. The builder parses `body_lines` as nested blocks
+/// and skips `close_lines` (`0` for an unclosed container). Use
+/// [`closed_at`](Self::closed_at) for a one-line closing marker, or
+/// [`body_until`](Self::body_until) with [`close_lines`](Self::close_lines) for
+/// multi-line closings.
 #[derive(Debug)]
 pub struct BlockContainerParse<T> {
     /// Payload stored on the container node.
@@ -80,33 +77,13 @@ pub struct BlockContainerParse<T> {
     pub body_lines: usize,
     /// Lines forming the closing marker.
     pub close_lines: usize,
-    /// Additional indentation reserved for the body.
-    ///
-    /// This is added to the current block indent while parsing the body. The
-    /// first implementation does not rewrite line offsets, so containers that
-    /// strip a per-line prefix (blockquotes) still need a low-level
-    /// [`BlockRule`](crate::parser::block::BlockRule).
+    /// Additional indentation reserved for the body (added to the active block
+    /// indent while parsing nested blocks).
     pub content_indent: usize,
 }
 
 impl<T> BlockContainerParse<T> {
-    /// Create a layout with one opening line and no body, closing, or content
-    /// indentation.
-    ///
-    /// Configure body lines with [`body_lines`](Self::body_lines) or
-    /// [`body_until`](Self::body_until). Use [`closed_at`](Self::closed_at) for
-    /// a one-line closing marker.
-    ///
-    /// ```
-    /// use markdown_it::plugin::BlockContainerParse;
-    ///
-    /// let layout = BlockContainerParse::new("note")
-    ///     .body_lines(3)
-    ///     .close_lines(1)
-    ///     .content_indent(2);
-    /// assert_eq!(layout.body_lines, 3);
-    /// assert_eq!(layout.close_lines, 1);
-    /// ```
+    /// Create a layout with `open_lines = 1` and `body_lines = close_lines = content_indent = 0`.
     pub fn new(value: T) -> Self {
         Self {
             value,
@@ -117,7 +94,7 @@ impl<T> BlockContainerParse<T> {
         }
     }
 
-    /// Set the number of opening lines (default `1`). Must be greater than zero.
+    /// Set the number of opening lines (default `1`, must be `>= 1`).
     #[must_use]
     pub fn open_lines(mut self, lines: usize) -> Self {
         self.open_lines = lines;
@@ -131,15 +108,11 @@ impl<T> BlockContainerParse<T> {
         self
     }
 
-    /// Set body lines to the range between the opening lines and `close_line`.
-    ///
-    /// `close_line` must not precede the opening lines. This uses the current
-    /// [`open_lines`](Self::open_lines) value, so call it after configuring the
-    /// opening lines.
+    /// Set `body_lines` to `close_line - open_lines` (call after [`open_lines`](Self::open_lines)).
     ///
     /// # Panics
     ///
-    /// Panics if `close_line` is less than the current `open_lines`.
+    /// Panics if `close_line < self.open_lines`.
     #[must_use]
     pub fn body_until(mut self, close_line: usize) -> Self {
         assert!(
@@ -150,15 +123,11 @@ impl<T> BlockContainerParse<T> {
         self
     }
 
-    /// Mark the container as closed at `close_line` with one closing line.
-    ///
-    /// The body ends just before the closing line. For a closing marker that
-    /// spans multiple lines, use [`body_until`](Self::body_until) and
-    /// [`close_lines`](Self::close_lines).
+    /// Shorthand for `self.body_until(close_line).close_lines(1)`.
     ///
     /// # Panics
     ///
-    /// Panics if `close_line` is less than the current `open_lines`.
+    /// Panics if `close_line < self.open_lines`.
     #[must_use]
     pub fn closed_at(self, close_line: usize) -> Self {
         self.body_until(close_line).close_lines(1)
@@ -240,12 +209,8 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
         }
     }
 
-    /// Register an HTML callback that can render the container's children.
-    ///
-    /// Use [`ContainerHtml::render_children`] to render the parsed body. The
-    /// fragment is rendered as a block, separated from adjacent block output by
-    /// line breaks. Repeated registrations for the same format replace earlier
-    /// ones.
+    /// Register a block HTML callback (use [`ContainerHtml::render_children`]
+    /// for the body; separated from adjacent blocks by line breaks).
     pub fn render_html<F>(self, render: F) -> BlockContainerBuilder<T, P, WithRenderer>
     where
         F: Fn(&T, &mut ContainerHtml<'_, '_>) + Send + Sync + 'static,
@@ -253,11 +218,8 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
         self.render_with("html", ContainerHtmlRenderer::<F, T, true>::new(render))
     }
 
-    /// Register a plain-text callback that can render the container's children.
-    ///
-    /// Use [`ContainerText::render_children`] to render the parsed body. The
-    /// output is separated from adjacent blocks by line breaks. The last
-    /// registration for a payload type and format wins.
+    /// Register a block plain-text callback (use [`ContainerText::render_children`]
+    /// for the body; separated from adjacent blocks by line breaks).
     pub fn render_text<F>(self, render: F) -> BlockContainerBuilder<T, P, WithRenderer>
     where
         F: Fn(&T, &mut ContainerText<'_, '_>) + Send + Sync + 'static,
@@ -265,10 +227,7 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
         self.render_with("text", ContainerTextRenderer::<F, T, true>::new(render))
     }
 
-    /// Wrap this container's children in an HTML tag.
-    ///
-    /// Existing node attributes are written on the tag. The last renderer
-    /// registered for a payload type and format wins.
+    /// Wrap this container's children in HTML `tag`, preserving node attributes.
     ///
     /// # Panics
     ///
@@ -279,12 +238,10 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
         self.render_with("html", BlockContainerTagRenderer::<T>::new(tag))
     }
 
-    /// Register a low-level renderer for an output format.
+    /// Register a low-level [`NodeRenderer`] for `format`.
     ///
-    /// May be called repeatedly for different formats. The renderer can use
-    /// [`RenderContext::render_children`] to emit the container's parsed
-    /// children in the active output format, and must control its own block
-    /// line breaks.
+    /// The renderer controls its own block line breaks and can emit children
+    /// via [`RenderContext::render_children`].
     pub fn render_with<N: NodeRenderer<T>>(
         mut self,
         format: impl Into<String>,

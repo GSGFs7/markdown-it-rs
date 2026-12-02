@@ -1,34 +1,5 @@
-//! Footnotes.
-//!
-//! This plugin supports named footnotes (`[^1]`) and inline footnotes (`^[2 notes]`).
-//!
-//! Named footnotes:
-//!
-//! ```md
-//! Here is a footnote.[^note]
-//!
-//! [^note]: Footnote text.
-//! ```
-//!
-//! A definition can span multiple lines when continuation lines are indented
-//! by at least 4 spaces or a tab.
-//!
-//! ```md
-//! Here is a footnote.[^note]
-//!
-//! [^note]: First paragraph.
-//!
-//!     Second paragraph.
-//!     - list item
-//! ```
-//!
-//! Inline footnotes use `^[...]`:
-//!
-//! ```md
-//! Here is an inline footnote.^[Inline **markdown** is supported.]
-//! ```
-//!
-//! use this plugin:
+//! Footnotes: named (`[^note]` + `[^note]: ...`, with 4-space/tab multi-line
+//! continuations) and inline (`^[inline **markdown**]`).
 //!
 //! ```rust
 //! let mut md = markdown_it::MarkdownIt::empty();

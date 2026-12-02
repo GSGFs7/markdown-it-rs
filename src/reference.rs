@@ -1,82 +1,10 @@
-//! Document-level link reference storage.
+//! Document-level link reference storage (analogous to markdown-it.js's `env.references`).
 //!
-//! This is the Rust equivalent of markdown-it.js's `env.references`: a
-//! well-known document extension that link rules read and the reference
-//! definition scanner writes. It deliberately has no plugin dependency.
-//! Insert one into the document root extensions to supply external references.
-//!
-//! ```rust
-//! use markdown_it::document::Root;
-//! use markdown_it::parser::block::BlockParserRule;
-//! use markdown_it::parser::core::{CoreRule, CoreState};
-//! use markdown_it::reference::{CustomReferenceMap, DefaultReferenceMap, ReferenceMap};
-//! use markdown_it::MarkdownIt;
-//!
-//! let md = &mut MarkdownIt::empty();
-//! markdown_it::plugins::cmark::add(md);
-//!
-//! #[derive(Debug, Default)]
-//! struct RefMapOverride(DefaultReferenceMap);
-//! impl CustomReferenceMap for RefMapOverride {
-//!     fn get(&self, label: &str) -> Option<(&str, Option<&str>)> {
-//!         // override a specific link
-//!         if label == "rust" {
-//!             return Some((
-//!                 "https://www.rust-lang.org/",
-//!                 Some("The Rust Language"),
-//!             ));
-//!         }
-//!
-//!         self.0.get(label)
-//!     }
-//!
-//!     fn insert(&mut self, label: String, destination: String, title: Option<String>) -> bool {
-//!         self.0.insert(label, destination, title)
-//!     }
-//! }
-//!
-//! #[derive(Default)]
-//! struct AddCustomReferences;
-//! impl CoreRule for AddCustomReferences {
-//!     fn run(&self, state: &mut CoreState<'_>) {
-//!         state.root_ext_mut().insert(ReferenceMap::new(RefMapOverride::default()));
-//!     }
-//! }
-//!
-//! md.add_rule::<AddCustomReferences>()
-//!     .before::<BlockParserRule>();
-//!
-//! let html = md.render("[rust]");
-//! assert_eq!(
-//!     html.trim(),
-//!     r#"<p><a href="https://www.rust-lang.org/" title="The Rust Language">rust</a></p>"#
-//! );
-//! ```
-//!
-//! You can also view all references that user created by adding the following rule:
-//!
-//! ```rust
-//! use markdown_it::document::Root;
-//! use markdown_it::reference::{DefaultReferenceMap, ReferenceMap};
-//! use markdown_it::MarkdownIt;
-//!
-//! let md = &mut MarkdownIt::empty();
-//! markdown_it::plugins::cmark::add(md);
-//!
-//! let ast = md.parse("[hello]: world");
-//! let root = ast.node(ast.root()).cast::<Root>().unwrap();
-//! let refmap = root.ext.get::<ReferenceMap>()
-//!     .map(|m| m.downcast_ref::<DefaultReferenceMap>().expect("expect references to be handled by default map"));
-//!
-//! let mut labels = vec![];
-//! if let Some(refmap) = refmap {
-//!     for (label, _dest, _title) in refmap.iter() {
-//!         labels.push(label);
-//!     }
-//! }
-//!
-//! assert_eq!(labels, ["hello"]);
-//! ```
+//! Reference definitions are stored in a [`ReferenceMap`] inside the document
+//! root's extensions and read directly by link rules. Insert a custom
+//! [`ReferenceMap`] before block parsing to supply external references (see
+//! [`CustomReferenceMap`]), or inspect parsed definitions via
+//! [`DefaultReferenceMap`].
 
 use std::collections::HashMap;
 use std::fmt::Debug;
@@ -180,6 +108,43 @@ impl std::ops::DerefMut for ReferenceMap {
 }
 
 /// A reference table that can replace the default [`DefaultReferenceMap`].
+///
+/// ```rust
+/// use markdown_it::MarkdownIt;
+/// use markdown_it::parser::block::BlockParserRule;
+/// use markdown_it::parser::core::{CoreRule, CoreState};
+/// use markdown_it::reference::{CustomReferenceMap, DefaultReferenceMap, ReferenceMap};
+///
+/// #[derive(Debug, Default)]
+/// struct RefMapOverride(DefaultReferenceMap);
+/// impl CustomReferenceMap for RefMapOverride {
+///     fn get(&self, label: &str) -> Option<(&str, Option<&str>)> {
+///         if label == "rust" {
+///             return Some(("https://www.rust-lang.org/", Some("The Rust Language")));
+///         }
+///         self.0.get(label)
+///     }
+///     fn insert(&mut self, label: String, destination: String, title: Option<String>) -> bool {
+///         self.0.insert(label, destination, title)
+///     }
+/// }
+///
+/// #[derive(Default)]
+/// struct AddCustomReferences;
+/// impl CoreRule for AddCustomReferences {
+///     fn run(&self, state: &mut CoreState<'_>) {
+///         state.root_ext_mut().insert(ReferenceMap::new(RefMapOverride::default()));
+///     }
+/// }
+///
+/// let mut md = MarkdownIt::empty();
+/// markdown_it::plugins::cmark::add(&mut md);
+/// md.add_rule::<AddCustomReferences>().before::<BlockParserRule>();
+/// assert_eq!(
+///     md.render("[rust]").trim(),
+///     r#"<p><a href="https://www.rust-lang.org/" title="The Rust Language">rust</a></p>"#,
+/// );
+/// ```
 pub trait CustomReferenceMap: Debug + Downcast + Send + Sync {
     /// Insert new element to the reference map. You may return false if it's not a valid label to stop parsing.
     fn insert(&mut self, label: String, destination: String, title: Option<String>) -> bool;
@@ -197,6 +162,21 @@ pub trait CustomReferenceMap: Debug + Downcast + Send + Sync {
 impl_downcast!(CustomReferenceMap);
 
 /// Default CommonMark reference storage.
+///
+/// ```rust
+/// use markdown_it::MarkdownIt;
+/// use markdown_it::document::Root;
+/// use markdown_it::reference::{DefaultReferenceMap, ReferenceMap};
+///
+/// let mut md = MarkdownIt::empty();
+/// markdown_it::plugins::cmark::add(&mut md);
+/// let doc = md.parse("[hello]: world");
+/// let map = doc.value::<Root>(doc.root()).unwrap()
+///     .ext.get::<ReferenceMap>().unwrap()
+///     .downcast_ref::<DefaultReferenceMap>().unwrap();
+/// let labels: Vec<_> = map.iter().map(|(label, _, _)| label).collect();
+/// assert_eq!(labels, ["hello"]);
+/// ```
 #[derive(Default, Debug)]
 pub struct DefaultReferenceMap {
     entries: HashMap<ReferenceMapKey, ReferenceMapEntry>,

@@ -75,14 +75,33 @@ impl RendererRegistry {
 
     /// Render a document.
     ///
+    /// When a node has no renderer registered for `format`:
+    /// - if the node has children (or is an internal transparent wrapper),
+    ///   rendering transparently descends into its children;
+    /// - otherwise (a non-transparent leaf or empty container), rendering
+    ///   panics.
+    ///
+    /// In particular, requesting an unregistered format panics as soon as a
+    /// non-transparent leaf or empty container is reached; an empty document
+    /// with only transparent nodes returns an empty string.
+    ///
     /// # Panics
     ///
-    /// Panics if a non-transparent leaf node has no renderer registered for `format`.
+    /// Panics if a non-transparent node with no children has no renderer
+    /// registered for `format`.
     pub fn render(&self, document: &Document, format: &str, options: &RenderOptions) -> String {
         self.render_subtree(document, document.root(), format, options)
     }
 
     /// Render a subtree using the same format registry.
+    ///
+    /// Follows the same missing-renderer behavior as [`RendererRegistry::render`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `root` is not a valid [`NodeId`] in `document`, or if a
+    /// non-transparent node with no children has no renderer registered for
+    /// `format`.
     pub fn render_subtree(
         &self,
         document: &Document,

@@ -469,56 +469,68 @@ macro_rules! custom_extension_set {
         }
 
         impl $name {
+            /// Create an empty extension set.
             #[must_use]
             pub fn new() -> Self {
                 Self::default()
             }
 
+            /// Return `true` if no extensions are stored.
             #[must_use]
             pub fn is_empty(&self) -> bool {
                 self.0.is_empty()
             }
 
+            /// Return the number of stored extensions.
             #[must_use]
             pub fn len(&self) -> usize {
                 self.0.len()
             }
 
+            /// Remove all stored extensions.
             pub fn clear(&mut self) {
                 self.0.clear();
             }
 
+            /// Return `true` if an extension of type `T` is present.
             #[must_use]
             pub fn contains<T: Extension>(&self) -> bool {
                 self.0.contains::<T>()
             }
 
+            /// Borrow the stored extension of type `T`, if present.
             #[must_use]
             pub fn get<T: Extension>(&self) -> Option<&T> {
                 self.0.get::<T>()
             }
 
+            /// Mutably borrow the stored extension of type `T`, if present.
             #[must_use]
             pub fn get_mut<T: Extension>(&mut self) -> Option<&mut T> {
                 self.0.get_mut::<T>()
             }
 
+            /// Borrow the extension of type `T`, inserting `value` if absent.
             pub fn get_or_insert<T: Extension>(&mut self, value: T) -> &mut T {
                 self.0.get_or_insert_with(|| value)
             }
 
+            /// Borrow the extension of type `T`, inserting `f()` if absent.
             pub fn get_or_insert_with<T: Extension>(&mut self, f: impl FnOnce() -> T) -> &mut T {
                 self.0.get_or_insert_with(f)
             }
 
+            /// Borrow the extension of type `T`, inserting `T::default()` if absent.
             pub fn get_or_insert_default<T: Extension + Default>(&mut self) -> &mut T {
                 self.0.get_or_insert_with(T::default)
             }
 
+            /// Insert `value`, returning any previous extension of type `T`.
             pub fn insert<T: Extension>(&mut self, value: T) -> Option<T> {
                 self.0.insert(value)
             }
 
+            /// Remove and return the extension of type `T`, if present.
             pub fn remove<T: Extension>(&mut self) -> Option<T> {
                 self.0.remove::<T>()
             }
@@ -535,31 +547,37 @@ macro_rules! extension_set {
         pub struct $name(crate::common::extset::ExtMap);
 
         impl $name {
+            /// Create an empty extension set.
             #[must_use]
             pub fn new() -> Self {
                 Self::default()
             }
 
+            /// Return `true` if no extensions are stored.
             #[must_use]
             pub fn is_empty(&self) -> bool {
                 self.0.is_empty()
             }
 
+            /// Return the number of stored extensions.
             #[must_use]
             pub fn len(&self) -> usize {
                 self.0.len()
             }
 
+            /// Remove all stored extensions.
             pub fn clear(&mut self) {
                 self.0.clear();
             }
 
+            /// Return `true` if an extension of type `T` is present.
             #[must_use]
             pub fn contains<T: Extension>(&self) -> bool {
                 let key = crate::common::TypeKey::of::<T>();
                 self.0.contains_key(&key)
             }
 
+            /// Borrow the stored extension of type `T`, if present.
             #[must_use]
             pub fn get<T: Extension>(&self) -> Option<&T> {
                 let key = crate::common::TypeKey::of::<T>();
@@ -567,6 +585,7 @@ macro_rules! extension_set {
                 result.downcast_ref::<T>()
             }
 
+            /// Mutably borrow the stored extension of type `T`, if present.
             #[must_use]
             pub fn get_mut<T: Extension>(&mut self) -> Option<&mut T> {
                 let key = crate::common::TypeKey::of::<T>();
@@ -574,30 +593,35 @@ macro_rules! extension_set {
                 result.downcast_mut::<T>()
             }
 
+            /// Borrow the extension of type `T`, inserting `value` if absent.
             pub fn get_or_insert<T: Extension>(&mut self, value: T) -> &mut T {
                 let key = crate::common::TypeKey::of::<T>();
                 let result = self.0.entry(key).or_insert_with(|| Box::new(value));
                 result.downcast_mut::<T>().unwrap()
             }
 
+            /// Borrow the extension of type `T`, inserting `f()` if absent.
             pub fn get_or_insert_with<T: Extension>(&mut self, f: impl FnOnce() -> T) -> &mut T {
                 let key = crate::common::TypeKey::of::<T>();
                 let result = self.0.entry(key).or_insert_with(|| Box::new(f()));
                 result.downcast_mut::<T>().unwrap()
             }
 
+            /// Borrow the extension of type `T`, inserting `T::default()` if absent.
             pub fn get_or_insert_default<T: Extension + Default>(&mut self) -> &mut T {
                 let key = crate::common::TypeKey::of::<T>();
                 let result = self.0.entry(key).or_insert_with(|| Box::<T>::default());
                 result.downcast_mut::<T>().unwrap()
             }
 
+            /// Insert `value`, returning any previous extension of type `T`.
             pub fn insert<T: Extension>(&mut self, value: T) -> Option<T> {
                 let key = crate::common::TypeKey::of::<T>();
                 let result = self.0.insert(key, Box::new(value))?;
                 Some(*result.downcast::<T>().unwrap())
             }
 
+            /// Remove and return the extension of type `T`, if present.
             pub fn remove<T: Extension>(&mut self) -> Option<T> {
                 let key = crate::common::TypeKey::of::<T>();
                 let result = self.0.remove(&key)?;

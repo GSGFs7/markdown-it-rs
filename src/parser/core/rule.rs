@@ -5,8 +5,10 @@ use super::CoreState;
 
 /// A rule in the core rule chain.
 pub trait CoreRule: Send + Sync + 'static {
+    /// Extra names identifying this rule for ordering, e.g. `after_named("inline")`.
     const NAMES: &'static [&'static str] = &[];
 
+    /// Execute this rule against the document and shared core state.
     fn run(&self, state: &mut CoreState<'_>);
 }
 

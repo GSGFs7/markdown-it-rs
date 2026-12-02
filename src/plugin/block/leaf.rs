@@ -79,11 +79,8 @@ impl<T: NodeValue, P, R> BlockLeafBuilder<T, P, R> {
         }
     }
 
-    /// Register an HTML callback. Text and attributes are escaped.
-    ///
-    /// The fragment is rendered as a block, separated from adjacent block
-    /// output by line breaks. Repeated registrations for the same format
-    /// replace earlier ones.
+    /// Register a block HTML callback (separated from adjacent blocks by line
+    /// breaks; text and attributes are escaped).
     pub fn render_html<F>(self, render: F) -> BlockLeafBuilder<T, P, WithRenderer>
     where
         F: Fn(&T, &mut Html) + Send + Sync + 'static,
@@ -91,13 +88,11 @@ impl<T: NodeValue, P, R> BlockLeafBuilder<T, P, R> {
         self.render_with("html", HtmlCallbackRenderer::<F, true>(render))
     }
 
-    /// Register a plain-text callback for the `"text"` output format.
+    /// Register a block plain-text callback for the `"text"` format.
     ///
-    /// Writes directly to [`Writer`], without HTML escaping. Like the HTML
-    /// shortcut, the block output is separated from adjacent output by line
-    /// breaks; existing trailing line breaks are preserved without duplication.
-    /// The last registration for a payload type and format wins. Use
-    /// [`render_with`](Self::render_with) to control all line breaks yourself.
+    /// Writes directly to [`Writer`] and separates adjacent blocks with line
+    /// breaks without duplicating trailing newlines. Use
+    /// [`render_with`](Self::render_with) to control line breaks directly.
     pub fn render_text<F>(self, render: F) -> BlockLeafBuilder<T, P, WithRenderer>
     where
         F: Fn(&T, &mut Writer) + Send + Sync + 'static,
@@ -105,12 +100,10 @@ impl<T: NodeValue, P, R> BlockLeafBuilder<T, P, R> {
         self.render_with("text", TextCallbackRenderer::<F, true>(render))
     }
 
-    /// Register a low-level renderer for an output format.
+    /// Register a low-level [`NodeRenderer`] for `format`.
     ///
-    /// May be called repeatedly; the last renderer for a payload type and
-    /// format wins, just like [`MarkdownIt::add_renderer`]. The renderer
-    /// controls all output, including block line breaks. Use
-    /// [`RenderContext::cr`](crate::render::RenderContext::cr) when needed.
+    /// The renderer controls all output, including block line breaks via
+    /// [`RenderContext::cr`](crate::render::RenderContext::cr).
     pub fn render_with<N: NodeRenderer<T>>(
         mut self,
         format: impl Into<String>,

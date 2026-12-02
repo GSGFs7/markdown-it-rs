@@ -93,9 +93,7 @@ impl<'a> BlockPluginState<'a> {
         self.consumed
     }
 
-    /// Number of lines left after [`consumed_lines`](Self::consumed_lines).
-    ///
-    /// This is the block leaf cursor equivalent of a remaining-window query.
+    /// Number of unconsumed lines remaining in the current block window.
     pub fn remaining_lines(&self) -> usize {
         self.line_max
             .saturating_sub(self.start)
@@ -161,32 +159,27 @@ impl<'a> BlockContainerState<'a> {
         (index < self.line_max).then_some(index)
     }
 
-    /// Return a line by offset, or `None` past the block window.
-    ///
-    /// Leading indentation and the line ending are stripped.
+    /// Line at `offset` (trimmed of leading indent and line ending), or `None` past the window.
     pub fn line(&self, offset: usize) -> Option<&'a str> {
         let index = self.index(offset)?;
         let offsets = self.line_offsets.get(index)?;
         Some(&self.source[offsets.first_nonspace..offsets.line_end])
     }
 
-    /// Return a line's indentation relative to the active block container.
-    ///
-    /// Returns `None` past the block window. The value can be negative when a
-    /// line outdents the current list item.
+    /// Line indentation relative to the active container (may be negative), or `None` past the window.
     pub fn line_indent(&self, offset: usize) -> Option<i32> {
         let index = self.index(offset)?;
         let offsets = self.line_offsets.get(index)?;
         Some(offsets.indent_nonspace - self.blk_indent as i32)
     }
 
-    /// Return whether a line is empty, or `None` past the block window.
+    /// Whether the line at `offset` is empty, or `None` past the window.
     pub fn is_empty(&self, offset: usize) -> Option<bool> {
         let index = self.index(offset)?;
         Some(self.line_offsets[index].first_nonspace >= self.line_offsets[index].line_end)
     }
 
-    /// The complete Markdown source visible to the block parser.
+    /// Complete Markdown source visible to the block parser.
     pub fn source(&self) -> &'a str {
         self.source
     }
@@ -197,9 +190,6 @@ impl<'a> BlockContainerState<'a> {
     }
 
     /// Number of lines visible from the container's first line.
-    ///
-    /// Block containers have no mutable cursor: consumption is described by the
-    /// returned [`BlockContainerParse`](crate::plugin::BlockContainerParse).
     pub fn remaining_lines(&self) -> usize {
         self.line_max.saturating_sub(self.start)
     }

@@ -74,9 +74,6 @@ impl<T: NodeValue, P, R> InlineLeafBuilder<T, P, R> {
     }
 
     /// Register an HTML callback. Text and attribute values are escaped.
-    ///
-    /// Equivalent to registering a `NodeRenderer<T>` for `"html"`. Repeated
-    /// registrations for the same format replace earlier ones.
     pub fn render_html<F>(self, render: F) -> InlineLeafBuilder<T, P, WithRenderer>
     where
         F: Fn(&T, &mut Html) + Send + Sync + 'static,
@@ -84,12 +81,9 @@ impl<T: NodeValue, P, R> InlineLeafBuilder<T, P, R> {
         self.render_with("html", HtmlCallbackRenderer::<F, false>(render))
     }
 
-    /// Register a plain-text callback for the `"text"` output format.
+    /// Register a plain-text callback for the `"text"` format.
     ///
-    /// The callback writes directly to [`Writer`], without HTML escaping or
-    /// added line breaks. May be combined with [`render_html`](Self::render_html).
-    /// Like [`render_with`](Self::render_with), the last registration for a
-    /// payload type and format wins.
+    /// Writes directly to [`Writer`] without HTML escaping or added line breaks.
     ///
     /// ```
     /// use markdown_it::MarkdownIt;
@@ -115,12 +109,10 @@ impl<T: NodeValue, P, R> InlineLeafBuilder<T, P, R> {
         self.render_with("text", TextCallbackRenderer::<F, false>(render))
     }
 
-    /// Register a low-level renderer for an output format.
+    /// Register a low-level [`NodeRenderer`] for `format`.
     ///
-    /// May be called repeatedly for different formats. For the same payload
-    /// type and format, the last registration wins, just like
-    /// [`MarkdownIt::add_renderer`]. The renderer receives the original node,
-    /// value and render context, without an HTML fragment adapter.
+    /// May be called for multiple formats; see [`crate::plugin`] for override
+    /// semantics.
     pub fn render_with<N: NodeRenderer<T>>(
         mut self,
         format: impl Into<String>,

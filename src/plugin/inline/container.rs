@@ -74,33 +74,22 @@ impl<'a> InlineContainerState<'a> {
         }
     }
 
-    /// Unconsumed source available to this rule.
-    ///
-    /// The returned reference borrows the underlying source, not `self`, so it
-    /// remains usable after advancing the cursor.
+    /// Unconsumed source window (borrows the underlying source, not `self`).
     pub fn remaining(&self) -> &'a str {
         self.cursor.remaining()
     }
 
-    /// Return the part of [`remaining`](Self::remaining) covered by `range`.
-    ///
-    /// Offsets are relative to the remaining source. Returns `None` if the
-    /// range is reversed, out of bounds, or not on UTF-8 boundaries.
+    /// Slice of [`remaining`](Self::remaining), or `None` if out of bounds or not on UTF-8 boundaries.
     pub fn remaining_slice(&self, range: Range<usize>) -> Option<&'a str> {
         self.cursor.remaining_slice(range)
     }
 
-    /// The complete source window visible to this rule.
-    ///
-    /// The returned reference borrows the underlying source, not `self`.
+    /// Complete source window visible to this rule (borrows the underlying source, not `self`).
     pub fn source(&self) -> &'a str {
         self.cursor.source()
     }
 
-    /// Return the part of [`source`](Self::source) covered by `range`.
-    ///
-    /// Offsets are relative to the complete source window. Returns `None` if
-    /// the range is reversed, out of bounds, or not on UTF-8 boundaries.
+    /// Slice of [`source`](Self::source), or `None` if out of bounds or not on UTF-8 boundaries.
     pub fn source_slice(&self, range: Range<usize>) -> Option<&'a str> {
         self.cursor.source_slice(range)
     }
@@ -125,15 +114,12 @@ impl<'a> InlineContainerState<'a> {
         self.cursor.consume(literal)
     }
 
-    /// Consume one character, returning it when one is available.
+    /// Consume and return the next character, if any.
     pub fn consume_char(&mut self) -> Option<char> {
         self.cursor.consume_char()
     }
 
-    /// Advance the cursor by exactly `bytes` bytes.
-    ///
-    /// Returns `false` without moving the cursor when the range is outside the
-    /// source or not on a UTF-8 boundary.
+    /// Advance by `bytes`, returning `false` without moving if out of bounds or off a UTF-8 boundary.
     pub fn advance_bytes(&mut self, bytes: usize) -> bool {
         self.cursor.advance_bytes(bytes)
     }
@@ -340,10 +326,8 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
         }
     }
 
-    /// Register an HTML callback that can render the container's children.
-    ///
-    /// Use [`ContainerHtml::render_children`] to render the parsed body.
-    /// Repeated registrations for the same format replace earlier ones.
+    /// Register an HTML callback (use [`ContainerHtml::render_children`] or
+    /// [`ContainerHtml::render_part`] for the body).
     pub fn render_html<F>(self, render: F) -> InlineContainerBuilder<T, P, WithRenderer>
     where
         F: for<'a, 'b> Fn(&T, &mut ContainerHtml<'a, 'b>) + Send + Sync + 'static,
@@ -351,9 +335,8 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
         self.render_with("html", ContainerHtmlRenderer::<F, T, false>::new(render))
     }
 
-    /// Register a plain-text callback that can render the container's children.
-    ///
-    /// Use [`ContainerText::render_children`] to render the parsed body.
+    /// Register a plain-text callback (use [`ContainerText::render_children`] or
+    /// [`ContainerText::render_part`] for the body).
     pub fn render_text<F>(self, render: F) -> InlineContainerBuilder<T, P, WithRenderer>
     where
         F: for<'a, 'b> Fn(&T, &mut ContainerText<'a, 'b>) + Send + Sync + 'static,
@@ -361,11 +344,7 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
         self.render_with("text", ContainerTextRenderer::<F, T, false>::new(render))
     }
 
-    /// Wrap this container's children in an HTML tag.
-    ///
-    /// This is a shortcut for [`render_with`](Self::render_with). Existing node
-    /// attributes are written on the tag. The last renderer registered for a
-    /// payload type and format wins.
+    /// Wrap this container's children in HTML `tag`, preserving node attributes.
     ///
     /// # Panics
     ///
@@ -376,11 +355,7 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
         self.render_with("html", ContainerTagRenderer::<T>::new(tag))
     }
 
-    /// Register a low-level renderer for an output format.
-    ///
-    /// May be called repeatedly for different formats. The renderer can use
-    /// [`RenderContext::render_children`] to emit the container's parsed
-    /// children in the active output format.
+    /// Register a low-level [`NodeRenderer`] for `format`.
     pub fn render_with<N: NodeRenderer<T>>(
         mut self,
         format: impl Into<String>,

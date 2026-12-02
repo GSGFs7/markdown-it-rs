@@ -32,12 +32,8 @@ impl Document {
         self.delete_subtree(node);
     }
 
-    /// Insert a detached node before `target`.
-    ///
-    /// The caller must ensure attaching would not create an ancestor cycle;
-    /// this is checked only with debug assertions enabled.
-    ///
-    /// Repeated calls at the same target preserve order.
+    /// Insert a detached `node` before `target`. Repeated calls at the same
+    /// target preserve insertion order.
     ///
     /// ```
     /// use markdown_it::{MarkdownIt, document::Text};
@@ -51,10 +47,9 @@ impl Document {
     ///
     /// # Panics
     ///
-    /// Panics before mutation if either ID is invalid, the target is detached or
-    /// the root, the node is attached or the root, or it would be attached to
-    /// itself. Ancestor cycles panic before mutation only with debug assertions
-    /// enabled.
+    /// Panics before mutation if `target` is detached or the root, `node` is
+    /// attached or the root, or `node` would be attached to itself (see
+    /// [`Document`] for invalid-ID and debug cycle checks).
     #[track_caller]
     pub fn insert_before(&mut self, target: NodeId, node: NodeId) {
         let (parent, index) = self.sibling_location(target);
@@ -64,10 +59,7 @@ impl Document {
         self.mark_cleanup_dirty(parent);
     }
 
-    /// Insert a detached node after `target`.
-    ///
-    /// The caller must ensure attaching would not create an ancestor cycle;
-    /// this is checked only with debug assertions enabled.
+    /// Insert a detached `node` after `target`.
     ///
     /// Repeated calls at the same target place the latest node nearest the
     /// target; pass the inserted node as the next target to preserve order.
@@ -86,10 +78,7 @@ impl Document {
         self.mark_cleanup_dirty(parent);
     }
 
-    /// Replace an attached non-root node with a detached subtree.
-    ///
-    /// The caller must ensure attaching would not create an ancestor cycle;
-    /// this is checked only with debug assertions enabled.
+    /// Replace an attached non-root `target` with a detached `replacement` subtree.
     ///
     /// The replacement keeps its IDs; all IDs in the old subtree become stale.
     ///
@@ -159,11 +148,7 @@ impl Document {
     /// Children may be existing direct children (in any order) or detached
     /// nodes. Retained nodes keep their IDs and metadata; omitted old children
     /// are deleted with their subtrees. An empty list clears the parent.
-    /// The caller must ensure attaching would not create an ancestor cycle;
-    /// this is checked only with debug assertions enabled.
-    ///
-    /// Prefer this over repeated sibling edits for large lists: it scans the old
-    /// and new lists once, plus any removed subtrees.
+    /// Prefer this over repeated sibling edits for large child lists.
     ///
     /// ```
     /// use markdown_it::{MarkdownIt, document::Text};
@@ -180,11 +165,9 @@ impl Document {
     ///
     /// # Panics
     ///
-    /// Panics before mutation if any ID is invalid, a child is duplicated or
-    /// attached to another parent, or the root or parent is used as a child.
-    /// Ancestor cycles panic before mutation only with debug assertions enabled.
-    /// On failure, detached nodes remain in the document for reuse or
-    /// discard.
+    /// Panics before mutation if a child is duplicated, attached to another
+    /// parent, or equals the root or `parent` (in addition to invalid IDs and
+    /// debug cycle checks). On failure, detached nodes remain in the document.
     #[track_caller]
     pub fn replace_children(&mut self, parent: NodeId, children: Vec<NodeId>) {
         if self.children(parent) == children.as_slice() {

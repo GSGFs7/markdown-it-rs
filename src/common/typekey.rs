@@ -1,3 +1,5 @@
+//! Stable runtime type and rule keys ([`TypeKey`] and [`RuleMark`]) with debug names.
+
 use std::any::{TypeId, type_name};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::hash::{Hash, Hasher};
@@ -69,11 +71,13 @@ impl TypeKey {
         }
     }
 
+    /// Return the underlying [`TypeId`].
     #[must_use]
     pub const fn id(&self) -> TypeId {
         self.id
     }
 
+    /// Return the type's debugging name (from [`type_name`]).
     #[must_use]
     pub const fn name(&self) -> &'static str {
         self.name
