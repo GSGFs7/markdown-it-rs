@@ -1,4 +1,20 @@
-//! Find urls and emails, and turn them into links
+//! Auto-linkify bare URLs and email addresses (requires the `linkify` feature).
+//!
+//! By default, URLs require an explicit scheme (`https://...`) or `//`, and
+//! emails (`user@example.com`) become `mailto:` links. Use [`add_with_options`]
+//! with [`LinkifyOptions::fuzzy_links`] to also match schemeless domains such as
+//! `example.org`.
+//!
+//! ```rust
+//! let mut md = markdown_it::MarkdownIt::empty();
+//! markdown_it::plugins::cmark::add(&mut md);
+//! markdown_it::plugins::extra::linkify::add(&mut md);
+//!
+//! assert_eq!(
+//!     md.render("visit https://example.com").trim(),
+//!     r#"<p>visit <a href="https://example.com">https://example.com</a></p>"#,
+//! );
+//! ```
 
 // TODO: refactor this
 
@@ -16,8 +32,10 @@ use crate::parser::inline::{InlineParserRule, InlineRule, InlineState};
 use crate::plugins::html::anchor_delta;
 use crate::render::{LinkHtmlRenderer, LinkValue, TransparentRenderer};
 
+/// AST node representing an auto-linkified URL or email address.
 #[derive(Debug)]
 pub struct Linkified {
+    /// Normalized target URL (e.g. `https://...` or `mailto:...`).
     pub url: String,
 }
 
@@ -27,6 +45,7 @@ impl LinkValue for Linkified {
     }
 }
 
+/// Configuration for [`add_with_options`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LinkifyOptions {
     /// Recognize URLs without an explicit scheme, such as `example.org`.
@@ -35,10 +54,12 @@ pub struct LinkifyOptions {
     pub fuzzy_links: bool,
 }
 
+/// Register linkification with [`LinkifyOptions::default`].
 pub fn add(md: &mut MarkdownIt) {
     add_with_options(md, LinkifyOptions::default());
 }
 
+/// Register linkification with custom [`LinkifyOptions`].
 pub fn add_with_options(md: &mut MarkdownIt, options: LinkifyOptions) {
     md.ext.insert(options);
     md.add_rule::<LinkifyPrescan>()

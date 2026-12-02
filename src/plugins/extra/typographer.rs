@@ -70,6 +70,7 @@ fn replace_abbreviation(input: &str) -> &'static str {
     }
 }
 
+/// Register the typographer core rule.
 pub fn add(md: &mut MarkdownIt) {
     // Alias, not type: custom `add_with` variants share only this alias.
     md.add_rule::<TypographerRule>()

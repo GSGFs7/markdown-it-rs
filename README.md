@@ -6,7 +6,7 @@
 
 A Rust-native, AST-first Markdown parser with [markdown-it.js](https://github.com/markdown-it/markdown-it)-compatible rendering.
 
-You can check a [demo](https://gsgfs7.github.io/markdown-it-rs/) in your browser.
+Try the [browser demo](https://gsgfs7.github.io/markdown-it-rs/) or read the [API documentation on docs.rs](https://docs.rs/markdown-it-rs).
 
 ## Features
 
@@ -18,14 +18,19 @@ You can check a [demo](https://gsgfs7.github.io/markdown-it-rs/) in your browser
 
 ## Quick start
 
-The `MarkdownItDefault` preset corresponds to markdown-it.js's default syntax:
+Add the crate (imported in Rust as `markdown_it`):
+
+```sh
+cargo add markdown-it-rs
+```
+
+`MarkdownIt::new()` uses the markdown-it.js default preset (use `MarkdownIt::with_preset` for `CommonMark`, `Zero`, or a custom preset):
 
 ```rust
 use markdown_it::MarkdownIt;
-use markdown_it::presets::Preset;
 
 fn main() {
-    let md = MarkdownIt::with_preset(Preset::MarkdownItDefault);
+    let md = MarkdownIt::new();
     let html = md.render("Hello **world**!");
 
     assert_eq!(html, "<p>Hello <strong>world</strong>!</p>\n");
@@ -68,7 +73,7 @@ fn spoiler() -> PluginSpec {
         .inline_container::<Spoiler>("spoiler")
         .marker('|') // tell the parser to pull up this plugin when encounter this
         .parse(move |cx| {
-            cx.consume_part(&options)?; // find "||" pair, advance cursor, and record
+            cx.consume_part(&options)?; // find "||" pair, and advance cursor
             Some(Spoiler)
         })
         .render_html(|_, html| {

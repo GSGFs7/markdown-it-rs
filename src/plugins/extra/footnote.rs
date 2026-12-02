@@ -887,6 +887,7 @@ pub struct FootnoteOptions {
     pub backref_aria_label: Option<String>,
 }
 
+/// Register footnotes with [`FootnoteOptions::default`].
 pub fn add(md: &mut MarkdownIt) {
     add_with_options(md, FootnoteOptions::default());
 }

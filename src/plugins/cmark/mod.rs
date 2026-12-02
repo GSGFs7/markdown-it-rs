@@ -12,6 +12,7 @@ pub mod inline;
 
 use crate::MarkdownIt;
 
+/// Register all CommonMark block and inline syntax rules (excluding raw HTML).
 pub fn add(md: &mut MarkdownIt) {
     inline::newline::add(md);
     inline::escape::add(md);

@@ -20,6 +20,7 @@ use crate::document::edit::EditBatch;
 use crate::document::{Document, StructuralEvent};
 use crate::parser::core::{CoreRule, CoreState};
 
+/// Register the core rule that copies recorded [`SourcePos`] ranges to `data-sourcepos` attributes.
 pub fn add(md: &mut MarkdownIt) {
     md.add_rule::<SourcePosRule>()
         .after_named("inline")

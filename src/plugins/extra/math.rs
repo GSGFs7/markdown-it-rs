@@ -1,8 +1,21 @@
 //! Inline (`$...$`) and block (`$$`) math.
 //!
-//! With the `katex` feature, HTML rendering uses katex-rs 0.3, which tracks
-//! KaTeX 0.18.5. Pages displaying this HTML must load the matching KaTeX CSS
-//! and fonts; older stylesheets use incompatible class names.
+//! Renders inline math inside `<span class="math-inline">` and block math inside
+//! `<div class="math-block">`. Without the `katex` feature, the raw TeX source is
+//! HTML-escaped verbatim (suitable for client-side KaTeX/MathJax).
+//!
+//! With the `katex` feature enabled, HTML rendering uses `katex-rs` 0.3 (tracking
+//! KaTeX 0.18.5); pages displaying this HTML must load matching KaTeX CSS and fonts.
+//!
+//! ```rust
+//! let mut md = markdown_it::MarkdownIt::empty();
+//! markdown_it::plugins::cmark::add(&mut md);
+//! markdown_it::plugins::extra::math::add(&mut md);
+//!
+//! let html = md.render("$E=mc^2$\n\n$$\na^2 + b^2 = c^2\n$$");
+//! assert!(html.contains(r#"class="math-inline""#));
+//! assert!(html.contains(r#"class="math-block""#));
+//! ```
 
 use crate::MarkdownIt;
 use crate::document::{Node, NodeId, NodeValue};
@@ -186,6 +199,7 @@ impl<T: NodeValue + AsRef<str>> NodeRenderer<T> for MathRenderer {
     }
 }
 
+/// Register inline (`$...$`) and block (`$$`) math rules and renderers.
 pub fn add(md: &mut MarkdownIt) {
     md.block.add_rule::<MathBlockScanner>();
     md.inline.add_rule::<MathInlineScanner>();

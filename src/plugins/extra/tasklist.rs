@@ -1,4 +1,17 @@
-//! Task list syntax, like `- [ ] todo` and `- [x] done`.
+//! GFM task list syntax (`- [ ] todo` and `- [x] done`).
+//!
+//! Renders disabled `<input type="checkbox">` markers and adds
+//! `contains-task-list` / `task-list-item` classes to the list and items.
+//!
+//! ```rust
+//! let mut md = markdown_it::MarkdownIt::empty();
+//! markdown_it::plugins::cmark::add(&mut md);
+//! markdown_it::plugins::extra::tasklist::add(&mut md);
+//!
+//! let html = md.render("- [ ] todo\n- [x] done");
+//! assert!(html.contains(r#"class="task-list-item-checkbox" disabled=""#));
+//! assert!(html.contains(r#"checked="""#));
+//! ```
 
 use crate::MarkdownIt;
 use crate::document::{Document, HtmlAttributes, NodeId, StructuralEvent, Text};
@@ -8,6 +21,7 @@ use crate::plugins::cmark::block::paragraph::Paragraph;
 
 // --- pub method ---
 
+/// Register the task-list core rule and checkbox renderer.
 pub fn add(md: &mut MarkdownIt) {
     md.add_renderer::<TaskListMarker, _>("html", TaskListMarkerRenderer);
     md.add_renderer::<TaskListMarker, _>("text", crate::render::EmptyRenderer);
@@ -17,8 +31,10 @@ pub fn add(md: &mut MarkdownIt) {
         .before_named("sourcepos");
 }
 
+/// AST node for a leading `[ ]` / `[x]` task-list checkbox.
 #[derive(Debug)]
 pub struct TaskListMarker {
+    /// Whether the task item is checked (`[x]` or `[X]`).
     pub checked: bool,
 }
 

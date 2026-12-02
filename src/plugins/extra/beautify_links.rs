@@ -1,4 +1,19 @@
-//! Pretty-print all urls and fit them into N characters
+//! Shorten and humanize displayed link text for autolinks and linkified URLs.
+//!
+//! Wraps [`MarkdownIt::link_formatter`] to strip redundant schemes and truncate
+//! long URLs to a maximum display length (default `50` characters via [`add`],
+//! or custom via [`add_with_char_limit`]).
+//!
+//! ```rust
+//! let mut md = markdown_it::MarkdownIt::empty();
+//! markdown_it::plugins::cmark::add(&mut md);
+//! markdown_it::plugins::extra::beautify_links::add(&mut md);
+//!
+//! assert_eq!(
+//!     md.render("<https://example.com/a/b>").trim(),
+//!     r#"<p><a href="https://example.com/a/b">example.com/a/b</a></p>"#,
+//! );
+//! ```
 
 use crate::MarkdownIt;
 use crate::links::{LinkFormatter, MDLinkFormatter};

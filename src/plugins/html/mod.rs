@@ -24,6 +24,7 @@ mod utils;
 pub(crate) use self::utils::anchor_delta;
 use crate::MarkdownIt;
 
+/// Register both raw HTML inline and block syntax rules.
 pub fn add(md: &mut MarkdownIt) {
     html_inline::add(md);
     html_block::add(md);

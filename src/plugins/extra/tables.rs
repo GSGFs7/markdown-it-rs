@@ -1,6 +1,14 @@
-//! GFM tables
+//! [GFM tables](https://github.github.com/gfm/#tables-extension-).
 //!
-//! <https://github.github.com/gfm/#tables-extension->
+//! ```rust
+//! let mut md = markdown_it::MarkdownIt::empty();
+//! markdown_it::plugins::cmark::add(&mut md);
+//! markdown_it::plugins::extra::tables::add(&mut md);
+//!
+//! let html = md.render("| A | B |\n| :--- | ---: |\n| 1 | 2 |");
+//! assert!(html.contains(r#"<th style="text-align:left">A</th>"#));
+//! assert!(html.contains(r#"<td style="text-align:right">2</td>"#));
+//! ```
 use crate::MarkdownIt;
 use crate::common::utils::{is_js_blank, is_js_whitespace};
 use crate::document::{Node, NodeId};
@@ -27,8 +35,10 @@ use crate::render::{
 // https://github.com/markdown-it/markdown-it/issues/1000
 const MAX_AUTOCOMPLETED_CELLS: usize = 0x10000;
 
+/// AST node for a GFM table (`<table>`).
 #[derive(Debug)]
 pub struct Table {
+    /// Column alignments parsed from the delimiter row.
     pub alignments: Vec<ColumnAlignment>,
 }
 
@@ -58,13 +68,18 @@ impl NodeRenderer<Table> for TableRenderer {
     }
 }
 
+/// Per-render table state stored in [`RenderContext::ext`].
 #[derive(Debug, Default)]
 pub struct TableRenderContext {
+    /// Whether the renderer is currently inside [`TableHead`].
     pub head: bool,
+    /// Zero-based column index of the next cell in the current row.
     pub index: usize,
+    /// Column alignments copied from the enclosing [`Table`].
     pub alignments: Vec<ColumnAlignment>,
 }
 
+/// AST node for a table header section (`<thead>`).
 #[derive(Debug)]
 pub struct TableHead;
 
@@ -90,6 +105,7 @@ impl NodeRenderer<TableHead> for TableHeadRenderer {
     }
 }
 
+/// AST node for a table body section (`<tbody>`).
 #[derive(Debug)]
 pub struct TableBody;
 
@@ -107,6 +123,7 @@ impl NodeRenderer<TableBody> for TableBodyRenderer {
     }
 }
 
+/// AST node for a table row (`<tr>`).
 #[derive(Debug)]
 pub struct TableRow;
 
@@ -149,6 +166,7 @@ impl NodeRenderer<TableRow> for TableRowTextRenderer {
     }
 }
 
+/// AST node for a table cell (`<th>` inside [`TableHead`], `<td>` inside [`TableBody`]).
 #[derive(Debug)]
 pub struct TableCell;
 
@@ -201,6 +219,7 @@ fn render_block_container(
     context.cr(output);
 }
 
+/// Register GFM table block parsing and HTML/text renderers.
 pub fn add(md: &mut MarkdownIt) {
     md.block
         .add_rule::<TableScanner>()
@@ -234,12 +253,17 @@ struct RowContent {
     srcmap: crate::parser::inline::InlineMapping,
 }
 
+/// Horizontal alignment of a table column.
 #[derive(Debug, Clone, Copy, Default)]
 pub enum ColumnAlignment {
+    /// No explicit alignment (`---`).
     #[default]
     None,
+    /// Left-aligned (`:---`).
     Left,
+    /// Right-aligned (`---:`).
     Right,
+    /// Center-aligned (`:---:`).
     Center,
 }
 

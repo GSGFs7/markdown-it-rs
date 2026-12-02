@@ -63,7 +63,25 @@ impl PluginSpec {
     /// Start an inline leaf rule (self-contained inline construct without parsed children).
     ///
     /// Configure a parser and renderer on [`InlineLeafBuilder`], then call `.finish()`.
-    /// See [`crate::plugin`] for an end-to-end example.
+    ///
+    /// ```
+    /// use markdown_it::MarkdownIt;
+    /// use markdown_it::plugin::PluginSpec;
+    ///
+    /// #[derive(Debug)]
+    /// struct Emoji;
+    ///
+    /// let emoji = PluginSpec::new("emoji")
+    ///     .inline_leaf::<Emoji>("shortcode")
+    ///     .marker(':')
+    ///     .parse(|cx| cx.consume(":rocket:").then_some(Emoji))
+    ///     .render_html(|_, html| {
+    ///         html.element("span").class("emoji").text("🚀");
+    ///     })
+    ///     .finish();
+    /// let md = MarkdownIt::builder().plugin(emoji).build();
+    /// assert_eq!(md.render(":rocket:"), "<p><span class=\"emoji\">🚀</span></p>\n");
+    /// ```
     pub fn inline_leaf<T: NodeValue>(self, rule: impl Into<String>) -> InlineLeafBuilder<T> {
         InlineLeafBuilder::new(self, rule.into())
     }

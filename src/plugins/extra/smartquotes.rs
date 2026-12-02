@@ -1,8 +1,18 @@
-//! Replaces `"` and `'` quotes with typographic quotation marks.
+//! Replace straight `"` and `'` quotes with typographic quotation marks.
 //!
-//! The implementation consumes a lazy text projection of the AST and records
-//! byte-based text edits. The tree is mutated only after the complete edit
-//! batch has been validated.
+//! [`add`] uses English curly quotes (`‘`, `’`, `“`, `”`); use [`add_with`] for
+//! another quote set (such as `«`/`»`).
+//!
+//! ```rust
+//! let mut md = markdown_it::MarkdownIt::empty();
+//! markdown_it::plugins::cmark::add(&mut md);
+//! markdown_it::plugins::extra::smartquotes::add(&mut md);
+//!
+//! assert_eq!(
+//!     md.render(r#""Hello," it's me."#).trim(),
+//!     "<p>“Hello,” it’s me.</p>",
+//! );
+//! ```
 
 use std::collections::HashMap;
 
