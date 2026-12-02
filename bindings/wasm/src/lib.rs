@@ -28,7 +28,22 @@ impl MarkdownIt {
         markdown_it::plugins::cmark::add(&mut inner);
 
         #[cfg(feature = "extras")]
-        markdown_it::plugins::extra::add(&mut inner);
+        {
+            markdown_it::plugins::extra::strikethrough::add(&mut inner);
+            markdown_it::plugins::extra::mark::add(&mut inner);
+            markdown_it::plugins::extra::beautify_links::add(&mut inner);
+            #[cfg(feature = "linkify")]
+            markdown_it::plugins::extra::linkify::add(&mut inner);
+            markdown_it::plugins::extra::tables::add(&mut inner);
+            markdown_it::plugins::extra::tasklist::add(&mut inner);
+            #[cfg(feature = "syntect")]
+            markdown_it::plugins::extra::syntect::add(&mut inner);
+            markdown_it::plugins::extra::typographer::add(&mut inner);
+            markdown_it::plugins::extra::smartquotes::add(&mut inner);
+            #[cfg(feature = "katex")]
+            markdown_it::plugins::extra::math::add(&mut inner);
+            markdown_it::plugins::extra::footnote::add(&mut inner);
+        }
 
         if options.allow_html {
             markdown_it::plugins::html::add(&mut inner);

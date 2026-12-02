@@ -175,7 +175,7 @@ fn prescan_does_not_run_inline_postprocessors_too_early() {
     use crate::plugins::cmark;
     use crate::plugins::extra::*;
 
-    let md = &mut MarkdownIt::empty();
+    let md = &mut crate::MarkdownIt::empty();
     cmark::add(md);
     typographer::add(md);
     smartquotes::add(md);

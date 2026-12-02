@@ -1,20 +1,19 @@
-//! Frequently used markdown extensions and stuff from GFM.
+//! Frequently used Markdown extensions and GFM plugins.
 //!
-//!  - strikethrough (~~xxx~~~)
-//!  - highlight (==xxx==)
-//!  - tables
-//!  - task lists (`- [ ] todo`, `- [x] done`)
-//!  - linkify (convert <http://example.com> to a link)
-//!  - beautify links (cut "http://" from links and shorten paths)
-//!  - smartquotes and typographer
-//!  - footnotes
-//!  - code block highlighting using `syntect`
-//!  - math (`$...$` / `$$...$$`, with the `katex` feature enabled)
+//! - [`strikethrough`] (`~~xxx~~`), [`mark`] (`==xxx==`)
+//! - [`tables`], [`tasklist`] (`- [ ] todo`, `- [x] done`)
+//! - `linkify` (feature `linkify`), [`beautify_links`]
+//! - [`smartquotes`], [`typographer`]
+//! - [`footnote`], [`front_matter`], [`heading_anchors`]
+//! - `syntect` code highlighting (feature `syntect`)
+//! - [`math`] (`$...$` / `$$...$$`, feature `katex`)
 //!
 //! ```rust
 //! let md = &mut markdown_it::MarkdownIt::empty();
 //! markdown_it::plugins::cmark::add(md);
-//! markdown_it::plugins::extra::add(md);
+//! markdown_it::plugins::extra::strikethrough::add(md);
+//! markdown_it::plugins::extra::typographer::add(md);
+//! markdown_it::plugins::extra::smartquotes::add(md);
 //!
 //! let html = md.render("hello ~~world~~");
 //! assert_eq!(html.trim(), r#"<p>hello <s>world</s></p>"#);
@@ -38,23 +37,3 @@ pub mod syntect;
 pub mod tables;
 pub mod tasklist;
 pub mod typographer;
-
-use crate::MarkdownIt;
-
-// TODO: remove this
-pub fn add(md: &mut MarkdownIt) {
-    strikethrough::add(md);
-    mark::add(md);
-    beautify_links::add(md);
-    #[cfg(feature = "linkify")]
-    linkify::add(md);
-    tables::add(md);
-    tasklist::add(md);
-    #[cfg(feature = "syntect")]
-    syntect::add(md);
-    typographer::add(md);
-    smartquotes::add(md);
-    #[cfg(feature = "katex")]
-    math::add(md);
-    footnote::add(md);
-}

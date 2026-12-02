@@ -9,7 +9,15 @@ static PARSER: LazyLock<MarkdownIt> = LazyLock::new(|| {
     let mut parser = MarkdownIt::empty();
     markdown_it::plugins::cmark::add(&mut parser);
     markdown_it::plugins::html::add(&mut parser);
-    markdown_it::plugins::extra::add(&mut parser);
+    markdown_it::plugins::extra::strikethrough::add(&mut parser);
+    markdown_it::plugins::extra::mark::add(&mut parser);
+    markdown_it::plugins::extra::beautify_links::add(&mut parser);
+    markdown_it::plugins::extra::linkify::add(&mut parser);
+    markdown_it::plugins::extra::tables::add(&mut parser);
+    markdown_it::plugins::extra::tasklist::add(&mut parser);
+    markdown_it::plugins::extra::typographer::add(&mut parser);
+    markdown_it::plugins::extra::smartquotes::add(&mut parser);
+    markdown_it::plugins::extra::footnote::add(&mut parser);
     parser
 });
 

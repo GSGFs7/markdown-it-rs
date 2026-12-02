@@ -9,6 +9,15 @@ keywords = ["markdown", "commonmark"]
 license = "MIT"
 categories = ["text-processing", "parsing"]
 edition = "2024"
+exclude = [
+    ".github/",
+    "demo/",
+    "rustfmt.toml",
+    "tests/differential/",
+    "tests/fixtures/deno.lock",
+    "tests/fixtures/package.json",
+    "tests/fixtures/testgen.js",
+]
 
 [lib]
 name = "markdown_it"

@@ -32,7 +32,20 @@ fn unclosed_labels_with_html_side_effects_have_bounded_work() {
     let mut md = MarkdownIt::empty();
     crate::plugins::cmark::add(&mut md);
     crate::plugins::html::add(&mut md);
-    crate::plugins::extra::add(&mut md);
+    crate::plugins::extra::strikethrough::add(&mut md);
+    crate::plugins::extra::mark::add(&mut md);
+    crate::plugins::extra::beautify_links::add(&mut md);
+    #[cfg(feature = "linkify")]
+    crate::plugins::extra::linkify::add(&mut md);
+    crate::plugins::extra::tables::add(&mut md);
+    crate::plugins::extra::tasklist::add(&mut md);
+    #[cfg(feature = "syntect")]
+    crate::plugins::extra::syntect::add(&mut md);
+    crate::plugins::extra::typographer::add(&mut md);
+    crate::plugins::extra::smartquotes::add(&mut md);
+    #[cfg(feature = "katex")]
+    crate::plugins::extra::math::add(&mut md);
+    crate::plugins::extra::footnote::add(&mut md);
     md.inline
         .add_rule::<CountHtml>()
         .before::<HtmlInlineScanner>();

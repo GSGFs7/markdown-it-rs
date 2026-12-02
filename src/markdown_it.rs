@@ -164,10 +164,6 @@ impl MarkdownIt {
         if self.has_rule::<EmphasisCleanup>() {
             document.start_cleanup_tracking();
         }
-        document
-            .node_mut(document.root())
-            .ext_mut()
-            .insert(self.render_options.clone());
 
         #[cfg(feature = "sourcemap")]
         document.node_mut(document.root()).set_srcmap(Some(
@@ -195,11 +191,16 @@ impl MarkdownIt {
     /// Render a document using the renderers registered for `format`
     /// (built-in: `"html"`, `"text"`, `"debug"`).
     ///
-    /// Plugins adding leaf payloads must register a renderer for each format.
+    /// Plugins adding leaf payloads (or custom containers that may be empty)
+    /// must register a renderer for each format they intend to support.
+    /// Non-empty containers without a renderer transparently render their
+    /// children; see [`RendererRegistry::render`] for exact missing-renderer
+    /// semantics.
     ///
     /// # Panics
     ///
-    /// Panics if a non-transparent leaf node has no renderer for `format`.
+    /// Panics if a non-transparent node with no children has no renderer for
+    /// `format`.
     pub fn render_document(&self, document: &Document, format: &str) -> String {
         self.renderers
             .render(document, format, &self.render_options)
