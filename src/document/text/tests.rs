@@ -2,10 +2,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::document::{Root, Text};
-use crate::plugins::cmark::block::paragraph::Paragraph;
-use crate::plugins::cmark::inline::newline::{Hardbreak, Softbreak};
-use crate::plugins::html::html_inline::HtmlInline;
-use crate::{MarkdownIt, plugins};
+
+#[derive(Debug)]
+struct TestBlock;
 
 #[derive(Debug)]
 struct ReadOnlyText(String);
@@ -17,19 +16,7 @@ fn classify<'a>(document: &'a Document, node: &'a Node) -> TextProjectionKind<'a
         TextProjectionKind::Writable(text)
     } else if let Some(text) = node.cast::<ReadOnlyText>() {
         TextProjectionKind::ReadOnly(&text.0)
-    } else if node.is::<Paragraph>() {
-        TextProjectionKind::Boundary(TextBoundary::Space)
-    } else {
-        TextProjectionKind::Transparent
-    }
-}
-
-fn smartquotes_like<'a>(document: &'a Document, node: &'a Node) -> TextProjectionKind<'a> {
-    if let Some(text) = document.text(node.id()) {
-        TextProjectionKind::Writable(text)
-    } else if let Some(html) = node.cast::<HtmlInline>() {
-        TextProjectionKind::ReadOnly(html.as_str())
-    } else if node.is::<Paragraph>() || node.is::<Hardbreak>() || node.is::<Softbreak>() {
+    } else if node.is::<TestBlock>() {
         TextProjectionKind::Boundary(TextBoundary::Space)
     } else {
         TextProjectionKind::Transparent
@@ -43,12 +30,12 @@ fn count_classifications<'a>(_: &'a Document, _: &'a Node) -> TextProjectionKind
 
 fn document() -> Document {
     let mut document = Document::new("a雪<q>", Root::new("a雪<q>"));
-    let paragraph = document.create_node(Paragraph);
-    document.push_child(document.root(), paragraph);
+    let block = document.create_node(TestBlock);
+    document.push_child(document.root(), block);
     let text = document.create_node(Text::new("a雪"));
-    document.push_child(paragraph, text);
+    document.push_child(block, text);
     let read_only = document.create_node(ReadOnlyText("<q>".to_owned()));
-    document.push_child(paragraph, read_only);
+    document.push_child(block, read_only);
     document
 }
 
@@ -145,42 +132,4 @@ fn projection_is_lazy_and_fused() {
     while events.next().is_some() {}
     assert_eq!(events.next(), None);
     assert_eq!(events.next(), None);
-}
-
-#[test]
-fn real_markdown_preserves_text_html_and_linebreak_semantics() {
-    let mut md = MarkdownIt::empty();
-    plugins::cmark::add(&mut md);
-    plugins::html::add(&mut md);
-    let document = md.parse("A *雪*\n<b title=\"q\">B</b>  \nC");
-    let events: Vec<_> = document.text_events(smartquotes_like).collect();
-
-    let writable: String = events
-        .iter()
-        .filter_map(|event| match event {
-            TextEvent::Char {
-                ch, writable: true, ..
-            } => Some(*ch),
-            _ => None,
-        })
-        .collect();
-    let read_only: String = events
-        .iter()
-        .filter_map(|event| match event {
-            TextEvent::Char {
-                ch,
-                writable: false,
-                ..
-            } => Some(*ch),
-            _ => None,
-        })
-        .collect();
-    let spaces = events
-        .iter()
-        .filter(|event| matches!(event, TextEvent::Boundary(TextBoundary::Space)))
-        .count();
-
-    assert_eq!(writable, "A 雪BC");
-    assert_eq!(read_only, "<b title=\"q\"></b>");
-    assert_eq!(spaces, 3);
 }

@@ -476,3 +476,58 @@ fn image_alt_is_derived_from_children_and_text_edits_keep_metadata() {
         "<p><img src=\"/img\" alt=\"\"></p>\n"
     );
 }
+
+#[test]
+fn real_markdown_preserves_text_html_and_linebreak_semantics() {
+    use markdown_it::document::text::TextBoundary;
+    use markdown_it::plugins::cmark::block::paragraph::Paragraph;
+    use markdown_it::plugins::cmark::inline::newline::{Hardbreak, Softbreak};
+    use markdown_it::plugins::html::html_inline::HtmlInline;
+
+    fn smartquotes_like<'a>(document: &'a Document, node: &'a Node) -> TextProjectionKind<'a> {
+        if let Some(text) = document.text(node.id()) {
+            TextProjectionKind::Writable(text)
+        } else if let Some(html) = node.cast::<HtmlInline>() {
+            TextProjectionKind::ReadOnly(html.as_str())
+        } else if node.is::<Paragraph>() || node.is::<Hardbreak>() || node.is::<Softbreak>() {
+            TextProjectionKind::Boundary(TextBoundary::Space)
+        } else {
+            TextProjectionKind::Transparent
+        }
+    }
+
+    let mut md = MarkdownIt::empty();
+    markdown_it::plugins::cmark::add(&mut md);
+    markdown_it::plugins::html::add(&mut md);
+    let document = md.parse("A *雪*\n<b title=\"q\">B</b>  \nC");
+    let events: Vec<_> = document.text_events(smartquotes_like).collect();
+
+    let writable: String = events
+        .iter()
+        .filter_map(|event| match event {
+            TextEvent::Char {
+                ch, writable: true, ..
+            } => Some(*ch),
+            _ => None,
+        })
+        .collect();
+    let read_only: String = events
+        .iter()
+        .filter_map(|event| match event {
+            TextEvent::Char {
+                ch,
+                writable: false,
+                ..
+            } => Some(*ch),
+            _ => None,
+        })
+        .collect();
+    let spaces = events
+        .iter()
+        .filter(|event| matches!(event, TextEvent::Boundary(TextBoundary::Space)))
+        .count();
+
+    assert_eq!(writable, "A 雪BC");
+    assert_eq!(read_only, "<b title=\"q\"></b>");
+    assert_eq!(spaces, 3);
+}

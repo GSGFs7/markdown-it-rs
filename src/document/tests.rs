@@ -1,14 +1,15 @@
 use super::*;
 use crate::document::text::TextProjectionKind;
 use crate::document::{Root, Text};
-use crate::plugins::cmark::block::paragraph::Paragraph;
-use crate::{MarkdownIt, plugins};
+
+#[derive(Debug)]
+struct TestBlock;
 
 #[test]
 fn arena_construction_preserves_tree_and_payloads() {
     let mut document = Document::new("hello", Root::new("hello"));
     let root = document.root();
-    let paragraph = document.create_node(Paragraph);
+    let paragraph = document.create_node(TestBlock);
     let text = document.create_node(Text::new("hello"));
     document.push_child(paragraph, text);
     document.push_child(root, paragraph);
@@ -30,7 +31,7 @@ fn arena_construction_preserves_tree_and_payloads() {
 fn structural_events_are_ordered_and_balanced() {
     let mut document = Document::new("hello", Root::new("hello"));
     let root = document.root();
-    let paragraph = document.create_node(Paragraph);
+    let paragraph = document.create_node(TestBlock);
     let text = document.create_node(Text::new("first"));
     document.push_child(paragraph, text);
     let text = document.create_node(Text::new("second"));
@@ -65,7 +66,7 @@ fn structural_events_are_ordered_and_balanced() {
 fn structural_events_can_start_at_a_subtree_or_leaf() {
     let mut document = Document::new("hello", Root::new("hello"));
     let root = document.root();
-    let paragraph = document.create_node(Paragraph);
+    let paragraph = document.create_node(TestBlock);
     let text = document.create_node(Text::new("hello"));
     document.push_child(paragraph, text);
     document.push_child(root, paragraph);
@@ -152,53 +153,6 @@ fn invalid_node_access_panics_in_all_builds() {
 }
 
 #[test]
-fn parser_facade_preserves_rendering_and_source() {
-    let mut md = MarkdownIt::empty();
-    plugins::cmark::add(&mut md);
-    plugins::html::add(&mut md);
-    let source = "# 雪\n\nA *small* document.\n";
-
-    let expected = md.render(source);
-    let document = md.parse(source);
-
-    assert_eq!(document.source(), source);
-    assert_eq!(md.render_document(&document, "html"), expected);
-}
-
-#[test]
-fn parsed_document_events_visit_every_node_once() {
-    use std::collections::HashSet;
-
-    let mut md = MarkdownIt::empty();
-    plugins::cmark::add(&mut md);
-    plugins::html::add(&mut md);
-    let document = md.parse("# Heading\n\nA *small* [link](url).\n\n---\n");
-    let mut stack = Vec::new();
-    let mut visited = HashSet::new();
-
-    for event in document.events(document.root()) {
-        let node = event.node();
-        match event {
-            StructuralEvent::Enter(_) => {
-                assert_eq!(node.parent(), stack.last().copied());
-                assert!(visited.insert(node.id()));
-                stack.push(node.id());
-            }
-            StructuralEvent::Leaf(_) => {
-                assert_eq!(node.parent(), stack.last().copied());
-                assert!(visited.insert(node.id()));
-            }
-            StructuralEvent::Exit(_) => {
-                assert_eq!(stack.pop(), Some(node.id()));
-            }
-        }
-    }
-
-    assert!(stack.is_empty());
-    assert_eq!(visited.len(), document.len());
-}
-
-#[test]
 fn node_data_is_preserved_when_attaching_children() {
     #[derive(Debug)]
     struct Payload(String);
@@ -243,8 +197,8 @@ fn node_data_is_preserved_when_attaching_children() {
 #[test]
 fn arena_builder_moves_ids_and_metadata_without_recreating_nodes() {
     let mut document = Document::new("hello", Root::new("hello"));
-    let left = document.create_node(Paragraph);
-    let right = document.create_node(Paragraph);
+    let left = document.create_node(TestBlock);
+    let right = document.create_node(TestBlock);
     let text = document.create_node(Text::new("hello"));
     #[cfg(feature = "sourcemap")]
     let map = crate::common::sourcemap::SourcePos::new(0, 5);
@@ -280,8 +234,8 @@ fn arena_builder_moves_ids_and_metadata_without_recreating_nodes() {
 #[cfg(debug_assertions)]
 fn arena_builder_rejects_cycles_before_modifying_links() {
     let mut document = Document::new("", Root::new(""));
-    let outer = document.create_node(Paragraph);
-    let inner = document.create_node(Paragraph);
+    let outer = document.create_node(TestBlock);
+    let inner = document.create_node(TestBlock);
     document.push_child(outer, inner);
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -297,8 +251,8 @@ fn arena_builder_rejects_cycles_before_modifying_links() {
 fn walk_visits_root_and_descendants_in_preorder() {
     let mut document = Document::new("hello", Root::new("hello"));
     let root = document.root();
-    let first = document.create_node(Paragraph);
-    let second = document.create_node(Paragraph);
+    let first = document.create_node(TestBlock);
+    let second = document.create_node(TestBlock);
     let nested = document.create_node(Text::new("nested"));
     document.push_child(second, nested);
     document.push_child(root, first);
@@ -320,7 +274,7 @@ fn wrap_children_preserves_order_and_updates_parents() {
     document.push_child(root, first);
     document.push_child(root, second);
     document.push_child(root, third);
-    let wrapper = document.create_node(Paragraph);
+    let wrapper = document.create_node(TestBlock);
 
     document.wrap_children(root, 1..3, wrapper);
 
@@ -335,11 +289,11 @@ fn wrap_children_preserves_order_and_updates_parents() {
 fn wrap_children_supports_an_empty_range() {
     let mut document = Document::new("hello", Root::new("hello"));
     let root = document.root();
-    let first = document.create_node(Paragraph);
-    let second = document.create_node(Paragraph);
+    let first = document.create_node(TestBlock);
+    let second = document.create_node(TestBlock);
     document.push_child(root, first);
     document.push_child(root, second);
-    let wrapper = document.create_node(Paragraph);
+    let wrapper = document.create_node(TestBlock);
 
     document.wrap_children(root, 1..1, wrapper);
 
@@ -353,7 +307,7 @@ fn wrap_children_supports_an_empty_range() {
 fn wrap_children_rejects_a_reversed_range() {
     let mut document = Document::new("hello", Root::new("hello"));
     let root = document.root();
-    let wrapper = document.create_node(Paragraph);
+    let wrapper = document.create_node(TestBlock);
     document.wrap_children(root, 2..1, wrapper);
 }
 
@@ -362,7 +316,7 @@ fn wrap_children_rejects_a_reversed_range() {
 fn wrap_children_rejects_an_out_of_bounds_range() {
     let mut document = Document::new("hello", Root::new("hello"));
     let root = document.root();
-    let wrapper = document.create_node(Paragraph);
+    let wrapper = document.create_node(TestBlock);
     document.wrap_children(root, 0..1, wrapper);
 }
 
@@ -371,8 +325,8 @@ fn wrap_children_rejects_an_out_of_bounds_range() {
 fn wrap_children_rejects_an_attached_wrapper() {
     let mut document = Document::new("hello", Root::new("hello"));
     let root = document.root();
-    let child = document.create_node(Paragraph);
-    let wrapper = document.create_node(Paragraph);
+    let child = document.create_node(TestBlock);
+    let wrapper = document.create_node(TestBlock);
     document.push_child(root, child);
     document.push_child(root, wrapper);
 

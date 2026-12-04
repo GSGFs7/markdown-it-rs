@@ -378,3 +378,52 @@ fn node_ids_have_no_document_identity() {
     assert_eq!(first_text, second_text);
     assert!(second.get_node(first_text).is_some());
 }
+
+#[test]
+fn parser_facade_preserves_rendering_and_source() {
+    let mut md = markdown_it::MarkdownIt::empty();
+    markdown_it::plugins::cmark::add(&mut md);
+    markdown_it::plugins::html::add(&mut md);
+    let source = "# 雪\n\nA *small* document.\n";
+
+    let expected = md.render(source);
+    let document = md.parse(source);
+
+    assert_eq!(document.source(), source);
+    assert_eq!(md.render_document(&document, "html"), expected);
+}
+
+#[test]
+fn parsed_document_events_visit_every_node_once() {
+    use std::collections::HashSet;
+
+    use markdown_it::document::StructuralEvent;
+
+    let mut md = markdown_it::MarkdownIt::empty();
+    markdown_it::plugins::cmark::add(&mut md);
+    markdown_it::plugins::html::add(&mut md);
+    let document = md.parse("# Heading\n\nA *small* [link](url).\n\n---\n");
+    let mut stack = Vec::new();
+    let mut visited = HashSet::new();
+
+    for event in document.events(document.root()) {
+        let node = event.node();
+        match event {
+            StructuralEvent::Enter(_) => {
+                assert_eq!(node.parent(), stack.last().copied());
+                assert!(visited.insert(node.id()));
+                stack.push(node.id());
+            }
+            StructuralEvent::Leaf(_) => {
+                assert_eq!(node.parent(), stack.last().copied());
+                assert!(visited.insert(node.id()));
+            }
+            StructuralEvent::Exit(_) => {
+                assert_eq!(stack.pop(), Some(node.id()));
+            }
+        }
+    }
+
+    assert!(stack.is_empty());
+    assert_eq!(visited.len(), document.len());
+}

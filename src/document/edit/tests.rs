@@ -2,7 +2,9 @@ use super::*;
 #[cfg(feature = "sourcemap")]
 use crate::common::sourcemap::SourcePos;
 use crate::document::{Root, Text};
-use crate::plugins::cmark::block::paragraph::Paragraph;
+
+#[derive(Debug)]
+struct TestBlock;
 
 fn document(texts: &[&str]) -> Document {
     let mut document = Document::new(texts.join(""), Root::new(texts.join("")));
@@ -21,7 +23,7 @@ fn content(document: &Document, node: NodeId) -> &str {
 fn branched_document() -> Document {
     let mut document = Document::new("ab", Root::new("ab"));
     for content in ["a", "b"] {
-        let paragraph = document.create_node(Paragraph);
+        let paragraph = document.create_node(TestBlock);
         document.push_child(document.root(), paragraph);
         let text = document.create_node(Text::new(content.to_owned()));
         document.push_child(paragraph, text);
@@ -34,7 +36,7 @@ fn payload_replacement_preserves_identity_children_and_metadata() {
     #[derive(Debug, PartialEq)]
     struct Marker(u8);
     let mut document = Document::new("abc", Root::new("abc"));
-    let paragraph = document.create_node(Paragraph);
+    let paragraph = document.create_node(TestBlock);
     #[cfg(feature = "sourcemap")]
     {
         document.node_mut(paragraph).data.srcmap = Some(SourcePos::new(0, 3));
@@ -78,10 +80,10 @@ fn text_edits_run_before_payload_replacement() {
     let mut document = document(&["abc"]);
     let text = document.children(document.root())[0];
     let mut batch = EditBatch::new();
-    batch.replace_value(text, Paragraph);
+    batch.replace_value(text, TestBlock);
     batch.replace_text(text, 0..1, "A");
     batch.commit(&mut document);
-    assert!(document.node(text).is::<Paragraph>());
+    assert!(document.node(text).is::<TestBlock>());
 }
 
 #[test]
@@ -225,8 +227,8 @@ mod validation_tests {
         let paragraph = document.children(document.root())[0];
         let text = document.children(paragraph)[0];
         let mut duplicate = EditBatch::new();
-        duplicate.replace_value(text, Paragraph);
-        duplicate.replace_value(text, Paragraph);
+        duplicate.replace_value(text, TestBlock);
+        duplicate.replace_value(text, TestBlock);
         assert_invalid(
             duplicate,
             &document,
@@ -234,7 +236,7 @@ mod validation_tests {
         );
         document.remove_node(text);
         let mut stale = EditBatch::new();
-        stale.replace_value(text, Paragraph);
+        stale.replace_value(text, TestBlock);
         assert_invalid(stale, &document, ValidationError::InvalidNode(text));
     }
 
@@ -294,7 +296,7 @@ mod validation_tests {
             ValidationError::NotEditableText(root),
         );
 
-        let paragraph = Document::new("", Paragraph);
+        let paragraph = Document::new("", TestBlock);
         let paragraph_id = paragraph.root();
         let mut wrong_type = EditBatch::new();
         wrong_type.replace_text(paragraph_id, 0..0, "x");
