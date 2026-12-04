@@ -8,9 +8,9 @@
 //!  - <https://spec.commonmark.org/0.30/#list-items>
 use crate::MarkdownIt;
 use crate::document::{Document, Node, NodeId};
-use crate::parser::block::{BlockRule, BlockState, find_indent_of_from_column};
+use crate::parser::block::{BlockInterrupt, BlockRule, BlockState, find_indent_of_from_column};
 use crate::plugins::cmark::block::hr::HrScanner;
-use crate::plugins::cmark::block::paragraph::{Paragraph, ParagraphInterrupt};
+use crate::plugins::cmark::block::paragraph::Paragraph;
 use crate::render::{
     NodeRenderer,
     PlainTextBlockRenderer,
@@ -322,7 +322,7 @@ fn find_marker(state: &mut BlockState<'_>, silent: bool) -> Option<(usize, Optio
         state.line_offsets[line].indent_nonspace,
         state.blk_indent,
         state.md.max_indent,
-        silent && state.root_ext.contains::<ParagraphInterrupt>(),
+        silent && state.interrupt() == BlockInterrupt::Paragraph,
     )
 }
 

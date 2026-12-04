@@ -1,4 +1,4 @@
-use super::BlockState;
+use super::{BlockInterrupt, BlockState};
 use crate::document::NodeId;
 
 /// Check the debug-only rule invariants; run length is validated by the
@@ -42,7 +42,7 @@ pub(super) fn check_block(
 
 #[derive(Debug, PartialEq)]
 struct BlockCheckSnapshot {
-    cursor: (usize, usize, usize, usize, Option<u32>, u32, bool),
+    cursor: (usize, usize, usize, usize, Option<u32>, u32, bool, BlockInterrupt),
     current_line: Option<(usize, usize, usize, i32)>,
     node_name: &'static str,
     arena_len: usize,
@@ -64,6 +64,7 @@ impl BlockCheckSnapshot {
                 state.list_indent,
                 state.level,
                 state.tight,
+                state.interrupt,
             ),
             current_line: state.line_offsets.get(state.line).map(|line| {
                 (

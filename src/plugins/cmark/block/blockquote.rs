@@ -5,7 +5,7 @@
 //! <https://spec.commonmark.org/0.30/#block-quotes>
 use crate::MarkdownIt;
 use crate::document::{Node, NodeId};
-use crate::parser::block::{BlockRule, BlockState, find_indent_of_from_column};
+use crate::parser::block::{BlockInterrupt, BlockRule, BlockState, find_indent_of_from_column};
 use crate::plugins::cmark::block::reference::Definition;
 use crate::render::{
     NodeRenderer,
@@ -56,10 +56,6 @@ pub fn add(md: &mut MarkdownIt) {
 
 #[doc(hidden)]
 pub struct BlockquoteScanner;
-
-/// Table headers cannot interrupt lazy blockquote continuations.
-#[derive(Debug)]
-pub(crate) struct BlockquoteInterrupt;
 
 fn is_blockquote_line(line: &str, line_indent: i32, max_indent: i32) -> bool {
     if line_indent >= max_indent {
@@ -231,28 +227,9 @@ impl BlockRule for BlockquoteScanner {
             }
 
             // Case 3: another tag found.
-            let interrupted = {
-                struct InterruptGuard<'s, 'a> {
-                    state: &'s mut BlockState<'a>,
-                    old_context: Option<BlockquoteInterrupt>,
-                }
-                impl Drop for InterruptGuard<'_, '_> {
-                    fn drop(&mut self) {
-                        if let Some(old_context) = self.old_context.take() {
-                            self.state.root_ext.insert(old_context);
-                        } else {
-                            self.state.root_ext.remove::<BlockquoteInterrupt>();
-                        }
-                    }
-                }
-                guard.state.line = next_line;
-                let old_context = guard.state.root_ext.insert(BlockquoteInterrupt);
-                let interrupt_guard = InterruptGuard {
-                    state: guard.state,
-                    old_context,
-                };
-                interrupt_guard.state.test_rules_at_line()
-            };
+            let interrupted = guard
+                .state
+                .test_rules_at_with_interrupt(next_line, BlockInterrupt::Blockquote);
             if interrupted {
                 // Quirk to enforce "hard termination mode" for paragraphs;
                 // normally if you call `nodeize(state, startLine, nextLine)`,

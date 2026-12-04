@@ -11,6 +11,7 @@ pub(crate) use self::document::parse_document;
 pub(crate) use self::lines::{LineOffset, build_line_offsets, find_indent_of_from_column};
 pub use self::parser::BlockParserRule;
 pub use self::rule::*;
+pub(crate) use self::state::BlockInterrupt;
 pub use self::state::{BlockState, NestedBlockStop};
 use crate::MarkdownIt;
 use crate::common::RuleMark;

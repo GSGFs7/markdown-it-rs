@@ -5,8 +5,8 @@
 //! <https://spec.commonmark.org/0.30/#setext-headings>
 use crate::MarkdownIt;
 use crate::document::{Node, NodeId};
-use crate::parser::block::{BlockRule, BlockState};
-use crate::plugins::cmark::block::paragraph::{ParagraphScanner, test_paragraph_rules_at_line};
+use crate::parser::block::{BlockInterrupt, BlockRule, BlockState};
+use crate::plugins::cmark::block::paragraph::ParagraphScanner;
 use crate::render::{
     HtmlBlockElementRenderer,
     NodeRenderer,
@@ -118,10 +118,8 @@ impl BlockRule for LHeadingScanner {
             }
 
             // Some tags can terminate paragraph without empty line.
-            let old_state_line = state.line;
-            state.line = next_line;
-            let interrupted = test_paragraph_rules_at_line(state);
-            state.line = old_state_line;
+            let interrupted =
+                state.test_rules_at_with_interrupt(next_line, BlockInterrupt::Paragraph);
             if interrupted {
                 break 'outer;
             }

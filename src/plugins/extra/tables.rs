@@ -12,8 +12,8 @@
 use crate::MarkdownIt;
 use crate::common::utils::{is_js_blank, is_js_whitespace};
 use crate::document::{Node, NodeId};
-use crate::parser::block::{BlockRule, BlockState};
-use crate::plugins::cmark::block::blockquote::{BlockquoteInterrupt, BlockquoteScanner};
+use crate::parser::block::{BlockInterrupt, BlockRule, BlockState};
+use crate::plugins::cmark::block::blockquote::BlockquoteScanner;
 use crate::plugins::cmark::block::fence::FenceScanner;
 use crate::plugins::cmark::block::heading::HeadingScanner;
 use crate::plugins::cmark::block::list::ListScanner;
@@ -452,7 +452,7 @@ impl BlockRule for TableScanner {
     const NAMES: &'static [&'static str] = &["table", "tables"];
     fn check(state: &mut BlockState<'_>) -> Option<()> {
         if state.document.node(state.node).is::<TableBody>()
-            || state.root_ext.get::<BlockquoteInterrupt>().is_some()
+            || state.interrupt() == BlockInterrupt::Blockquote
         {
             return None;
         }

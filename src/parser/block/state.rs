@@ -8,6 +8,18 @@ use crate::common::extset::RootExtSet;
 use crate::document::{Document, NodeId};
 use crate::parser::pipeline::PendingInline;
 
+/// Active interruption check context on [`BlockState`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlockInterrupt {
+    /// Not inside a specialized interruption check.
+    None,
+    /// Checking whether a line interrupts a paragraph continuation (also used
+    /// by Setext heading scanning).
+    Paragraph,
+    /// Checking whether a line interrupts a lazy blockquote continuation.
+    Blockquote,
+}
+
 /// Outcome of tokenizing a nested block line range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NestedBlockStop {
@@ -59,6 +71,9 @@ pub struct BlockState<'a> {
     /// Current nesting level, incremented by recursive block rules.
     pub(crate) level: u32,
 
+    /// Active interruption check context, set while testing terminating rules.
+    pub(crate) interrupt: BlockInterrupt,
+
     /// Cross-block storage shared with inline parsing (e.g. link references).
     pub(crate) root_ext: RootExtSet,
 
@@ -87,6 +102,7 @@ impl<'a> BlockState<'a> {
             tight: false,
             list_indent: None,
             level: 0,
+            interrupt: BlockInterrupt::None,
             root_ext: RootExtSet::new(),
             rules,
         }
@@ -337,6 +353,47 @@ impl<'a> BlockState<'a> {
         false
     }
 
+    /// Return the active interruption check context.
+    pub(crate) fn interrupt(&self) -> BlockInterrupt {
+        self.interrupt
+    }
+
+    /// Run every block rule's check at absolute line index `line` under the
+    /// given interruption context without consuming the line.
+    ///
+    /// Restores both [`line`](Self::line) and the previous interruption context
+    /// afterward, including on unwind.
+    pub(crate) fn test_rules_at_with_interrupt(
+        &mut self,
+        line: usize,
+        interrupt: BlockInterrupt,
+    ) -> bool {
+        if line < self.line_min || line >= self.line_max {
+            return false;
+        }
+
+        struct InterruptGuard<'s, 'a> {
+            state: &'s mut BlockState<'a>,
+            old_line: usize,
+            old_interrupt: BlockInterrupt,
+        }
+        impl Drop for InterruptGuard<'_, '_> {
+            fn drop(&mut self) {
+                self.state.line = self.old_line;
+                self.state.interrupt = self.old_interrupt;
+            }
+        }
+
+        let guard = InterruptGuard {
+            old_line: self.line,
+            old_interrupt: self.interrupt,
+            state: self,
+        };
+        guard.state.line = line;
+        guard.state.interrupt = interrupt;
+        guard.state.test_rules_at_line()
+    }
+
     /// Run every block rule's check at absolute line index `line` without
     /// consuming it.
     ///
@@ -344,24 +401,8 @@ impl<'a> BlockState<'a> {
     /// [`line_min`](Self::line_min)`..`[`line_max`](Self::line_max) or no rule
     /// matches. Restores [`line`](Self::line) afterward, including on unwind.
     pub fn test_rules_at(&mut self, line: usize) -> bool {
-        if line < self.line_min || line >= self.line_max {
-            return false;
-        }
-        struct LineGuard<'s, 'a> {
-            state: &'s mut BlockState<'a>,
-            old_line: usize,
-        }
-        impl Drop for LineGuard<'_, '_> {
-            fn drop(&mut self) {
-                self.state.line = self.old_line;
-            }
-        }
-        let guard = LineGuard {
-            old_line: self.line,
-            state: self,
-        };
-        guard.state.line = line;
-        guard.state.test_rules_at_line()
+        let interrupt = self.interrupt;
+        self.test_rules_at_with_interrupt(line, interrupt)
     }
 
     /// Whether the given line is empty.
