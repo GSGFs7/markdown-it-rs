@@ -1,0 +1,15 @@
+[package]
+name = "markdown-it-rs-rst"
+version = "0.1.0"
+description = "reStructuredText (.rst) plugin and preset for markdown-it-rs"
+documentation = "https://docs.rs/markdown-it-rs-rst"
+repository = "https://github.com/GSGFs7/markdown-it-rs"
+edition = "2024"
+license = "MIT"
+
+[lib]
+name = "markdown_it_rst"
+
+[dependencies]
+markdown_it = { package = "markdown-it-rs", version = "0.7.0", path = "../..", default-features = false }
+unicode-width = "0.2"

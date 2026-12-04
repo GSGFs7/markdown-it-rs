@@ -45,11 +45,12 @@ test = false
 [workspace]
 members = [
     "crates/markdown-it-rs-linkify",
+    "crates/markdown-it-rs-rst",
     "crates/markdown-it-rs-url",
     "bindings/kotlin",
     "bindings/python",
     "bindings/wasm",
-    "fuzz"
+    "fuzz",
 ]
 # The legacy markdown-it 0.6 has a vulnerability dependency
 # Make it out of the work space

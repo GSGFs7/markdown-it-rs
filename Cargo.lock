@@ -641,6 +641,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "markdown-it-rs-rst"
+version = "0.1.0"
+dependencies = [
+ "markdown-it-rs",
+ "unicode-width",
+]
+
+[[package]]
 name = "markdown-it-rs-url"
 version = "0.1.0"
 
