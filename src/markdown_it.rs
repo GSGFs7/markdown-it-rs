@@ -179,6 +179,53 @@ impl MarkdownIt {
         document
     }
 
+    /// Parse a single inline source string without block wrapping (no `<p>`).
+    ///
+    /// Executes inline parsing and all non-block core rules (such as emphasis
+    /// cleanup, smartquotes, linkify, typographer, and custom transforms).
+    /// NUL bytes are replaced with U+FFFD first.
+    ///
+    /// ```
+    /// use markdown_it::MarkdownIt;
+    ///
+    /// let md = MarkdownIt::new();
+    /// let doc = md.parse_inline("Hello **world**!");
+    /// assert_eq!(md.render_document(&doc, "html"), "Hello <strong>world</strong>!");
+    /// ```
+    pub fn parse_inline(&self, src: &str) -> Document {
+        let source: Arc<str> = Arc::from(normalize_input(src).as_ref());
+        let mut document = Document::new(Arc::clone(&source), Root::new(Arc::clone(&source)));
+        if self.has_rule::<EmphasisCleanup>() {
+            document.start_cleanup_tracking();
+        }
+
+        #[cfg(feature = "sourcemap")]
+        document.node_mut(document.root()).set_srcmap(Some(
+            crate::common::sourcemap::SourcePos::new(0, source.len()),
+        ));
+
+        if self.has_rule::<crate::parser::inline::InlineParserRule>() {
+            let (content, mapping) = normalize_inline_line_endings(&source);
+
+            let pending =
+                document.create_node(crate::parser::pipeline::PendingInline { content, mapping });
+            document.push_child(document.root(), pending);
+        } else if !source.is_empty() {
+            let text = document.create_node(Text::new(source.to_string()));
+            document.push_child(document.root(), text);
+        }
+
+        let mut state = CoreState::new(&source, self, &mut document);
+        for rule in self.ruler.iter() {
+            if !rule.is_block_parser() {
+                rule.run(&mut state);
+            }
+        }
+
+        document.trim_unused_tail();
+        document
+    }
+
     /// Register or replace a renderer for one payload type and output format.
     pub fn add_renderer<T, R>(&mut self, format: impl Into<String>, renderer: R) -> bool
     where
@@ -213,6 +260,23 @@ impl MarkdownIt {
     /// Panics if a leaf node has no `"html"` renderer.
     pub fn render(&self, src: &str) -> String {
         self.render_document(&self.parse(src), "html")
+    }
+
+    /// Parse a single inline source string without block wrapping and render it
+    /// as HTML using [`MarkdownIt::render_options`].
+    ///
+    /// ```
+    /// use markdown_it::MarkdownIt;
+    ///
+    /// let md = MarkdownIt::new();
+    /// assert_eq!(md.render_inline("Hello **world**!"), "Hello <strong>world</strong>!");
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panics if a leaf node has no `"html"` renderer.
+    pub fn render_inline(&self, src: &str) -> String {
+        self.render_document(&self.parse_inline(src), "html")
     }
 
     /// Register a new core rule for type `T`, returning a builder to position
@@ -298,12 +362,54 @@ impl Default for MarkdownIt {
 }
 
 /// Replace NUL with U+FFFD before parsing, matching markdown-it's `normalize`.
-fn normalize_input(src: &str) -> Cow<'_, str> {
+pub(crate) fn normalize_input(src: &str) -> Cow<'_, str> {
     if src.contains('\0') {
         Cow::Owned(src.replace('\0', "\u{FFFD}"))
     } else {
         Cow::Borrowed(src)
     }
+}
+
+/// Normalize `\r\n` and standalone `\r` to `\n` for direct inline entry points
+/// that bypass the block parser's line splitter, preserving line-start byte
+/// mappings back into `src` when `sourcemap` is enabled.
+pub(crate) fn normalize_inline_line_endings(
+    src: &str,
+) -> (String, crate::parser::inline::InlineMapping) {
+    let bytes = src.as_bytes();
+    let Some(first_cr) = memchr::memchr(b'\r', bytes) else {
+        #[cfg(feature = "sourcemap")]
+        let mapping = vec![(0, 0)];
+        #[cfg(not(feature = "sourcemap"))]
+        let mapping = crate::parser::inline::InlineMapping;
+        return (src.to_owned(), mapping);
+    };
+
+    let mut content = String::with_capacity(src.len());
+    #[cfg(feature = "sourcemap")]
+    let mut mapping = vec![(0, 0)];
+    #[cfg(not(feature = "sourcemap"))]
+    let mapping = crate::parser::inline::InlineMapping;
+
+    let mut segment_start = 0;
+    let mut cursor = first_cr;
+    while cursor < bytes.len() {
+        content.push_str(&src[segment_start..cursor]);
+        content.push('\n');
+        cursor += 1;
+        if bytes.get(cursor) == Some(&b'\n') {
+            cursor += 1;
+            #[cfg(feature = "sourcemap")]
+            mapping.push((content.len(), cursor));
+        }
+        segment_start = cursor;
+        match memchr::memchr(b'\r', &bytes[segment_start..]) {
+            Some(rel) => cursor = segment_start + rel,
+            None => break,
+        }
+    }
+    content.push_str(&src[segment_start..]);
+    (content, mapping)
 }
 
 #[cfg(test)]
@@ -405,5 +511,37 @@ mod tests {
         assert!(md.has_rule::<BlockParserRule>());
         assert!(md.block.has_rule::<ParagraphScanner>());
         assert!(md.inline.has_rule::<TextScanner>());
+    }
+
+    #[test]
+    fn parse_inline_and_render_inline_skip_block_wrapping_and_run_post_inline_rules() {
+        let mut md = MarkdownIt::new();
+        crate::plugins::extra::smartquotes::add(&mut md);
+
+        assert_eq!(
+            md.render_inline("Hello **\"world\"**!"),
+            "Hello <strong>\u{201c}world\u{201d}</strong>!"
+        );
+        assert_eq!(md.render_inline(""), "");
+        assert_eq!(md.render_inline("a\0b"), "a\u{FFFD}b");
+        assert_eq!(md.render_inline("a  \nb"), "a<br>\nb");
+        assert_eq!(md.render_inline("a  \r\nb"), "a<br>\nb");
+        assert_eq!(md.render_inline("a  \rb"), "a<br>\nb");
+
+        #[cfg(feature = "sourcemap")]
+        {
+            let doc = md.parse_inline("a  \r\n**b**");
+            let children = doc.children(doc.root());
+            let strong = children
+                .iter()
+                .copied()
+                .find(|&id| {
+                    doc.node(id)
+                        .is::<crate::plugins::cmark::inline::emphasis::Strong>()
+                })
+                .expect("expected Strong node");
+            let (start, end) = doc.node(strong).srcmap().unwrap().get_byte_offsets();
+            assert_eq!(&doc.source()[start..end], "**b**");
+        }
     }
 }

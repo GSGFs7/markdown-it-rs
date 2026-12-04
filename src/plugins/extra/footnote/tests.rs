@@ -434,3 +434,12 @@ fn escaped_inline_footnote_marker_stays_text() {
 
     assert_eq!(html, "<p>Text^[not footnote]</p>\n");
 }
+
+#[test]
+fn footnote_list_item_tab_stop_is_independent_of_label_width() {
+    for label in ["a", "long_label"] {
+        let html = render(&format!("ref[^{label}]\n\n[^{label}]: - \tcode"));
+        assert!(html.contains("<li>code</li>"), "label={label}: {html}");
+        assert!(!html.contains("<pre><code>"), "label={label}: {html}");
+    }
+}

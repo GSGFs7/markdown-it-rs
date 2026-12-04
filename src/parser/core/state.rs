@@ -1,6 +1,7 @@
 use crate::MarkdownIt;
 use crate::common::extset::RootExtSet;
-use crate::document::{Document, Root};
+use crate::document::{Document, NodeId, Root};
+use crate::parser::inline::helpers::emph_pair::{EmphasisCleanup, fragments_join_children};
 
 /// Shared state passed to core rules.
 pub struct CoreState<'a> {
@@ -51,6 +52,45 @@ impl<'a> CoreState<'a> {
             ext,
         };
         run(guard.document, &mut guard.ext)
+    }
+
+    /// Parse `src` using the active inline rule chain and shared document
+    /// extensions, returning detached inline nodes allocated in [`Self::document`].
+    ///
+    /// NUL bytes in `src` are normalized to U+FFFD. Because `src` does not
+    /// share byte coordinates with [`Document::source`], the returned nodes
+    /// have no source maps. Adjacent/empty `Text` fragments are normalized when
+    /// emphasis cleanup is active.
+    pub fn parse_inline(&mut self, src: &str) -> Vec<NodeId> {
+        let md = self.md;
+        let ruleset = md.inline.rules();
+        let normalized = crate::markdown_it::normalize_input(src);
+        let (content, _) = crate::markdown_it::normalize_inline_line_endings(normalized.as_ref());
+        let cleanup = md.has_rule::<EmphasisCleanup>();
+        self.with_root_ext(|document, root_ext| {
+            let mut nodes = crate::parser::inline::InlineState::parse(
+                document,
+                content,
+                Default::default(),
+                md,
+                ruleset,
+                Some(root_ext),
+            )
+            .into_vec();
+            if cleanup {
+                fragments_join_children(document, &mut nodes);
+            }
+            nodes
+        })
+    }
+
+    /// Parse `src` as inline content via [`Self::parse_inline`] and append the
+    /// resulting nodes as children of `parent`.
+    pub fn parse_inline_into(&mut self, parent: NodeId, src: &str) {
+        let nodes = self.parse_inline(src);
+        for node in nodes {
+            self.document.push_child(parent, node);
+        }
     }
 }
 

@@ -190,3 +190,180 @@ fn get_map_returns_none_instead_of_panicking_on_bad_lines() {
     assert!(state.get_map(0, 99).is_none());
     assert!(state.get_map(99, 99).is_none());
 }
+
+#[test]
+fn tokenize_nested_range_with_prefix_handles_hanging_indent_and_validation() {
+    use crate::document::{NodeId, Root};
+    use crate::parser::block::BlockRule;
+
+    #[derive(Debug)]
+    struct Field(String);
+
+    struct FieldScanner;
+    impl BlockRule for FieldScanner {
+        fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
+            let first = state.get_line(state.line());
+            let rest = first.strip_prefix(':')?;
+            let colon = rest.find(':')?;
+            let name = rest[..colon].to_owned();
+            let after_colon = colon + 2;
+            let prefix_len = after_colon
+                + first[after_colon..]
+                    .bytes()
+                    .take_while(|b| matches!(b, b' ' | b'\t'))
+                    .count();
+
+            let start = state.line();
+            let mut end = start + 1;
+            while end < state.line_max() {
+                if !state.is_empty(end) && state.line_indent(end) < 2 {
+                    break;
+                }
+                end += 1;
+            }
+            let node = state.document.create_node(Field(name));
+            let body_indent = state.block_indent() + 2;
+            let stop = state.tokenize_nested_range_with_prefix(
+                node,
+                start..end,
+                body_indent,
+                |line, _| (line == start).then_some(prefix_len),
+            );
+            assert_eq!(stop, Some(NestedBlockStop::Completed));
+            Some((Some(node), end - start))
+        }
+    }
+
+    let mut md = MarkdownIt::empty();
+    crate::plugins::cmark::add(&mut md);
+    md.block
+        .add_rule::<FieldScanner>()
+        .before_named("paragraph");
+
+    let doc = md.parse(":param x: first line\n  second line\n\n      indented code\n");
+    let field = doc.children(doc.root())[0];
+    assert_eq!(doc.value::<Field>(field).unwrap().0, "param x");
+    let children = doc.children(field);
+    assert_eq!(children.len(), 2);
+    assert_eq!(
+        md.render_document(&doc, "html"),
+        "<p>first line\nsecond line</p>\n<pre><code>indented code\n</code></pre>\n"
+    );
+
+    // Invalid UTF-8 boundary or out-of-bounds strip returns `None` without mutating state.
+    let source = "雪\nnext";
+    let mut raw_doc = Document::new(source, Root::new(source));
+    let rules = md.block.rules();
+    let mut state = BlockState::new(source, &md, rules, &mut raw_doc);
+    let parent = state.parent_node();
+    let before = state.line_offsets.clone();
+    assert_eq!(
+        state.tokenize_nested_range_with_prefix(parent, 0..2, 0, |line, _| {
+            (line == 0).then_some(1) // splits UTF-8 char '雪'
+        }),
+        None
+    );
+    assert_eq!(
+        state.tokenize_nested_range_with_prefix(parent, 0..2, 0, |line, _| {
+            (line == 0).then_some(99) // past line end
+        }),
+        None
+    );
+    assert_eq!(
+        state
+            .line_offsets
+            .iter()
+            .map(|o| (o.content_start, o.first_nonspace, o.indent_nonspace))
+            .collect::<Vec<_>>(),
+        before
+            .iter()
+            .map(|o| (o.content_start, o.first_nonspace, o.indent_nonspace))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn tokenize_nested_str_parses_synthesized_blocks_and_shares_root_ext() {
+    use crate::document::NodeId;
+    use crate::parser::block::BlockRule;
+
+    #[derive(Debug)]
+    struct BoxContainer;
+
+    struct BoxScanner;
+    impl BlockRule for BoxScanner {
+        fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
+            if state.get_line(state.line()) != "@box" {
+                return None;
+            }
+            let node = state.document.create_node(BoxContainer);
+            let stop = state.tokenize_nested_str(
+                node,
+                "- item **1**\n- [link][ref]\n\n[ref]: https://example.com",
+            );
+            assert_eq!(stop, NestedBlockStop::Completed);
+            Some((Some(node), 1))
+        }
+    }
+
+    let mut md = MarkdownIt::empty();
+    crate::plugins::cmark::add(&mut md);
+    md.block.add_rule::<BoxScanner>().before_named("paragraph");
+
+    let doc = md.parse("@box\n\nOutside [ref].");
+    assert_eq!(
+        md.render_document(&doc, "html"),
+        "<ul>\n<li>item <strong>1</strong></li>\n<li><a href=\"https://example.com\">link</a></li>\n</ul>\n<p>Outside <a href=\"https://example.com\">ref</a>.</p>\n"
+    );
+
+    #[cfg(feature = "sourcemap")]
+    {
+        let box_node = doc.children(doc.root())[0];
+        let ul = doc.children(box_node)[0];
+        assert_eq!(doc.node(ul).srcmap(), None);
+    }
+}
+
+#[cfg(feature = "sourcemap")]
+#[test]
+fn tokenize_nested_str_suppresses_sourcemap_for_synthesized_tables() {
+    use crate::document::NodeId;
+    use crate::parser::block::BlockRule;
+
+    #[derive(Debug)]
+    struct SyntheticTableBox;
+
+    struct SyntheticTableScanner;
+    impl BlockRule for SyntheticTableScanner {
+        fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
+            if state.get_line(state.line()) != "@" {
+                return None;
+            }
+            let node = state.document.create_node(SyntheticTableBox);
+            let _ = state
+                .tokenize_nested_str(node, "| head1 | head2 |\n| --- | --- |\n| val1 | val2 |");
+            Some((Some(node), 1))
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    md.block
+        .add_rule::<SyntheticTableScanner>()
+        .before_named("paragraph");
+
+    let doc = md.parse("@");
+    let container = doc.children(doc.root())[0];
+    let mut visited = 0usize;
+    doc.walk(container, |id| {
+        if id != container {
+            visited += 1;
+            assert_eq!(
+                doc.node(id).srcmap(),
+                None,
+                "synthesized table descendant {} must not carry a sourcemap",
+                doc.node(id).name()
+            );
+        }
+    });
+    assert!(visited > 0);
+}

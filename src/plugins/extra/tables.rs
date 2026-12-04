@@ -496,19 +496,25 @@ impl BlockRule for TableScanner {
             #[cfg(feature = "sourcemap")]
             let start = state.line_offsets[state.line].first_nonspace;
             #[cfg(feature = "sourcemap")]
-            state.document.node_mut(cell_node).set_srcmap(Some(
-                crate::common::sourcemap::SourcePos::new(
-                    start + srcmap.first().unwrap().1,
-                    start + srcmap.last().unwrap().1 + cell.len() - srcmap.last().unwrap().0,
-                ),
-            ));
+            if state.records_sourcemap() {
+                state.document.node_mut(cell_node).set_srcmap(Some(
+                    crate::common::sourcemap::SourcePos::new(
+                        start + srcmap.first().unwrap().1,
+                        start + srcmap.last().unwrap().1 + cell.len() - srcmap.last().unwrap().0,
+                    ),
+                ));
+            }
 
             if !cell.is_empty() {
                 #[cfg(feature = "sourcemap")]
-                let mapping = srcmap
-                    .into_iter()
-                    .map(|(dst, src)| (dst, src + start))
-                    .collect();
+                let mapping = if state.records_sourcemap() {
+                    srcmap
+                        .into_iter()
+                        .map(|(dst, src)| (dst, src + start))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 #[cfg(not(feature = "sourcemap"))]
                 let mapping = crate::parser::inline::InlineMapping;
 

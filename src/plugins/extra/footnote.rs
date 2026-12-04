@@ -333,11 +333,7 @@ impl FootnoteDefinitionScanner {
         if state.line_indent(state.line) >= state.md.max_indent {
             return None;
         }
-        let (normalized, content_start) = Self::scan_line(state.get_line(state.line))?;
-        Some((
-            normalized,
-            state.line_offsets[state.line].first_nonspace + content_start,
-        ))
+        Self::scan_line(state.get_line(state.line))
     }
 }
 
@@ -351,7 +347,7 @@ impl BlockRule for FootnoteDefinitionScanner {
     }
 
     fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
-        let (normalized, content_source_offset) = Self::scan(state)?;
+        let (normalized, content_start) = Self::scan(state)?;
 
         state
             .root_ext
@@ -363,64 +359,18 @@ impl BlockRule for FootnoteDefinitionScanner {
 
         let start_line = state.line;
         let end_line = Self::definition_end(state);
-
-        struct FootnoteGuard<'s, 'a> {
-            state: &'s mut BlockState<'a>,
-            start_line: usize,
-            old_node: NodeId,
-            old_line_offset: Option<crate::parser::block::LineOffset>,
-            old_blk_indent: usize,
-            old_line_min: usize,
-            old_line_max: usize,
-            old_tight: bool,
-        }
-        impl Drop for FootnoteGuard<'_, '_> {
-            fn drop(&mut self) {
-                self.state.line = self.start_line;
-                self.state.line_min = self.old_line_min;
-                self.state.line_max = self.old_line_max;
-                self.state.blk_indent = self.old_blk_indent;
-                self.state.tight = self.old_tight;
-                if let Some(offset) = self.old_line_offset.take() {
-                    self.state.line_offsets[self.start_line] = offset;
-                }
-                self.state.node = self.old_node;
-            }
-        }
-
         let node = state
             .document
             .create_node(FootnoteDefinition::Named(normalized));
-        let old_node = std::mem::replace(&mut state.node, node);
-        let old_line_offset = state.line_offsets[start_line].clone();
-        let old_blk_indent = state.blk_indent;
-        let old_line_min = state.line_min;
-        let old_line_max = state.line_max;
-        let old_tight = state.tight;
+        let body_indent = state.block_indent() + FOOTNOTE_INDENT as usize;
+        let _ = state.tokenize_nested_range_with_prefix(
+            node,
+            start_line..end_line,
+            body_indent,
+            |line, _| (line == start_line).then_some(content_start),
+        );
 
-        let guard = FootnoteGuard {
-            state,
-            start_line,
-            old_node,
-            old_line_offset: Some(old_line_offset),
-            old_blk_indent,
-            old_line_min,
-            old_line_max,
-            old_tight,
-        };
-        guard.state.blk_indent += FOOTNOTE_INDENT as usize;
-        guard.state.line_offsets[start_line].first_nonspace = content_source_offset;
-        guard.state.line_offsets[start_line].content_start = content_source_offset;
-        guard.state.line_offsets[start_line].indent_nonspace = guard.state.blk_indent as i32;
-        guard.state.line = start_line;
-        guard.state.line_min = start_line;
-        guard.state.line_max = end_line;
-
-        guard.state.tokenize_nested();
-        let next_line = guard.state.line;
-        drop(guard);
-
-        Some((Some(node), next_line - start_line))
+        Some((Some(node), end_line - start_line))
     }
 }
 

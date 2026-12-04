@@ -73,7 +73,7 @@ impl<const ENABLE_NESTED: bool> InlineRule for LinkScanner<ENABLE_NESTED> {
     const NAMES: &'static [&'static str] = &["link"];
 
     fn check(context: &mut InlineState<'_>) -> Option<usize> {
-        if context.suppress_bracket_links {
+        if context.suppress_bracket_links || (!ENABLE_NESTED && context.markdown_link_depth > 0) {
             return None;
         }
 
@@ -87,7 +87,7 @@ impl<const ENABLE_NESTED: bool> InlineRule for LinkScanner<ENABLE_NESTED> {
     }
 
     fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
-        if state.suppress_bracket_links {
+        if state.suppress_bracket_links || (!ENABLE_NESTED && state.markdown_link_depth > 0) {
             return None;
         }
 

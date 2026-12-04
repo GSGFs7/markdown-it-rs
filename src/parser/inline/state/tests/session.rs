@@ -10,6 +10,7 @@ fn finishing_nodes_preserves_source_and_byte_mapping() {
     };
     let mut state = InlineState {
         src: Cow::Owned("前x雪尾".to_owned()),
+        pos_min: 0,
         pos: 7,
         pos_max: 7,
         md: &md,
@@ -300,4 +301,126 @@ fn get_map_treats_malformed_mappings_as_missing() {
             expected
         );
     }
+}
+
+#[test]
+fn before_and_prev_char_are_scoped_to_the_active_inline_window() {
+    use crate::parser::inline::InlineRule;
+
+    #[derive(Debug, Default)]
+    struct Seen(Vec<(String, Option<char>)>);
+
+    struct RecordAt;
+    impl InlineRule for RecordAt {
+        const MARKER: char = '@';
+
+        fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
+            state
+                .shared_ext()
+                .get_or_insert_default::<Seen>()
+                .0
+                .push((state.before().to_owned(), state.prev_char()));
+            None
+        }
+    }
+
+    struct SubrangeBracket;
+    impl InlineRule for SubrangeBracket {
+        const MARKER: char = '[';
+
+        fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
+            let end = state.remaining().find(']')?;
+            let children = state.parse_subrange(1..end)?;
+            let node = state.document.create_node(Text::new(""));
+            for child in children {
+                state.document.push_child(node, child);
+            }
+            Some((Some(node), end + 1))
+        }
+    }
+
+    let mut md = MarkdownIt::empty();
+    md.inline.add_rule::<SubrangeBracket>();
+    md.inline.add_rule::<RecordAt>();
+    let ruleset = md.inline.rules();
+
+    // Leading spaces are trimmed before parsing, so root `before()` starts empty.
+    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut root_state = InlineState::new(
+        &mut document,
+        "   @a雪@[@x@]",
+        3,
+        "   @a雪@[@x@]".len(),
+        &md,
+        ruleset,
+        0,
+        0,
+    );
+    root_state.tokenize();
+    let seen = root_state.shared_ext().get::<Seen>().unwrap().0.clone();
+    assert_eq!(
+        seen,
+        vec![
+            (String::new(), None),
+            ("@a雪".to_owned(), Some('雪')),
+            (String::new(), None),
+            ("@x".to_owned(), Some('x')),
+        ]
+    );
+}
+
+#[test]
+fn parse_subrange_in_link_sets_in_link_and_suppresses_nested_links() {
+    use crate::parser::inline::InlineRule;
+
+    #[derive(Debug)]
+    struct CustomLink;
+
+    struct WikiLink;
+    impl InlineRule for WikiLink {
+        const MARKER: char = '{';
+
+        fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
+            if state.in_link() || !state.remaining().starts_with("{{") {
+                return None;
+            }
+            let close = state.remaining()[2..].find("}}")?;
+            let children = state.parse_subrange_in_link(2..2 + close)?;
+            let node = state.document.create_node(CustomLink);
+            for child in children {
+                state.document.push_child(node, child);
+            }
+            Some((Some(node), close + 4))
+        }
+    }
+
+    struct InnerLink;
+    impl InlineRule for InnerLink {
+        const MARKER: char = '(';
+
+        fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
+            if state.in_link() || !state.remaining().starts_with("((") {
+                return None;
+            }
+            let close = state.remaining()[2..].find("))")?;
+            let children = state.parse_subrange_in_link(2..2 + close)?;
+            let node = state.document.create_node(CustomLink);
+            for child in children {
+                state.document.push_child(node, child);
+            }
+            Some((Some(node), close + 4))
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    md.inline.add_rule::<WikiLink>();
+    md.inline.add_rule::<InnerLink>();
+    md.add_renderer::<CustomLink, _>("html", crate::render::HtmlInlineElementRenderer("a"));
+
+    // Nested `[no](/u)` and `((no))` are suppressed inside `{{...}}`, while
+    // emphasis, images, and outer links after `{{...}}` still work.
+    assert_eq!(
+        md.render("{{*em* [no](/u) ((no)) ![alt](/i)}} ((ok)) [yes](/ok)"),
+        "<p><a><em>em</em> [no](/u) ((no)) <img src=\"/i\" alt=\"alt\"></a> <a>ok</a> <a href=\"/ok\">yes</a></p>\n"
+    );
 }

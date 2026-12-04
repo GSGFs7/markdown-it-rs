@@ -59,8 +59,12 @@ pub(crate) struct LineOffset {
 
     /// Byte offset of the line content after container markers. Corresponds to
     /// markdown-it's `bMarks`; starts at `line_start` and is advanced by
-    /// blockquotes and footnotes.
+    /// blockquotes, footnotes, and prefix-stripped nested blocks.
     pub(crate) content_start: usize,
+
+    /// Virtual column already consumed at `content_start` (zero for unstripped
+    /// lines; set to the container indent when a line prefix is stripped).
+    pub(crate) content_indent: usize,
 }
 
 pub(crate) fn build_line_offsets(src: &str) -> Vec<LineOffset> {
@@ -118,6 +122,7 @@ fn build_line_offset(bytes: &[u8], line_start: usize, line_end: usize) -> LineOf
         indent_nonspace,
         tab_offset: 0,
         content_start: line_start,
+        content_indent: 0,
     }
 }
 

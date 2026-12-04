@@ -50,7 +50,7 @@ pub(super) fn needs_cleanup(document: &Document, parent: NodeId) -> bool {
 }
 
 /// Merge adjacent text nodes and drop empty text nodes in place.
-pub(super) fn fragments_join_children(document: &mut Document, nodes: &mut Vec<NodeId>) {
+pub(crate) fn fragments_join_children(document: &mut Document, nodes: &mut Vec<NodeId>) {
     let mut write = 0;
     for read in 0..nodes.len() {
         let id = nodes[read];

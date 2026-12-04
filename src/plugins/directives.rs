@@ -99,12 +99,12 @@ impl InlineRule for TextDirective {
     const NAMES: &'static [&'static str] = &["text_directive"];
 
     fn check(context: &mut InlineState<'_>) -> Option<usize> {
-        let preceded_by_colon = context.pos > 0 && context.src[..context.pos].ends_with(':');
+        let preceded_by_colon = context.prev_char() == Some(':');
         scan_text_directive(context.remaining(), preceded_by_colon).map(|(_, _, len)| len)
     }
 
     fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
-        let preceded_by_colon = state.pos > 0 && state.src[..state.pos].ends_with(':');
+        let preceded_by_colon = state.prev_char() == Some(':');
         let (name, attrs, len) = scan_text_directive(state.remaining(), preceded_by_colon)?;
 
         let md = state.markdown_it();

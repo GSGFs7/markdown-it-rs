@@ -28,6 +28,7 @@ impl<'a> InlineState<'a> {
         crate::parser::inline::validation::inline_range(source, start, end);
         Self {
             src: Cow::Borrowed(source),
+            pos_min: start,
             pos: start,
             pos_max: end,
             md,
@@ -101,6 +102,7 @@ fn parent_state<'a>(
     inline_ext.insert(SessionScratch(41));
     InlineState {
         src: Cow::Owned("前{ 雪\n次 }尾".to_owned()),
+        pos_min: 0,
         pos: 3,
         pos_max: 14,
         md,
@@ -133,6 +135,7 @@ fn check_state<'a>(
 ) -> InlineState<'a> {
     InlineState {
         src: Cow::Owned(source.to_owned()),
+        pos_min: 0,
         pos: 0,
         pos_max: source.len(),
         md,

@@ -55,6 +55,9 @@ pub struct InlineState<'a> {
     /// Markdown source.
     pub(crate) src: Cow<'a, str>,
 
+    /// Minimum allowed byte offset for the active inline session window.
+    pub(crate) pos_min: usize,
+
     /// Current byte offset in `src`, it must respect char boundaries.
     pub(crate) pos: usize,
 
@@ -125,6 +128,18 @@ impl<'a> InlineState<'a> {
         &self.src[self.pos..self.pos_max]
     }
 
+    /// The already-consumed inline source within the active session window,
+    /// immediately preceding [`remaining`](Self::remaining).
+    pub fn before(&self) -> &str {
+        &self.src[self.pos_min..self.pos]
+    }
+
+    /// The character immediately preceding the current cursor within the active
+    /// session window, or `None` at the start of the window.
+    pub fn prev_char(&self) -> Option<char> {
+        self.before().chars().next_back()
+    }
+
     /// Borrow the current source window and document independently.
     pub fn remaining_and_document(&mut self) -> (&str, &mut Document) {
         (&self.src[self.pos..self.pos_max], &mut *self.document)
@@ -190,6 +205,23 @@ impl<'a> InlineState<'a> {
             .map(NodeChildren::into_vec)
     }
 
+    /// Like [`parse_subrange`](Self::parse_subrange), but marks the nested
+    /// session as inside a link with the same context as built-in Markdown link
+    /// labels: [`in_link`](Self::in_link) returns `true`, nested bracket links,
+    /// custom rules that check `in_link()`, and `linkify` are suppressed, while
+    /// images and `<autolink>` follow CommonMark/markdown-it.js semantics.
+    pub fn parse_subrange_in_link(&mut self, range: Range<usize>) -> Option<Vec<NodeId>> {
+        self.parse_child_at(
+            range,
+            self.depth.saturating_add(1),
+            self.link_level.saturating_add(1),
+            |child| {
+                child.markdown_link_depth = child.markdown_link_depth.saturating_add(1);
+            },
+        )
+        .map(NodeChildren::into_vec)
+    }
+
     pub(in crate::parser) fn parse(
         document: &'a mut Document,
         src: String,
@@ -209,6 +241,7 @@ impl<'a> InlineState<'a> {
             mapping
         };
         let mut state = Self {
+            pos_min: 0,
             pos: 0,
             pos_max: src.len(),
             src: Cow::Owned(src),
@@ -232,6 +265,7 @@ impl<'a> InlineState<'a> {
             pending_text: None,
         };
         state.trim();
+        state.pos_min = state.pos;
         state.tokenize();
         state.finish()
     }
@@ -298,6 +332,7 @@ impl<'a> InlineState<'a> {
 
         let child = InlineState {
             src: Cow::Borrowed(source),
+            pos_min: start,
             pos: start,
             pos_max: end,
             md: self.md,

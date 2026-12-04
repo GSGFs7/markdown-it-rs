@@ -24,7 +24,7 @@ mod stack;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use self::cleanup::EmphasisCleanup;
+pub(crate) use self::cleanup::{EmphasisCleanup, fragments_join_children};
 pub(crate) use self::config::PairRegistration;
 use self::config::{PairConfig, PairFactory};
 #[cfg(test)]

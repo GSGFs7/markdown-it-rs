@@ -10,7 +10,8 @@ use crate::parser::pipeline::PendingInline;
 
 /// Active interruption check context on [`BlockState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BlockInterrupt {
+#[non_exhaustive]
+pub enum BlockInterrupt {
     /// Not inside a specialized interruption check.
     None,
     /// Checking whether a line interrupts a paragraph continuation (also used
@@ -77,6 +78,11 @@ pub struct BlockState<'a> {
     /// Cross-block storage shared with inline parsing (e.g. link references).
     pub(crate) root_ext: RootExtSet,
 
+    /// Whether source byte offsets in `src` correspond to `document.source()`.
+    /// Disabled for synthesized nested sources parsed via [`Self::tokenize_nested_str`].
+    #[cfg(feature = "sourcemap")]
+    record_sourcemap: bool,
+
     rules: &'a [BlockRuleFns],
 }
 
@@ -104,6 +110,8 @@ impl<'a> BlockState<'a> {
             level: 0,
             interrupt: BlockInterrupt::None,
             root_ext: RootExtSet::new(),
+            #[cfg(feature = "sourcemap")]
+            record_sourcemap: true,
             rules,
         }
     }
@@ -175,7 +183,11 @@ impl<'a> BlockState<'a> {
                     content.push('\n');
 
                     #[cfg(feature = "sourcemap")]
-                    let mapping = vec![(0, start)];
+                    let mapping = if self.record_sourcemap {
+                        vec![(0, start)]
+                    } else {
+                        Vec::new()
+                    };
                     #[cfg(not(feature = "sourcemap"))]
                     let mapping = crate::parser::inline::InlineMapping;
 
@@ -334,6 +346,161 @@ impl<'a> BlockState<'a> {
         Some(guard.state.tokenize())
     }
 
+    /// Like [`tokenize_nested_range_with_indent`](Self::tokenize_nested_range_with_indent),
+    /// but lets `strip_prefix(line, self.get_line(line))` return `Some(bytes)`
+    /// to strip a leading prefix from selected lines before nested parsing.
+    ///
+    /// Stripped lines start at column `indent` (with remaining leading
+    /// whitespace counted as extra indentation). Returns `None` without
+    /// changing state if `lines`, `indent`, or any returned byte count is
+    /// invalid.
+    pub fn tokenize_nested_range_with_prefix(
+        &mut self,
+        parent: NodeId,
+        lines: Range<usize>,
+        indent: usize,
+        mut strip_prefix: impl FnMut(usize, &str) -> Option<usize>,
+    ) -> Option<NestedBlockStop> {
+        if lines.start < self.line_min
+            || lines.start > lines.end
+            || lines.end > self.line_max
+            || i32::try_from(indent).is_err()
+        {
+            return None;
+        }
+
+        let mut updates: Vec<(usize, LineOffset)> = Vec::new();
+        for line in lines.clone() {
+            let text = self.get_line(line);
+            let Some(strip_bytes) = strip_prefix(line, text) else {
+                continue;
+            };
+
+            let _ = text.get(..strip_bytes)?;
+            let offsets = &self.line_offsets[line];
+            let new_content_start = offsets.first_nonspace + strip_bytes;
+
+            let line_slice = &self.src[offsets.line_start..offsets.line_end];
+            let (extra_indent, rel_first_nonspace) = super::find_indent_of_from_column(
+                line_slice,
+                new_content_start - offsets.line_start,
+                indent,
+            );
+            let new_indent_nonspace = i32::try_from(indent.checked_add(extra_indent)?).ok()?;
+
+            let mut updated = offsets.clone();
+            updated.content_start = new_content_start;
+            updated.content_indent = indent;
+            updated.first_nonspace = offsets.line_start + rel_first_nonspace;
+            updated.indent_nonspace = new_indent_nonspace;
+            updated.tab_offset = 0;
+            updates.push((line, updated));
+        }
+
+        struct NestedPrefixGuard<'s, 'a> {
+            state: &'s mut BlockState<'a>,
+            old_node: NodeId,
+            old_line: usize,
+            old_line_min: usize,
+            old_line_max: usize,
+            old_blk_indent: usize,
+            old_level: u32,
+            old_tight: bool,
+            saved_lines: Vec<(usize, LineOffset)>,
+        }
+        impl Drop for NestedPrefixGuard<'_, '_> {
+            fn drop(&mut self) {
+                for (line, old_offset) in self.saved_lines.drain(..).rev() {
+                    self.state.line_offsets[line] = old_offset;
+                }
+                self.state.node = self.old_node;
+                self.state.line = self.old_line;
+                self.state.line_min = self.old_line_min;
+                self.state.line_max = self.old_line_max;
+                self.state.blk_indent = self.old_blk_indent;
+                self.state.level = self.old_level;
+                self.state.tight = self.old_tight;
+            }
+        }
+
+        let mut saved_lines = Vec::with_capacity(updates.len());
+        for (line, updated) in updates {
+            let old = std::mem::replace(&mut self.line_offsets[line], updated);
+            saved_lines.push((line, old));
+        }
+
+        let guard = NestedPrefixGuard {
+            old_node: self.node,
+            old_line: self.line,
+            old_line_min: self.line_min,
+            old_line_max: self.line_max,
+            old_blk_indent: self.blk_indent,
+            old_level: self.level,
+            old_tight: self.tight,
+            saved_lines,
+            state: self,
+        };
+        guard.state.node = parent;
+        guard.state.line = lines.start;
+        guard.state.line_min = lines.start;
+        guard.state.line_max = lines.end;
+        guard.state.blk_indent = indent;
+        guard.state.level = guard.old_level.saturating_add(1);
+        Some(guard.state.tokenize())
+    }
+
+    /// Parse synthesized block source `src` as nested block children of `parent`.
+    ///
+    /// Runs the active parser's block rule chain against `src` inside the same
+    /// [`Document`] and shared [`RootExtSet`], consuming one nesting level from
+    /// [`MarkdownIt::max_nesting`]. Any `PendingInline` nodes emitted under
+    /// `parent` are resolved normally during inline parsing.
+    ///
+    /// NUL bytes in `src` are normalized to U+FFFD. Because `src` does not
+    /// share byte coordinates with [`Document::source`], nodes produced by this
+    /// call have no source maps even when the `sourcemap` feature is enabled.
+    pub fn tokenize_nested_str(&mut self, parent: NodeId, src: &str) -> NestedBlockStop {
+        let normalized = crate::markdown_it::normalize_input(src);
+        let line_offsets = build_line_offsets(normalized.as_ref());
+        let line_max = line_offsets.len();
+
+        struct RootExtRestore<'s, 'a> {
+            parent_root_ext: &'s mut RootExtSet,
+            child: BlockState<'a>,
+        }
+        impl Drop for RootExtRestore<'_, '_> {
+            fn drop(&mut self) {
+                *self.parent_root_ext = std::mem::take(&mut self.child.root_ext);
+            }
+        }
+
+        let moved_root_ext = std::mem::take(&mut self.root_ext);
+        let child = BlockState {
+            src: normalized.as_ref(),
+            md: self.md,
+            line_offsets,
+            line: 0,
+            line_min: 0,
+            line_max,
+            blk_indent: 0,
+            node: parent,
+            document: self.document,
+            tight: false,
+            list_indent: None,
+            level: self.level.saturating_add(1),
+            interrupt: BlockInterrupt::None,
+            root_ext: moved_root_ext,
+            #[cfg(feature = "sourcemap")]
+            record_sourcemap: false,
+            rules: self.rules,
+        };
+        let mut restore = RootExtRestore {
+            parent_root_ext: &mut self.root_ext,
+            child,
+        };
+        restore.child.tokenize()
+    }
+
     /// Run every block rule's check at the current line without consuming it;
     /// returns `true` if any rule matches.
     pub fn test_rules_at_line(&mut self) -> bool {
@@ -354,20 +521,18 @@ impl<'a> BlockState<'a> {
     }
 
     /// Return the active interruption check context.
-    pub(crate) fn interrupt(&self) -> BlockInterrupt {
+    pub fn interrupt(&self) -> BlockInterrupt {
         self.interrupt
     }
 
     /// Run every block rule's check at absolute line index `line` under the
     /// given interruption context without consuming the line.
     ///
-    /// Restores both [`line`](Self::line) and the previous interruption context
-    /// afterward, including on unwind.
-    pub(crate) fn test_rules_at_with_interrupt(
-        &mut self,
-        line: usize,
-        interrupt: BlockInterrupt,
-    ) -> bool {
+    /// Returns `false` if `line` lies outside
+    /// [`line_min`](Self::line_min)`..`[`line_max`](Self::line_max) or no rule
+    /// matches. Restores both [`line`](Self::line) and the previous interruption
+    /// context afterward, including on unwind.
+    pub fn test_rules_at_with_interrupt(&mut self, line: usize, interrupt: BlockInterrupt) -> bool {
         if line < self.line_min || line >= self.line_max {
             return false;
         }
@@ -438,6 +603,14 @@ impl<'a> BlockState<'a> {
         &self.src[offsets.first_nonspace..offsets.line_end]
     }
 
+    /// Return the starting byte offset of [`get_line`](Self::get_line)`(line)`
+    /// within [`source`](Self::source), or `None` if `line` is out of bounds.
+    pub fn line_byte_offset(&self, line: usize) -> Option<usize> {
+        self.line_offsets
+            .get(line)
+            .map(|offsets| offsets.first_nonspace)
+    }
+
     /// Cut the absolute line range `begin..end` (excluding `end`) from the
     /// source, stripping up to `indent` leading columns.
     ///
@@ -467,8 +640,9 @@ impl<'a> BlockState<'a> {
 
             // Strip the indent, expanding tabs with the container's tab stops;
             // a cut inside a tab is re-added as spaces.
-            let mut line_indent = 0usize;
+            let mut line_indent = offsets.content_indent;
             let mut first = offsets.content_start;
+            let stripped = line_indent < indent;
 
             while first < offsets.line_end && line_indent < indent {
                 match self.src.as_bytes()[first] {
@@ -486,9 +660,11 @@ impl<'a> BlockState<'a> {
             }
 
             #[cfg(feature = "sourcemap")]
-            mapping.push((result.len(), first));
+            if self.record_sourcemap {
+                mapping.push((result.len(), first));
+            }
 
-            if line_indent > indent {
+            if stripped && line_indent > indent {
                 result += &" ".repeat(line_indent - indent);
             }
             result += &self.src[first..offsets.line_end];
@@ -514,8 +690,35 @@ impl<'a> BlockState<'a> {
         })
     }
 
+    /// Create a deferred inline node from a UTF-8 byte `range` of
+    /// [`get_line`](Self::get_line)`(line)`, attaching source mapping
+    /// automatically when `sourcemap` is enabled.
+    ///
+    /// Returns `None` if `line` is out of bounds or `range` is invalid.
+    pub fn pending_inline_slice(&mut self, line: usize, range: Range<usize>) -> Option<NodeId> {
+        let offsets = self.line_offsets.get(line)?;
+        let slice = self.src[offsets.first_nonspace..offsets.line_end].get(range.clone())?;
+        let content = slice.to_owned();
+        #[cfg(feature = "sourcemap")]
+        let mapping = if self.record_sourcemap {
+            vec![(0, offsets.first_nonspace + range.start)]
+        } else {
+            Vec::new()
+        };
+        #[cfg(not(feature = "sourcemap"))]
+        let mapping = crate::parser::inline::InlineMapping;
+        Some(self.pending_inline(content, mapping))
+    }
+
+    /// Whether this block state records source maps against [`Document::source`].
+    #[cfg(feature = "sourcemap")]
+    pub(crate) fn records_sourcemap(&self) -> bool {
+        self.record_sourcemap
+    }
+
     /// Return the best-effort source span covering lines `start_line..=end_line`.
-    /// Returns `None` if the range is out of bounds or out of order.
+    /// Returns `None` if the range is out of bounds, out of order, or inside a
+    /// synthesized nested source parsed via [`Self::tokenize_nested_str`].
     #[must_use]
     #[cfg(feature = "sourcemap")]
     pub fn get_map(
@@ -523,7 +726,7 @@ impl<'a> BlockState<'a> {
         start_line: usize,
         end_line: usize,
     ) -> Option<crate::common::sourcemap::SourcePos> {
-        if start_line > end_line {
+        if !self.record_sourcemap || start_line > end_line {
             return None;
         }
 

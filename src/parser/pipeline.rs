@@ -15,9 +15,9 @@ use crate::parser::inline::{InlineState, RuleSet};
 /// [ref]: /url
 /// ```
 #[derive(Debug)]
-pub(super) struct PendingInline {
-    pub(super) content: String,
-    pub(super) mapping: crate::parser::inline::InlineMapping,
+pub(crate) struct PendingInline {
+    pub(crate) content: String,
+    pub(crate) mapping: crate::parser::inline::InlineMapping,
 }
 
 /// Resolve deferred content in place after collecting all block definitions.

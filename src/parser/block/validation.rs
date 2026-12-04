@@ -42,7 +42,16 @@ pub(super) fn check_block(
 
 #[derive(Debug, PartialEq)]
 struct BlockCheckSnapshot {
-    cursor: (usize, usize, usize, usize, Option<u32>, u32, bool, BlockInterrupt),
+    cursor: (
+        usize,
+        usize,
+        usize,
+        usize,
+        Option<u32>,
+        u32,
+        bool,
+        BlockInterrupt,
+    ),
     current_line: Option<(usize, usize, usize, i32)>,
     node_name: &'static str,
     arena_len: usize,
