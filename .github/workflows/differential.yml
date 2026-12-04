@@ -1,4 +1,4 @@
-name: JS compatibility
+name: Parser compatibility
 
 on:
   push:
@@ -15,6 +15,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  rst:
+    name: RST compatibility (Docutils)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install pinned Docutils oracle
+        run: python -m pip install -r crates/markdown-it-rs-rst/tests/differential/requirements.txt
+      - name: Test comparison policy
+        run: python -m unittest discover -s crates/markdown-it-rs-rst/tests/differential
+      - name: Compare fixtures and seeded inputs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          seed=$(python -c 'import secrets; print(secrets.randbits(32))')
+          iterations=100
+          if [[ "$EVENT_NAME" == schedule ]]; then
+            iterations=500
+          fi
+          echo "seed=$seed iterations=$iterations"
+          python crates/markdown-it-rs-rst/tests/differential/run.py --seed "$seed" --iterations "$iterations"
+      - name: Upload replayable RST failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rst-differential-failures
+          path: crates/markdown-it-rs-rst/tests/differential/failures/*.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   linkify:
     name: Linkify crate compatibility
     runs-on: ubuntu-latest

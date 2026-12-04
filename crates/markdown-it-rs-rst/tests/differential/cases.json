@@ -1,0 +1,266 @@
+[
+  {
+    "id": "inline",
+    "source": "*em* **bold** ``literal`` :sup:`2`",
+    "tags": [
+      "em",
+      "strong",
+      "code",
+      "sup"
+    ]
+  },
+  {
+    "id": "sections",
+    "source": "Top title\n=========\n\nLead.\n\nSection\n-------\n\nBody.\n",
+    "tags": [
+      "section",
+      "h1",
+      "h2"
+    ]
+  },
+  {
+    "id": "nested-bullets",
+    "source": "- one\n\n  - inner\n  - next\n\n- two\n",
+    "tags": [
+      "ul",
+      "li"
+    ]
+  },
+  {
+    "id": "numbered-list-start",
+    "source": "3. three\n4. four\n",
+    "tags": [
+      "ol",
+      "li"
+    ]
+  },
+  {
+    "id": "roman-enumerators",
+    "source": "iv. four\nv. five\n",
+    "tags": [
+      "ol",
+      "li",
+      "p"
+    ]
+  },
+  {
+    "id": "definition-classifier",
+    "source": "term : classifier\n  description\n",
+    "tags": [
+      "dt",
+      "dd"
+    ]
+  },
+  {
+    "id": "fields",
+    "source": "Definitions\n\n:param value: Meaning\n:returns: Result\n",
+    "tags": [
+      "dd"
+    ]
+  },
+  {
+    "id": "options",
+    "source": "-a, --all  all entries\n-b FILE  input file\n",
+    "tags": [
+      "option"
+    ]
+  },
+  {
+    "id": "line-block",
+    "source": "| first line\n|   indented\n",
+    "tags": [
+      "line-block"
+    ]
+  },
+  {
+    "id": "literal-block",
+    "source": "Example::\n\n    print('*raw*')\n",
+    "tags": [
+      "pre"
+    ]
+  },
+  {
+    "id": "prefixed-literal-block",
+    "source": "::\n\n> literal text\n> second line\n",
+    "tags": [
+      "pre",
+      "p"
+    ]
+  },
+  {
+    "id": "quote-attribution",
+    "source": "Intro.\n\n   Quoted text.\n\n   -- A. Writer\n",
+    "tags": [
+      "attribution",
+      "p"
+    ]
+  },
+  {
+    "id": "doctest",
+    "source": "Example.\n\n>>> 2 + 2\n4\n",
+    "tags": [
+      "pre",
+      "p"
+    ]
+  },
+  {
+    "id": "links",
+    "source": "Named_, anonymous__, and `embedded <https://example.org/inline>`_.\n\n.. _Named: https://example.org/named\n__ https://example.org/anon\n",
+    "tags": [
+      "a"
+    ]
+  },
+  {
+    "id": "implicit-heading-target",
+    "source": "See Target_.\n\nTarget\n======\n\nBody.\n",
+    "tags": [
+      "a"
+    ]
+  },
+  {
+    "id": "footnotes-and-citations",
+    "source": "Auto [#]_, fixed [1]_, citation [REF]_.\n\n.. [#] Auto\n.. [1] Fixed\n.. [REF] Citation\n",
+    "tags": [
+      "footnote-reference",
+      "citation-reference"
+    ]
+  },
+  {
+    "id": "footnote-as-target",
+    "source": "See [#memo]_ and memo_.\n\n.. [#memo] Body.\n",
+    "tags": [
+      "a",
+      "p"
+    ]
+  },
+  {
+    "id": "text-substitution",
+    "source": "A |value|.\n\n.. |value| replace:: **bold**\n",
+    "tags": [
+      "strong"
+    ]
+  },
+  {
+    "id": "image-substitution",
+    "source": "|logo|\n\n.. |logo| image:: logo.svg\n",
+    "tags": [
+      "img",
+      "p"
+    ]
+  },
+  {
+    "id": "unicode-substitution",
+    "source": "A |copy|.\n\n.. |copy| unicode:: U+00A9\n",
+    "tags": [
+      "p"
+    ]
+  },
+  {
+    "id": "grid-table",
+    "source": "+-----+-----+\n| A   | B   |\n+=====+=====+\n| C   | D   |\n+-----+-----+\n",
+    "tags": [
+      "table",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td"
+    ]
+  },
+  {
+    "id": "grid-colspan",
+    "source": "+-----+-----+\n| head cell |\n+=====+=====+\n| C   | D   |\n+-----+-----+\n",
+    "tags": [
+      "th",
+      "td",
+      "p",
+      "line-block"
+    ]
+  },
+  {
+    "id": "simple-table",
+    "source": "=====  =====\nA      B\n=====  =====\nC      D\n=====  =====\n",
+    "tags": [
+      "table",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td"
+    ]
+  },
+  {
+    "id": "list-table",
+    "source": ".. list-table:: Caption\n   :header-rows: 1\n\n   * - A\n     - B\n   * - C\n     - D\n",
+    "tags": [
+      "caption",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td"
+    ]
+  },
+  {
+    "id": "csv-table",
+    "source": ".. csv-table:: Caption\n   :header: \"A\", \"B\"\n\n   C, D\n",
+    "tags": [
+      "caption",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td"
+    ]
+  },
+  {
+    "id": "note-and-code",
+    "source": ".. note::\n\n   Nested **body**.\n\n.. code-block:: text\n\n   hello\n",
+    "tags": [
+      "admonition",
+      "strong",
+      "pre"
+    ]
+  },
+  {
+    "id": "image-options",
+    "source": ".. image:: logo.svg\n   :alt: Logo\n   :width: 120px\n   :target: https://example.org/\n",
+    "tags": [
+      "a",
+      "img",
+      "p"
+    ]
+  },
+  {
+    "id": "contents",
+    "source": ".. contents::\n\nSection\n=======\n\nBody.\n\nAnother\n=======\n\nMore.\n",
+    "tags": [
+      "a"
+    ]
+  },
+  {
+    "id": "parsed-literal",
+    "source": ".. parsed-literal::\n\n   two   spaces\n       **bold**\n",
+    "tags": [
+      "pre",
+      "strong"
+    ]
+  },
+  {
+    "id": "cjk-grid-table",
+    "source": "+------+\n| 中文 |\n+------+\n",
+    "tags": [
+      "table",
+      "td"
+    ]
+  },
+  {
+    "id": "project-readme",
+    "source_file": "../../README.rst",
+    "tags": [
+      "h1",
+      "h2",
+      "pre"
+    ]
+  }
+]
