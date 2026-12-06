@@ -115,24 +115,36 @@ impl BlockRule for LineBlockScanner {
             }
         }
 
+        let base_indent = if entries[0].1.is_empty() {
+            0
+        } else {
+            entries
+                .iter()
+                .filter(|(_, text)| !text.is_empty())
+                .map(|(indent, _)| *indent)
+                .min()
+                .unwrap_or(0)
+        };
         let root_block = state.document.create_node(LineBlock);
-        let mut indent_stack: Vec<(usize, NodeId)> = vec![(0, root_block)];
+        let mut indent_stack: Vec<(usize, NodeId)> = vec![(base_indent, root_block)];
 
         for (indent, text) in entries {
-            let mut current_indent = indent_stack.last().unwrap().0;
-            while indent < current_indent && indent_stack.len() > 1 {
-                indent_stack.pop();
-                current_indent = indent_stack.last().unwrap().0;
-            }
-            if indent > current_indent {
-                let nested = state.document.create_node(LineBlock);
-                let parent = indent_stack.last().unwrap().1;
-                state.document.push_child(parent, nested);
-                indent_stack.push((indent, nested));
+            let is_empty = text.is_empty();
+            if !is_empty {
+                let mut current_indent = indent_stack.last().unwrap().0;
+                while indent < current_indent && indent_stack.len() > 1 {
+                    indent_stack.pop();
+                    current_indent = indent_stack.last().unwrap().0;
+                }
+                if indent > current_indent {
+                    let nested = state.document.create_node(LineBlock);
+                    let parent = indent_stack.last().unwrap().1;
+                    state.document.push_child(parent, nested);
+                    indent_stack.push((indent, nested));
+                }
             }
 
             let parent = indent_stack.last().unwrap().1;
-            let is_empty = text.is_empty();
             let line_node = state.document.create_node(LineBlockLine { is_empty });
             if !is_empty {
                 let pending = state.pending_inline(text, Default::default());

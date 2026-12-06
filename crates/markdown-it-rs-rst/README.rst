@@ -87,8 +87,9 @@ Tested against Docutils ``0.22.4``. See the `Docutils syntax specification`_,
    * - Area
      - Coverage and remaining gaps
    * - Sections & metadata
-     - Headings, nesting, and implicit targets work. Document title promotion
-       and bibliographic fields (``:Author:``, etc.) are not transformed.
+     - Headings, nesting, implicit targets, and ``sectnum`` work. Document
+       title promotion and bibliographic fields (``:Author:``, etc.) are not
+       transformed.
    * - Lists
      - Bullet, Arabic, alphabetic, Roman numeral, definition, field, and
        option lists work.
@@ -96,20 +97,23 @@ Tested against Docutils ``0.22.4``. See the `Docutils syntax specification`_,
      - Indented and prefix-quoted literal blocks, doctest blocks, line blocks,
        and block quotes with attribution work.
    * - Tables
-     - Grid tables (including ``colspan``, ``rowspan``, and CJK alignment),
-       simple tables, ``list-table``, and ``csv-table`` work. Simple-table
-       column spans and the ``table`` directive are unsupported.
+     - Grid tables (``colspan``, ``rowspan``, CJK alignment), simple tables
+       (including column spans), ``table``, ``list-table``, and ``csv-table``
+       work.
    * - Links, footnotes & substitutions
-     - Named, anonymous, embedded, and internal links, bare web URLs,
-       numbered/auto/symbolic footnotes (including footnote hyperlink targets),
-       citations, and ``replace``/``image``/``unicode`` substitutions work.
-       Bare emails, footnote backlinks, and ``date``/trimming options are
-       unsupported.
+     - Named, anonymous, embedded URI/alias, and internal links, bare web URLs
+       and emails, numbered/auto/symbolic footnotes (including footnote
+       hyperlink targets), citations, and ``replace``/``image``/``unicode``
+       (with ``:trim:``/``:ltrim:``/``:rtrim:``) substitutions work. Footnote
+       backlinks and ``date`` substitutions are unsupported.
    * - Directives & roles
-     - 27 of 42 standard directives (subset of options; e.g. ``image``
-       dimensions/targets work, ``:local:`` on ``contents`` and ``include`` do
-       not) and 8 of 12 standard roles (``abbreviation``, ``acronym``,
-       ``pep-reference``, ``rfc-reference`` fall back to inline code).
+     - All 12 standard roles (plus opt-in derived ``raw`` via
+       ``RstOptions::raw_enabled``) and 35 of 42 standard directives (including
+       ``:name:``/``:class:``, ``contents :local:``, ``rubric``,
+       ``epigraph``/``highlights``/``pull-quote``, ``compound``,
+       ``line-block``, and ``sectnum``). Remaining unhandled directives include
+       ``title``, ``meta``, ``header``, ``footer``, ``target-notes``, ``date``,
+       and ``include``.
 
 .. _Docutils syntax specification: https://docutils.sourceforge.io/docs/ref/rst/restructuredtext.html
 .. _directive reference: https://docutils.sourceforge.io/docs/ref/rst/directives.html

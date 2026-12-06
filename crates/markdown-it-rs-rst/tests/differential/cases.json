@@ -73,6 +73,13 @@
     ]
   },
   {
+    "id": "line-block-leading-spaces",
+    "source": "|  one\n|\n|  two\n|    nested\n|  three\n",
+    "tags": [
+      "line-block"
+    ]
+  },
+  {
     "id": "literal-block",
     "source": "Example::\n\n    print('*raw*')\n",
     "tags": [
@@ -252,6 +259,82 @@
     "tags": [
       "table",
       "td"
+    ]
+  },
+  {
+    "id": "simple-table-colspan",
+    "source": "=====  =====  ======\n   Inputs     Output\n------------  ------\n  A      B    A or B\n=====  =====  ======\nFalse  False  False\n=====  =====  ======\n",
+    "tags": [
+      "th",
+      "td"
+    ]
+  },
+  {
+    "id": "unicode-trim",
+    "source": "a |mdash| b\n\n.. |mdash| unicode:: U+2014\n   :trim:\n",
+    "tags": [
+      "p"
+    ]
+  },
+  {
+    "id": "bare-email",
+    "source": "Contact user@example.org.\n",
+    "tags": [
+      "a"
+    ]
+  },
+  {
+    "id": "embedded-alias",
+    "source": "Visit `our site <Home_>`_.\n\n.. _Home: https://example.org/\n",
+    "tags": [
+      "a"
+    ]
+  },
+  {
+    "id": "directive-name-target",
+    "source": "See important-note_.\n\n.. note::\n   :name: important-note\n\n   Body text.\n",
+    "tags": [
+      "a",
+      "admonition"
+    ]
+  },
+  {
+    "id": "table-directive-caption",
+    "source": ".. table:: Summary\n\n   +---+---+\n   | A | B |\n   +===+===+\n   | 1 | 2 |\n   +---+---+\n",
+    "tags": [
+      "caption",
+      "th",
+      "td"
+    ]
+  },
+  {
+    "id": "local-contents",
+    "source": "Top\n===\n\n.. contents::\n   :local:\n\nSub A\n-----\n\nBody.\n\nSub B\n-----\n\nBody.\n\nSecond\n======\n\nBody.\n",
+    "tags": [
+      "a"
+    ]
+  },
+  {
+    "id": "epigraph-attribution",
+    "source": ".. epigraph::\n\n   Stay hungry.\n\n   -- Steve\n",
+    "tags": [
+      "blockquote",
+      "attribution"
+    ]
+  },
+  {
+    "id": "sectnum",
+    "source": ".. sectnum::\n\nFirst\n=====\n\nSub\n---\n\nSecond\n======\n",
+    "tags": [
+      "h1",
+      "h2"
+    ]
+  },
+  {
+    "id": "abbrev-roles",
+    "source": ":ab:`Dr.` and :ac:`HTML`.\n",
+    "tags": [
+      "abbr"
     ]
   },
   {

@@ -4,7 +4,7 @@
 > This is a personally maintained fork of
 > [markdown-it-rust/markdown-it](https://github.com/markdown-it-rust/markdown-it).
 
-A Rust-native, AST-first Markdown parser with [markdown-it.js](https://github.com/markdown-it/markdown-it)-compatible rendering.
+A Markdown parser for Rust with a typed, mutable syntax tree and a plugin API for defining custom syntax.
 
 Try the [browser demo](https://gsgfs7.github.io/markdown-it-rs/) or read the [API documentation on docs.rs](https://docs.rs/markdown-it-rs).
 
@@ -14,7 +14,8 @@ Try the [browser demo](https://gsgfs7.github.io/markdown-it-rs/) or read the [AP
 - Mutable, typed AST
 - Everything is a plugin
 - Optional source maps for parsed nodes
-- Extensible core, block, and inline rule chains
+- Declarative plugin API and extensible core, block, and inline rule chains
+- Experimental [reStructuredText plugin](crates/markdown-it-rs-rst/README.rst) built entirely on public parser APIs
 
 ## Quick start
 
@@ -99,6 +100,9 @@ See the `examples/ferris` folder for a detailed guide to the markdown-it style l
 - [markdown-it.js](https://github.com/markdown-it/markdown-it) — the JavaScript
   reference implementation for this project, with a large ecosystem of
   existing plugins.
+- [Docutils](https://docutils.sourceforge.io/) — a Python toolkit that converts
+  reStructuredText to HTML, LaTeX, and other formats. Its HTML output is used
+  in the RST plugin's differential tests.
 - [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark) — a very
   fast Rust CommonMark parser with a pull-style event API.
 - [comrak](https://github.com/kivikakk/comrak) — a Rust port of `cmark-gfm`

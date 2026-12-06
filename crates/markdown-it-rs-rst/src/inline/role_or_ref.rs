@@ -21,6 +21,8 @@ pub struct RstRole {
     pub is_default: bool,
     /// Optional extra CSS class (e.g. from `.. role:: custom(base)`).
     pub extra_class: Option<String>,
+    /// Optional target format list for derived `:raw:` roles (`:format: html`).
+    pub raw_format: Option<String>,
     pub(crate) custom_renderer: Option<RoleRenderFn>,
 }
 
@@ -31,6 +33,7 @@ impl fmt::Debug for RstRole {
             .field("text", &self.text)
             .field("is_default", &self.is_default)
             .field("extra_class", &self.extra_class)
+            .field("raw_format", &self.raw_format)
             .field("has_custom_renderer", &self.custom_renderer.is_some())
             .finish()
     }
@@ -78,6 +81,19 @@ pub struct PendingReference {
 #[derive(Debug, Clone)]
 pub struct SubstitutionRef {
     pub name: String,
+}
+
+fn parse_numeric_ref(text: &str) -> Option<(u32, Option<&str>)> {
+    let trimmed = text.trim();
+    let (num_part, frag) = match trimmed.split_once('#') {
+        Some((n, f)) => (n.trim(), Some(f.trim()).filter(|f| !f.is_empty())),
+        None => (trimmed, None),
+    };
+    if num_part.is_empty() || !num_part.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let num = num_part.parse::<u32>().ok()?;
+    Some((num, frag))
 }
 
 struct RstRoleHtmlRenderer;
@@ -137,6 +153,55 @@ impl NodeRenderer<RstRole> for RstRoleHtmlRenderer {
                 write_escaped(output, &role.text);
                 write_close_tag(output, "cite");
             }
+            "abbreviation" | "ab" => {
+                write_open_tag(output, "abbr", node.attrs(), &extra);
+                write_escaped(output, &role.text);
+                write_close_tag(output, "abbr");
+            }
+            "acronym" | "ac" => {
+                write_open_tag(output, "abbr", node.attrs(), &extra);
+                write_escaped(output, &role.text);
+                write_close_tag(output, "abbr");
+            }
+            "pep" | "pep-reference" => {
+                if let Some((num, frag)) = parse_numeric_ref(&role.text) {
+                    let href = match frag {
+                        Some(f) => format!("https://peps.python.org/pep-{num:04}#{f}"),
+                        None => format!("https://peps.python.org/pep-{num:04}"),
+                    };
+                    let mut attrs: Vec<(&str, &str)> = vec![("href", &href)];
+                    attrs.extend(extra);
+                    write_open_tag(output, "a", node.attrs(), &attrs);
+                    output.write_str(&format!("PEP {num}"));
+                    write_close_tag(output, "a");
+                } else {
+                    write_escaped(output, &role.text);
+                }
+            }
+            "rfc" | "rfc-reference" => {
+                if let Some((num, frag)) = parse_numeric_ref(&role.text) {
+                    let href = match frag {
+                        Some(f) => format!("https://tools.ietf.org/html/rfc{num}.html#{f}"),
+                        None => format!("https://tools.ietf.org/html/rfc{num}.html"),
+                    };
+                    let mut attrs: Vec<(&str, &str)> = vec![("href", &href)];
+                    attrs.extend(extra);
+                    write_open_tag(output, "a", node.attrs(), &attrs);
+                    output.write_str(&format!("RFC {num}"));
+                    write_close_tag(output, "a");
+                } else {
+                    write_escaped(output, &role.text);
+                }
+            }
+            "raw" => {
+                let is_html = role.raw_format.as_deref().is_some_and(|fmt| {
+                    fmt.split_whitespace()
+                        .any(|f| f.eq_ignore_ascii_case("html"))
+                });
+                if is_html {
+                    output.write_str(&role.text);
+                }
+            }
             // Graceful fallback for unknown / Sphinx roles (e.g. `:py:func:`):
             _ => {
                 let base_class = format!("rst-role rst-role-{}", sanitize_role_class(name));
@@ -156,7 +221,24 @@ struct RstRoleTextRenderer;
 
 impl NodeRenderer<RstRole> for RstRoleTextRenderer {
     fn render(&self, _: &Node, role: &RstRole, _: &mut RenderContext<'_>, output: &mut Writer) {
-        output.write_str(&role.text);
+        match role.role.as_str() {
+            "pep" | "pep-reference" => {
+                if let Some((num, _)) = parse_numeric_ref(&role.text) {
+                    output.write_str(&format!("PEP {num}"));
+                } else {
+                    output.write_str(&role.text);
+                }
+            }
+            "rfc" | "rfc-reference" => {
+                if let Some((num, _)) = parse_numeric_ref(&role.text) {
+                    output.write_str(&format!("RFC {num}"));
+                } else {
+                    output.write_str(&role.text);
+                }
+            }
+            "raw" => {}
+            _ => output.write_str(&role.text),
+        }
     }
 }
 
@@ -425,23 +507,47 @@ fn scan_role_marker(s: &str) -> Option<(&str, usize)> {
 }
 
 /// Parse `` label <url> `` embedded URI inside a backtick link reference.
-fn split_embedded_uri(body: &str) -> Option<(String, String)> {
+enum EmbeddedTarget {
+    Uri { display: String, url: String },
+    Alias { display: String, target: String },
+}
+
+fn split_embedded_uri(body: &str) -> Option<EmbeddedTarget> {
     let trimmed = body.trim();
     if !trimmed.ends_with('>') {
         return None;
     }
     let open = trimmed.rfind('<')?;
-    let url = trimmed[open + 1..trimmed.len() - 1].trim();
-    if url.is_empty() {
+    // Escaped `\<` does not start an embedded URI/alias.
+    if open > 0 && trimmed.as_bytes()[open - 1] == b'\\' {
+        return None;
+    }
+    let raw_inner = trimmed[open + 1..trimmed.len() - 1].trim();
+    if raw_inner.is_empty() {
         return None;
     }
     let label = trimmed[..open].trim();
+
+    if let Some(target_part) = raw_inner.strip_suffix('_')
+        && !target_part.ends_with('\\')
+        && !target_part.is_empty()
+    {
+        let target = unescape_rst(target_part.trim());
+        let display = if label.is_empty() {
+            target.clone()
+        } else {
+            unescape_rst(label)
+        };
+        return Some(EmbeddedTarget::Alias { display, target });
+    }
+
+    let url = unescape_rst(raw_inner);
     let display = if label.is_empty() {
-        url.to_owned()
+        url.clone()
     } else {
         unescape_rst(label)
     };
-    Some((display, url.to_owned()))
+    Some(EmbeddedTarget::Uri { display, url })
 }
 
 /// Inline rule for prefix roles: `` :role:`text` ``.
@@ -488,6 +594,7 @@ impl InlineRule for PrefixRoleScanner {
             text,
             is_default: false,
             extra_class: None,
+            raw_format: None,
             custom_renderer,
         });
         Some((Some(node), len))
@@ -601,6 +708,7 @@ impl InlineRule for BacktickScanner {
                     text,
                     is_default: false,
                     extra_class: None,
+                    raw_format: None,
                     custom_renderer,
                 });
                 Some((Some(node), len))
@@ -610,19 +718,29 @@ impl InlineRule for BacktickScanner {
                 anonymous,
                 len,
             } => {
-                let node = if let Some((display, href)) = split_embedded_uri(body) {
-                    let href = state.markdown_it().link_formatter.normalize_link(&href);
-                    state.document.create_node(RstLink {
-                        href,
-                        text: Some(display),
-                    })
-                } else {
-                    let text = unescape_rst(body);
-                    state.document.create_node(PendingReference {
-                        label: text.clone(),
-                        text,
-                        anonymous,
-                    })
+                let node = match split_embedded_uri(body) {
+                    Some(EmbeddedTarget::Uri { display, url }) => {
+                        let href = state.markdown_it().link_formatter.normalize_link(&url);
+                        state.document.create_node(RstLink {
+                            href,
+                            text: Some(display),
+                        })
+                    }
+                    Some(EmbeddedTarget::Alias { display, target }) => {
+                        state.document.create_node(PendingReference {
+                            label: target,
+                            text: display,
+                            anonymous: false,
+                        })
+                    }
+                    None => {
+                        let text = unescape_rst(body);
+                        state.document.create_node(PendingReference {
+                            label: text.clone(),
+                            text,
+                            anonymous,
+                        })
+                    }
                 };
                 Some((Some(node), len))
             }
@@ -644,6 +762,7 @@ impl InlineRule for BacktickScanner {
                     text,
                     is_default: true,
                     extra_class: None,
+                    raw_format: None,
                     custom_renderer,
                 });
                 Some((Some(node), len))

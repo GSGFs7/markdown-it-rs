@@ -9,16 +9,20 @@ use markdown_it::parser::block::{BlockRule, BlockState};
 use markdown_it::render::{NodeRenderer, RenderContext, Writer};
 
 use super::grid_table::{Table, TableBody, TableCaption, TableCell, TableHead, TableRow};
+use super::line_block::{LineBlock, LineBlockLine};
 use super::list::{BulletList, ListItem};
+use super::literal_or_quote::{BlockquoteAttribution, strip_attribution_prefix};
 use super::transition::TransitionScanner;
 use crate::options::{
     DirectiveData,
     DirectiveRegistry,
     DirectiveRenderFn,
     DynamicRoleMap,
+    RstOptions,
     SubstitutionDef,
     SubstitutionMap,
     TargetMap,
+    slugify,
 };
 use crate::render_util::{PlainTextBlockRenderer, write_close_tag, write_escaped, write_open_tag};
 
@@ -134,6 +138,8 @@ pub(crate) fn render_image_html(
         output.write_str("\">");
     }
 
+    let align_class = find_opt("align").map(|a| format!("align-{}", a.to_ascii_lowercase()));
+
     let mut styles = Vec::new();
     let mut width_attr = None;
     let mut height_attr = None;
@@ -152,11 +158,26 @@ pub(crate) fn render_image_html(
         }
     }
 
+    let mut merged_classes: Vec<&str> = Vec::new();
+    if let Some(ref align) = align_class {
+        merged_classes.push(align.as_str());
+    }
+    for (k, v) in node_attrs {
+        if k == "class" && !v.trim().is_empty() {
+            merged_classes.push(v.trim());
+        }
+    }
+
     output.write_str("<img src=\"");
     write_escaped(output, src);
     output.write_str("\" alt=\"");
     write_escaped(output, alt);
     output.write_char('"');
+    if !merged_classes.is_empty() {
+        output.write_str(" class=\"");
+        write_escaped(output, &merged_classes.join(" "));
+        output.write_char('"');
+    }
     if let Some(w) = width_attr {
         output.write_str(" width=\"");
         write_escaped(output, w);
@@ -173,7 +194,10 @@ pub(crate) fn render_image_html(
         output.write_char('"');
     }
     for (k, v) in node_attrs {
-        if !matches!(k.as_str(), "src" | "alt" | "width" | "height" | "style") {
+        if !matches!(
+            k.as_str(),
+            "src" | "alt" | "width" | "height" | "style" | "class"
+        ) {
             output.write_char(' ');
             output.write_str(k);
             output.write_str("=\"");
@@ -264,11 +288,12 @@ impl NodeRenderer<Directive> for DirectiveHtmlRenderer {
             }
             "image" => {
                 context.cr(output);
+                let src = directive.data.argument.trim();
                 render_image_html(
                     output,
-                    directive.data.argument.trim(),
+                    src,
                     &directive.data.options,
-                    "",
+                    src,
                     node.attrs(),
                     context,
                 );
@@ -276,13 +301,33 @@ impl NodeRenderer<Directive> for DirectiveHtmlRenderer {
             }
             "figure" => {
                 context.cr(output);
-                write_open_tag(output, "figure", node.attrs(), &[]);
+                let align_class = directive
+                    .data
+                    .options
+                    .iter()
+                    .find(|(k, _)| k == "align")
+                    .map(|(_, v)| v.trim())
+                    .filter(|v| !v.is_empty())
+                    .map(|a| format!("align-{}", a.to_ascii_lowercase()));
+                let extra: Vec<(&str, &str)> = align_class
+                    .as_deref()
+                    .map(|c| vec![("class", c)])
+                    .unwrap_or_default();
+                write_open_tag(output, "figure", node.attrs(), &extra);
                 context.cr(output);
+                let img_opts: Vec<(String, String)> = directive
+                    .data
+                    .options
+                    .iter()
+                    .filter(|(k, _)| k != "align")
+                    .cloned()
+                    .collect();
+                let src = directive.data.argument.trim();
                 render_image_html(
                     output,
-                    directive.data.argument.trim(),
-                    &directive.data.options,
-                    "",
+                    src,
+                    &img_opts,
+                    src,
                     &[],
                     context,
                 );
@@ -299,19 +344,52 @@ impl NodeRenderer<Directive> for DirectiveHtmlRenderer {
             }
             "contents" => {
                 context.cr(output);
-                write_open_tag(output, "nav", node.attrs(), &[("class", "contents")]);
-                context.cr(output);
-                let title = if directive.data.argument.is_empty() {
-                    "Contents"
+                let is_local = directive.data.options.iter().any(|(k, _)| k == "local");
+                let class = if is_local {
+                    "contents local"
                 } else {
-                    directive.data.argument.as_str()
+                    "contents"
                 };
-                output.write_str("<p class=\"topic-title\">");
-                write_escaped(output, title);
-                output.write_str("</p>");
+                write_open_tag(output, "nav", node.attrs(), &[("class", class)]);
                 context.cr(output);
+                let title = if !directive.data.argument.is_empty() {
+                    Some(directive.data.argument.as_str())
+                } else if !is_local {
+                    Some("Contents")
+                } else {
+                    None
+                };
+                if let Some(title) = title {
+                    output.write_str("<p class=\"topic-title\">");
+                    write_escaped(output, title);
+                    output.write_str("</p>");
+                    context.cr(output);
+                }
                 context.render_children(node.id(), output);
                 write_close_tag(output, "nav");
+                context.cr(output);
+            }
+            "rubric" => {
+                context.cr(output);
+                write_open_tag(output, "p", node.attrs(), &[("class", "rubric")]);
+                context.render_children(node.id(), output);
+                write_close_tag(output, "p");
+                context.cr(output);
+            }
+            "epigraph" | "highlights" | "pull-quote" => {
+                context.cr(output);
+                write_open_tag(output, "blockquote", node.attrs(), &[("class", name)]);
+                context.cr(output);
+                context.render_children(node.id(), output);
+                write_close_tag(output, "blockquote");
+                context.cr(output);
+            }
+            "compound" => {
+                context.cr(output);
+                write_open_tag(output, "div", node.attrs(), &[("class", "compound")]);
+                context.cr(output);
+                context.render_children(node.id(), output);
+                write_close_tag(output, "div");
                 context.cr(output);
             }
             "container" => {
@@ -726,8 +804,21 @@ impl BlockRule for ExplicitMarkupScanner {
                 }
                 "unicode" => {
                     let mut cursor = start + 1;
+                    let mut ltrim = false;
+                    let mut rtrim = false;
                     while cursor < end && !state.is_empty(cursor) {
-                        if parse_option_line(state.get_line(cursor).trim_end()).is_some() {
+                        if let Some((opt_key, _)) =
+                            parse_option_line(state.get_line(cursor).trim_end())
+                        {
+                            match opt_key.as_str() {
+                                "trim" => {
+                                    ltrim = true;
+                                    rtrim = true;
+                                }
+                                "ltrim" => ltrim = true,
+                                "rtrim" => rtrim = true,
+                                _ => {}
+                            }
                             cursor += 1;
                         } else {
                             break;
@@ -742,7 +833,11 @@ impl BlockRule for ExplicitMarkupScanner {
                             arg.push_str(piece);
                         }
                     }
-                    Some(SubstitutionDef::Unicode(eval_unicode_substitution(&arg)))
+                    Some(SubstitutionDef::Unicode {
+                        text: eval_unicode_substitution(&arg),
+                        ltrim,
+                        rtrim,
+                    })
                 }
                 "image" => {
                     let mut cursor = start + 1;
@@ -804,8 +899,19 @@ impl BlockRule for ExplicitMarkupScanner {
 
             let raw_mode = is_raw_body_directive(&name);
             let raw_body = if raw_mode && cursor < end {
-                let (text, _) = state.get_lines(cursor, end, body_indent, true);
-                Some(text)
+                if name == "raw"
+                    && custom_renderer.is_none()
+                    && !state
+                        .markdown_it()
+                        .ext
+                        .get::<RstOptions>()
+                        .is_some_and(|o| o.raw_enabled)
+                {
+                    None
+                } else {
+                    let (text, _) = state.get_lines(cursor, end, body_indent, true);
+                    Some(text)
+                }
             } else {
                 None
             };
@@ -833,10 +939,14 @@ impl BlockRule for ExplicitMarkupScanner {
                                 .find(|(k, _)| k == "class")
                                 .map(|(_, v)| v.clone())
                                 .unwrap_or_else(|| sanitize_class(&role_name));
+                            let format = options
+                                .iter()
+                                .find(|(k, _)| k == "format")
+                                .map(|(_, v)| v.clone());
                             state
                                 .root_ext_mut()
                                 .get_or_insert_default::<DynamicRoleMap>()
-                                .define(&role_name, base, class);
+                                .define(&role_name, base, class, format);
                         }
                         return Some((None, consumed));
                     }
@@ -848,6 +958,7 @@ impl BlockRule for ExplicitMarkupScanner {
                             let pending = state.pending_inline(content, mapping);
                             state.document.push_child(node, pending);
                         }
+                        apply_directive_common_options(state, node, &options);
                         return Some((Some(node), consumed));
                     }
                     "csv-table" => {
@@ -857,7 +968,13 @@ impl BlockRule for ExplicitMarkupScanner {
                             &options,
                             raw_body.as_deref().unwrap_or(""),
                         );
+                        apply_directive_common_options(state, table, &options);
                         return Some((Some(table), consumed));
+                    }
+                    "line-block" => {
+                        let lb = build_directive_line_block(state, cursor, end, body_indent);
+                        apply_directive_common_options(state, lb, &options);
+                        return Some((Some(lb), consumed));
                     }
                     _ => {}
                 }
@@ -873,7 +990,15 @@ impl BlockRule for ExplicitMarkupScanner {
                 custom_renderer: custom_renderer.clone(),
             });
 
-            if !raw_mode && cursor < end {
+            if custom_renderer.is_none() && name == "rubric" {
+                let pending = state.pending_inline(argument.trim().to_owned(), Default::default());
+                state.document.push_child(node, pending);
+            } else if custom_renderer.is_none()
+                && matches!(name.as_str(), "epigraph" | "highlights" | "pull-quote")
+                && cursor < end
+            {
+                tokenize_quote_body_with_attribution(state, node, cursor, end, min_indent, body_indent);
+            } else if !raw_mode && cursor < end {
                 let _ = state.tokenize_nested_range_with_indent(node, cursor..end, body_indent);
             }
 
@@ -882,9 +1007,20 @@ impl BlockRule for ExplicitMarkupScanner {
                 && let Some(table_node) =
                     build_list_table(state.document, node, &argument, &options)
             {
+                apply_directive_common_options(state, table_node, &options);
                 return Some((Some(table_node), consumed));
             }
 
+            if name == "table"
+                && custom_renderer.is_none()
+                && let Some(table_node) =
+                    unwrap_table_directive(state.document, node, &argument, &options)
+            {
+                apply_directive_common_options(state, table_node, &options);
+                return Some((Some(table_node), consumed));
+            }
+
+            apply_directive_common_options(state, node, &options);
             return Some((Some(node), consumed));
         }
 
@@ -936,6 +1072,169 @@ impl BlockRule for ExplicitMarkupScanner {
         // 3. Comment: consume silently.
         Some((None, consumed))
     }
+}
+
+fn apply_directive_common_options(
+    state: &mut BlockState<'_>,
+    node: NodeId,
+    options: &[(String, String)],
+) {
+    for (k, v) in options {
+        let trimmed = v.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if k == "class" {
+            state
+                .document
+                .node_mut(node)
+                .attrs_mut()
+                .push(("class".into(), trimmed.to_owned()));
+        } else if k == "name" {
+            let id = slugify(trimmed);
+            if !id.is_empty() {
+                let has_id = state
+                    .document
+                    .node(node)
+                    .attrs()
+                    .iter()
+                    .any(|(attr, _)| attr == "id");
+                if !has_id {
+                    state
+                        .document
+                        .node_mut(node)
+                        .attrs_mut()
+                        .push(("id".into(), id.clone()));
+                }
+                state
+                    .root_ext_mut()
+                    .get_or_insert_default::<TargetMap>()
+                    .define_explicit(trimmed, format!("#{id}"));
+            }
+        }
+    }
+}
+
+fn tokenize_quote_body_with_attribution(
+    state: &mut BlockState<'_>,
+    parent: NodeId,
+    start: usize,
+    end: usize,
+    min_indent: usize,
+    body_indent: usize,
+) {
+    let mut last_para_start = end;
+    while last_para_start > start && !state.is_empty(last_para_start - 1) {
+        last_para_start -= 1;
+    }
+    let attribution_split = if last_para_start > start
+        && state.line_indent(last_para_start).max(0) as usize == min_indent
+        && let Some(first_rest) =
+            strip_attribution_prefix(state.get_line(last_para_start).trim_end())
+    {
+        let mut attr_text = first_rest.to_owned();
+        for l in last_para_start + 1..end {
+            attr_text.push('\n');
+            attr_text.push_str(state.get_line(l).trim());
+        }
+        let mut body_end = last_para_start;
+        while body_end > start && state.is_empty(body_end - 1) {
+            body_end -= 1;
+        }
+        (body_end > start).then_some((body_end, attr_text))
+    } else {
+        None
+    };
+
+    if let Some((body_end, attr_text)) = attribution_split {
+        let _ = state.tokenize_nested_range_with_indent(parent, start..body_end, body_indent);
+        let attr_node = state.document.create_node(BlockquoteAttribution);
+        let pending = state.pending_inline(attr_text, Default::default());
+        state.document.push_child(attr_node, pending);
+        state.document.push_child(parent, attr_node);
+    } else {
+        let _ = state.tokenize_nested_range_with_indent(parent, start..end, body_indent);
+    }
+}
+
+fn build_directive_line_block(
+    state: &mut BlockState<'_>,
+    start: usize,
+    end: usize,
+    body_indent: usize,
+) -> NodeId {
+    let root_lb = state.document.create_node(LineBlock);
+    let mut stack: Vec<(usize, NodeId)> = vec![(0, root_lb)];
+    let mut line = start;
+    while line < end {
+        if state.is_empty(line) {
+            let empty_line = state.document.create_node(LineBlockLine { is_empty: true });
+            state
+                .document
+                .push_child(stack.last().unwrap().1, empty_line);
+            line += 1;
+            continue;
+        }
+        let text = state.get_line(line).trim().to_owned();
+        let abs_indent = state.line_indent(line).max(0) as usize;
+        let rel_indent = state
+            .block_indent()
+            .saturating_add(abs_indent)
+            .saturating_sub(body_indent);
+        while stack.len() > 1 && stack.last().unwrap().0 > rel_indent {
+            stack.pop();
+        }
+        if rel_indent > stack.last().unwrap().0 {
+            let nested = state.document.create_node(LineBlock);
+            state.document.push_child(stack.last().unwrap().1, nested);
+            stack.push((rel_indent, nested));
+        }
+        let line_node = state
+            .document
+            .create_node(LineBlockLine { is_empty: false });
+        let pending = state.pending_inline(text, Default::default());
+        state.document.push_child(line_node, pending);
+        state
+            .document
+            .push_child(stack.last().unwrap().1, line_node);
+        line += 1;
+    }
+    root_lb
+}
+
+fn unwrap_table_directive(
+    document: &mut markdown_it::document::Document,
+    directive_node: NodeId,
+    caption: &str,
+    options: &[(String, String)],
+) -> Option<NodeId> {
+    let children = document.children(directive_node);
+    if children.len() != 1 || !document.node(children[0]).is::<Table>() {
+        return None;
+    }
+    let table = document.take_children(directive_node).into_iter().next()?;
+    let trimmed_caption = caption.trim();
+    if !trimmed_caption.is_empty() {
+        let cap = document.create_node(TableCaption {
+            text: trimmed_caption.to_owned(),
+        });
+        if let Some(&first) = document.children(table).first() {
+            document.insert_before(first, cap);
+        } else {
+            document.push_child(table, cap);
+        }
+    }
+    if let Some((_, align)) = options.iter().find(|(k, _)| k == "align") {
+        let align = align.trim();
+        if !align.is_empty() {
+            document
+                .node_mut(table)
+                .attrs_mut()
+                .push(("class".into(), format!("align-{}", align.to_ascii_lowercase())));
+        }
+    }
+    document.discard_node(directive_node);
+    Some(table)
 }
 
 fn build_list_table(
@@ -1076,26 +1375,32 @@ impl<T: markdown_it::document::NodeValue> NodeRenderer<T> for EmptyMarkerRendere
     fn render(&self, _: &Node, _: &T, _: &mut RenderContext<'_>, _: &mut Writer) {}
 }
 
-/// Parse a CSV line with RFC-4180-style quotes (`"a, b"`, `""` -> `"`).
-fn parse_csv_row(line: &str, delim: char) -> Vec<String> {
+/// Parse a CSV line with configurable delimiter, quote char, and optional escape char.
+fn parse_csv_row(line: &str, delim: char, quote: char, escape: Option<char>) -> Vec<String> {
     let mut fields = Vec::new();
     let mut current = String::new();
     let mut chars = line.chars().peekable();
     let mut in_quotes = false;
 
     while let Some(ch) = chars.next() {
+        if escape == Some(ch)
+            && let Some(next_ch) = chars.next()
+        {
+            current.push(next_ch);
+            continue;
+        }
         if in_quotes {
-            if ch == '"' {
-                if chars.peek() == Some(&'"') {
+            if ch == quote {
+                if chars.peek() == Some(&quote) {
                     chars.next();
-                    current.push('"');
+                    current.push(quote);
                 } else {
                     in_quotes = false;
                 }
             } else {
                 current.push(ch);
             }
-        } else if ch == '"' && current.trim().is_empty() {
+        } else if ch == quote && current.trim().is_empty() {
             current.clear();
             in_quotes = true;
         } else if ch == delim {
@@ -1124,6 +1429,20 @@ fn build_csv_table(
             other => other.chars().next(),
         })
         .unwrap_or(',');
+    let quote = options
+        .iter()
+        .find(|(k, _)| k == "quote")
+        .and_then(|(_, v)| v.trim().chars().next())
+        .unwrap_or('"');
+    let escape = options
+        .iter()
+        .find(|(k, _)| k == "escape")
+        .and_then(|(_, v)| v.trim().chars().next());
+    let header_rows_opt = options
+        .iter()
+        .find(|(k, _)| k == "header-rows")
+        .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+        .unwrap_or(0);
 
     let table = state.document.create_node(Table);
     if !caption.trim().is_empty() {
@@ -1133,25 +1452,39 @@ fn build_csv_table(
         state.document.push_child(table, cap);
     }
 
+    let mut head_rows: Vec<Vec<String>> = Vec::new();
     if let Some((_, header_line)) = options.iter().find(|(k, _)| k == "header") {
-        let thead = state.document.create_node(TableHead);
-        let tr = state.document.create_node(TableRow);
-        for cell_src in parse_csv_row(header_line, delim) {
-            let cell = state.document.create_node(TableCell::new(true));
-            if !cell_src.is_empty() {
-                let _ = state.tokenize_nested_str(cell, &cell_src);
-            }
-            state.document.push_child(tr, cell);
-        }
-        state.document.push_child(thead, tr);
-        state.document.push_child(table, thead);
+        head_rows.push(parse_csv_row(header_line, delim, quote, escape));
     }
 
-    let body_rows: Vec<Vec<String>> = raw_body
+    let mut body_rows: Vec<Vec<String>> = raw_body
         .lines()
         .filter(|line| !line.trim().is_empty())
-        .map(|line| parse_csv_row(line, delim))
+        .map(|line| parse_csv_row(line, delim, quote, escape))
         .collect();
+
+    let take_head = header_rows_opt.min(body_rows.len());
+    if take_head > 0 {
+        let rest = body_rows.split_off(take_head);
+        head_rows.extend(body_rows);
+        body_rows = rest;
+    }
+
+    if !head_rows.is_empty() {
+        let thead = state.document.create_node(TableHead);
+        for row in head_rows {
+            let tr = state.document.create_node(TableRow);
+            for cell_src in row {
+                let cell = state.document.create_node(TableCell::new(true));
+                if !cell_src.is_empty() {
+                    let _ = state.tokenize_nested_str(cell, &cell_src);
+                }
+                state.document.push_child(tr, cell);
+            }
+            state.document.push_child(thead, tr);
+        }
+        state.document.push_child(table, thead);
+    }
 
     if !body_rows.is_empty() {
         let tbody = state.document.create_node(TableBody);

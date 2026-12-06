@@ -26,8 +26,9 @@ pub struct ReferenceResolver;
 
 #[derive(Debug)]
 enum InlineSpanKind {
-    BareRef { name_end: usize, anonymous: bool },
-    BareUrl { href_start: usize },
+    Ref { name_end: usize, anonymous: bool },
+    Url { href_start: usize },
+    Email,
 }
 
 #[derive(Debug)]
@@ -101,11 +102,75 @@ fn scan_bare_url(text: &str, pos: usize) -> Option<(usize, usize)> {
     Some((pos, end))
 }
 
-/// Find bare-word references (`Python_`, `foo__`) and standalone URLs inside plain `Text`.
+fn is_email_local_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'%' | b'+' | b'-')
+}
+
+fn is_email_domain_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')
+}
+
+/// Try to match a standalone email address (`user@example.com`) at `pos`.
+fn scan_bare_email(text: &str, pos: usize) -> Option<(usize, usize)> {
+    let bytes = text.as_bytes();
+    if pos >= bytes.len() || !bytes[pos].is_ascii_alphanumeric() {
+        return None;
+    }
+
+    let mut cursor = pos;
+    while cursor < bytes.len() && is_email_local_byte(bytes[cursor]) {
+        cursor += 1;
+    }
+    if cursor == pos || cursor >= bytes.len() || bytes[cursor] != b'@' {
+        return None;
+    }
+    let local = &text[pos..cursor];
+    if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
+        return None;
+    }
+
+    let domain_start = cursor + 1;
+    let mut domain_end = domain_start;
+    while domain_end < bytes.len() && is_email_domain_byte(bytes[domain_end]) {
+        domain_end += 1;
+    }
+    // Trim trailing dots/hyphens that belong to surrounding sentence punctuation.
+    while domain_end > domain_start && matches!(bytes[domain_end - 1], b'.' | b'-') {
+        domain_end -= 1;
+    }
+
+    let domain = &text[domain_start..domain_end];
+    if !domain.contains('.') {
+        return None;
+    }
+    let mut label_count = 0usize;
+    let mut last_label = "";
+    for label in domain.split('.') {
+        if label.is_empty() || label.starts_with('-') || label.ends_with('-') {
+            return None;
+        }
+        label_count += 1;
+        last_label = label;
+    }
+    if label_count < 2
+        || last_label.len() < 2
+        || !last_label.bytes().all(|b| b.is_ascii_alphabetic())
+    {
+        return None;
+    }
+    if !is_valid_end_after(text[domain_end..].chars().next()) {
+        return None;
+    }
+
+    Some((pos, domain_end))
+}
+
+/// Find bare-word references (`Python_`, `foo__`), standalone URLs, and emails inside plain `Text`.
 fn find_inline_spans(text: &str) -> Vec<InlineSpan> {
     let has_under = text.contains('_');
     let has_colon = text.contains(':');
-    if !has_under && !has_colon {
+    let has_at = text.contains('@');
+    if !has_under && !has_colon && !has_at {
         return Vec::new();
     }
 
@@ -126,7 +191,22 @@ fn find_inline_spans(text: &str) -> Vec<InlineSpan> {
             spans.push(InlineSpan {
                 start,
                 end,
-                kind: InlineSpanKind::BareUrl { href_start: start },
+                kind: InlineSpanKind::Url { href_start: start },
+            });
+            i = end;
+            continue;
+        }
+
+        // 1b. Standalone email address (`user@example.com`)
+        if has_at
+            && ch.is_ascii_alphanumeric()
+            && is_valid_start_before(prev)
+            && let Some((start, end)) = scan_bare_email(text, i)
+        {
+            spans.push(InlineSpan {
+                start,
+                end,
+                kind: InlineSpanKind::Email,
             });
             i = end;
             continue;
@@ -184,7 +264,7 @@ fn find_inline_spans(text: &str) -> Vec<InlineSpan> {
             spans.push(InlineSpan {
                 start,
                 end,
-                kind: InlineSpanKind::BareRef {
+                kind: InlineSpanKind::Ref {
                     name_end: last_word_end,
                     anonymous,
                 },
@@ -267,7 +347,9 @@ impl CoreRule for ReferenceResolver {
                     } else if node.is::<PendingFootnoteRef>() {
                         sites.push(RefSite::PendingFootnote(node.id()));
                     } else if let Some(text) = node.cast::<Text>()
-                        && (text.as_str().contains('_') || text.as_str().contains(':'))
+                        && (text.as_str().contains('_')
+                            || text.as_str().contains(':')
+                            || text.as_str().contains('@'))
                     {
                         sites.push(RefSite::PlainText(node.id()));
                     }
@@ -358,7 +440,7 @@ impl CoreRule for ReferenceResolver {
                                 );
                             }
                             match span.kind {
-                                InlineSpanKind::BareUrl { href_start } => {
+                                InlineSpanKind::Url { href_start } => {
                                     let raw = &content[href_start..span.end];
                                     let display = raw.strip_prefix("mailto:").unwrap_or(raw);
                                     let href = md.link_formatter.normalize_link(raw);
@@ -367,7 +449,17 @@ impl CoreRule for ReferenceResolver {
                                         text: Some(display.to_owned()),
                                     }));
                                 }
-                                InlineSpanKind::BareRef {
+                                InlineSpanKind::Email => {
+                                    let email = &content[span.start..span.end];
+                                    let href = md
+                                        .link_formatter
+                                        .normalize_link(&format!("mailto:{email}"));
+                                    pieces.push(document.create_node(RstLink {
+                                        href,
+                                        text: Some(email.to_owned()),
+                                    }));
+                                }
+                                InlineSpanKind::Ref {
                                     name_end,
                                     anonymous,
                                 } => {

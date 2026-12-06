@@ -27,6 +27,42 @@ pub struct Section {
     pub id: String,
 }
 
+/// Auto-generated section number prefix inserted by `.. sectnum::`.
+#[derive(Debug, Clone)]
+pub struct SectionNumber {
+    pub text: String,
+}
+
+struct SectionNumberHtmlRenderer;
+
+impl NodeRenderer<SectionNumber> for SectionNumberHtmlRenderer {
+    fn render(
+        &self,
+        node: &Node,
+        num: &SectionNumber,
+        _: &mut RenderContext<'_>,
+        output: &mut Writer,
+    ) {
+        write_open_tag(output, "span", node.attrs(), &[("class", "sectnum")]);
+        crate::render_util::write_escaped(output, &num.text);
+        write_close_tag(output, "span");
+    }
+}
+
+struct SectionNumberTextRenderer;
+
+impl NodeRenderer<SectionNumber> for SectionNumberTextRenderer {
+    fn render(
+        &self,
+        _: &Node,
+        num: &SectionNumber,
+        _: &mut RenderContext<'_>,
+        output: &mut Writer,
+    ) {
+        output.write_str(&num.text);
+    }
+}
+
 /// Records the order of heading adornment styles encountered in one document.
 #[derive(Debug, Default)]
 struct HeadingStyles {
@@ -229,4 +265,6 @@ pub fn add(md: &mut MarkdownIt) {
     md.add_renderer::<Heading, _>("text", PlainTextBlockRenderer);
     md.add_renderer::<Section, _>("html", SectionRenderer);
     md.add_renderer::<Section, _>("text", PlainTextBlockRenderer);
+    md.add_renderer::<SectionNumber, _>("html", SectionNumberHtmlRenderer);
+    md.add_renderer::<SectionNumber, _>("text", SectionNumberTextRenderer);
 }

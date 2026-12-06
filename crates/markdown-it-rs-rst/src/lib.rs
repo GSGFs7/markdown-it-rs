@@ -387,8 +387,8 @@ Also `x`:sub: + :sup:`2` + ``a *b*`` + foo\\ *bar*\\ baz + \\*lit\\*.
                 "<div class=\"line\">First <em>line</em></div>\n",
                 "<div class=\"line-block\">\n",
                 "<div class=\"line\">Indented line\ncontinues</div>\n",
-                "</div>\n",
                 "<div class=\"line\"><br></div>\n",
+                "</div>\n",
                 "<div class=\"line\">Back to base</div>\n",
                 "</div>\n",
             )
@@ -1040,5 +1040,186 @@ See [#memo]_ and memo_, plus |logo| and |copy|.
         assert!(html.contains("<td rowspan=\"2\">\n<p>Left</p>\n</td>"));
         assert!(html.contains("<td>\n<p>Top</p>\n</td>"));
         assert!(html.contains("<td>\n<p>Bot</p>\n</td>"));
+    }
+
+    #[test]
+    fn standard_roles_and_raw_role_gating() {
+        let src = "\
+:ab:`Dr.` :ac:`HTML` :pep:`8` :rfc:`2822#sec-3`
+
+.. role:: raw-html(raw)
+   :format: html
+
+Raw: :raw-html:`<span>ok</span>`.
+";
+        let safe_html = parser().render(src);
+        assert!(safe_html.contains("<abbr>Dr.</abbr>"));
+        assert!(safe_html.contains("<abbr>HTML</abbr>"));
+        assert!(safe_html.contains("<a href=\"https://peps.python.org/pep-0008\">PEP 8</a>"));
+        assert!(safe_html.contains(
+            "<a href=\"https://tools.ietf.org/html/rfc2822.html#sec-3\">RFC 2822</a>"
+        ));
+        assert!(!safe_html.contains("<span>ok</span>"));
+
+        let opts = RstOptions {
+            raw_enabled: true,
+            ..Default::default()
+        };
+        let raw_md = MarkdownIt::with_preset(RstPreset::with_options(opts));
+        let raw_html = raw_md.render(src);
+        assert!(raw_html.contains("Raw: <span>ok</span>."));
+    }
+
+    #[test]
+    fn directive_common_options_and_new_standard_directives() {
+        let md = parser();
+        let src = "\
+See `the note <my-note_>`_ and `the table <my-table_>`_.
+
+.. note::
+   :name: my-note
+   :class: highlight
+
+   Important body.
+
+.. table:: Summary
+   :name: my-table
+   :align: center
+
+   +---+---+
+   | A | B |
+   +===+===+
+   | 1 | 2 |
+   +---+---+
+
+.. rubric:: *Informal* Heading
+
+.. epigraph::
+
+   Stay hungry.
+
+   -- Steve
+
+.. compound::
+
+   First paragraph.
+
+.. line-block::
+
+   Line one
+     Indented two
+";
+        let html = md.render(src);
+        assert!(html.contains("<a href=\"#my-note\">the note</a>"));
+        assert!(html.contains("<a href=\"#my-table\">the table</a>"));
+        assert!(html.contains("id=\"my-note\""));
+        assert!(html.contains("class=\"admonition note highlight\""));
+        assert!(html.contains("<table class=\"align-center\" id=\"my-table\">\n<caption>Summary</caption>"));
+        assert!(html.contains("<p class=\"rubric\"><em>Informal</em> Heading</p>"));
+        assert!(html.contains("<blockquote class=\"epigraph\">\n<p>Stay hungry.</p>\n<p class=\"attribution\">\u{2014}Steve</p>\n</blockquote>"));
+        assert!(html.contains("<div class=\"compound\">\n<p>First paragraph.</p>\n</div>"));
+        assert!(html.contains("<div class=\"line-block\">\n<div class=\"line\">Line one</div>\n<div class=\"line-block\">\n<div class=\"line\">Indented two</div>\n</div>\n</div>"));
+    }
+
+    #[test]
+    fn local_contents_and_sectnum() {
+        let md = parser();
+        let src = "\
+.. sectnum::
+
+Top
+===
+
+.. contents::
+   :local:
+
+Sub A
+-----
+
+Link back to Top_.
+
+Sub B
+-----
+
+Done.
+
+Second
+======
+
+End.
+";
+        let html = md.render(src);
+        assert!(html.contains("<h1><span class=\"sectnum\">1 </span>Top</h1>"));
+        assert!(html.contains("<h2><span class=\"sectnum\">1.1 </span>Sub A</h2>"));
+        assert!(html.contains("<h2><span class=\"sectnum\">1.2 </span>Sub B</h2>"));
+        assert!(html.contains("<h1><span class=\"sectnum\">2 </span>Second</h1>"));
+        assert!(html.contains("<a href=\"#top\">Top</a>"));
+        assert!(html.contains("<nav class=\"contents local\">"));
+        assert!(!html.contains("<p class=\"topic-title\">Contents</p>"));
+        assert!(html.contains("<a href=\"#sub-a\">1.1 Sub A</a>"));
+        assert!(html.contains("<a href=\"#sub-b\">1.2 Sub B</a>"));
+        assert!(!html.contains("<a href=\"#second\">"));
+    }
+
+    #[test]
+    fn embedded_aliases_bare_emails_and_unicode_boundaries() {
+        let md = parser();
+        let src = "\
+Contact user@example.org or visit `our site <Home_>`_.
+
+请看「*重点*」、（**注意**）与《``代码``》。
+
+.. _Home: https://example.org/
+";
+        let html = md.render(src);
+        assert!(html.contains("<a href=\"mailto:user@example.org\">user@example.org</a>"));
+        assert!(html.contains("<a href=\"https://example.org/\">our site</a>"));
+        assert!(html.contains("请看「<em>重点</em>」、（<strong>注意</strong>）与《<code>代码</code>》。"));
+    }
+
+    #[test]
+    fn simple_table_colspan_unicode_trim_and_csv_options() {
+        let md = parser();
+        let src = "\
+=====  =====  ======
+   Inputs     Output
+------------  ------
+  A      B    A or B
+=====  =====  ======
+False  False  False
+=====  =====  ======
+
+a |mdash| b
+
+.. |mdash| unicode:: U+2014
+   :trim:
+
+.. csv-table::
+   :delim: ;
+   :header-rows: 1
+
+   Col1;Col2
+   \"v1;a\";v2
+";
+        let html = md.render(src);
+        assert!(html.contains("<th colspan=\"2\">\n<p>Inputs</p>\n</th>"));
+        assert!(html.contains("<th>\n<p>Output</p>\n</th>"));
+        assert!(html.contains("<p>a\u{2014}b</p>"));
+        assert!(html.contains("<thead>\n<tr>\n<th>\n<p>Col1</p>\n</th>\n<th>\n<p>Col2</p>\n</th>\n</tr>\n</thead>"));
+        assert!(html.contains("<td>\n<p>v1;a</p>\n</td>"));
+    }
+
+    #[test]
+    fn image_defaults_alt_to_uri_and_line_block_uses_relative_base_indent() {
+        let md = parser();
+        let img_html = md.render(".. image:: https://x/y.svg\n\n.. figure:: https://x/z.png\n");
+        assert!(img_html.contains("<img src=\"https://x/y.svg\" alt=\"https://x/y.svg\">"));
+        assert!(img_html.contains("<img src=\"https://x/z.png\" alt=\"https://x/z.png\">"));
+
+        let lb_html = md.render("|  one\n|\n|  two\n|    nested\n|  three\n");
+        assert_eq!(
+            lb_html,
+            "<div class=\"line-block\">\n<div class=\"line\">one</div>\n<div class=\"line\"><br></div>\n<div class=\"line\">two</div>\n<div class=\"line-block\">\n<div class=\"line\">nested</div>\n</div>\n<div class=\"line\">three</div>\n</div>\n"
+        );
     }
 }

@@ -17,6 +17,9 @@ pub struct RstOptions {
     pub wrap_sections: bool,
     /// Default role used for bare `` `interpreted text` `` without `:role:`.
     pub default_role: String,
+    /// Allow `.. raw:: html` directives and derived `.. role:: name(raw)` `:format: html`
+    /// roles to emit unescaped HTML. Disabled by default for safety.
+    pub raw_enabled: bool,
 }
 
 impl Default for RstOptions {
@@ -25,6 +28,7 @@ impl Default for RstOptions {
             initial_header_level: 1,
             wrap_sections: true,
             default_role: "title-reference".to_owned(),
+            raw_enabled: false,
         }
     }
 }
@@ -456,6 +460,7 @@ impl FootnoteMap {
 pub(crate) struct DynamicRole {
     pub(crate) base: String,
     pub(crate) class: String,
+    pub(crate) format: Option<String>,
 }
 
 /// Custom derived roles defined in the document via `.. role::`.
@@ -465,10 +470,23 @@ pub(crate) struct DynamicRoleMap {
 }
 
 impl DynamicRoleMap {
-    pub(crate) fn define(&mut self, name: &str, base: String, class: String) {
+    pub(crate) fn define(
+        &mut self,
+        name: &str,
+        base: String,
+        class: String,
+        format: Option<String>,
+    ) {
         let key = name.trim().to_ascii_lowercase();
         if !key.is_empty() {
-            self.roles.insert(key, DynamicRole { base, class });
+            self.roles.insert(
+                key,
+                DynamicRole {
+                    base,
+                    class,
+                    format,
+                },
+            );
         }
     }
 
@@ -481,7 +499,11 @@ impl DynamicRoleMap {
 #[derive(Debug, Clone)]
 pub(crate) enum SubstitutionDef {
     Replace(String),
-    Unicode(String),
+    Unicode {
+        text: String,
+        ltrim: bool,
+        rtrim: bool,
+    },
     Image {
         src: String,
         options: Vec<(String, String)>,
@@ -544,6 +566,8 @@ pub(crate) fn collect_plain_text(document: &Document, id: NodeId) -> String {
             document.value::<crate::inline::role_or_ref::InlineTarget>(child)
         {
             out.push_str(&target.text);
+        } else if let Some(num) = document.value::<crate::block::section::SectionNumber>(child) {
+            out.push_str(&num.text);
         }
     });
     out

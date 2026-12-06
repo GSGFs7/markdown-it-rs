@@ -22,10 +22,17 @@ struct TocEntry {
     title: String,
 }
 
-fn collect_toc_entries(document: &markdown_it::document::Document) -> Vec<TocEntry> {
+fn collect_toc_entries(
+    document: &markdown_it::document::Document,
+    scope: NodeId,
+    skip_direct_heading: bool,
+) -> Vec<TocEntry> {
     let mut entries = Vec::new();
-    document.walk(document.root(), |id| {
+    document.walk(scope, |id| {
         if let Some(heading) = document.value::<Heading>(id) {
+            if skip_direct_heading && document.parent(id) == Some(scope) {
+                return;
+            }
             let level = heading.level;
             let title = collect_plain_text(document, id);
             let target_id = document
@@ -51,6 +58,16 @@ fn collect_toc_entries(document: &markdown_it::document::Document) -> Vec<TocEnt
         }
     });
     entries
+}
+
+fn enclosing_section(document: &markdown_it::document::Document, mut id: NodeId) -> Option<NodeId> {
+    while let Some(parent) = document.parent(id) {
+        if document.value::<Section>(parent).is_some() {
+            return Some(parent);
+        }
+        id = parent;
+    }
+    None
 }
 
 fn build_toc_tree(
@@ -105,7 +122,7 @@ impl CoreRule for ContentsBuilder {
     const NAMES: &'static [&'static str] = &["rst_contents"];
 
     fn run(&self, state: &mut CoreState<'_>) {
-        let mut contents_nodes: Vec<(NodeId, Option<u8>)> = Vec::new();
+        let mut contents_nodes: Vec<(NodeId, Option<u8>, bool)> = Vec::new();
         state.document.walk(state.document.root(), |id| {
             if let Some(dir) = state.document.value::<Directive>(id)
                 && dir.data.name == "contents"
@@ -117,20 +134,28 @@ impl CoreRule for ContentsBuilder {
                     .iter()
                     .find(|(k, _)| k == "depth")
                     .and_then(|(_, v)| v.trim().parse::<u8>().ok());
-                contents_nodes.push((id, depth));
+                let is_local = dir.data.options.iter().any(|(k, _)| k == "local");
+                contents_nodes.push((id, depth, is_local));
             }
         });
         if contents_nodes.is_empty() {
             return;
         }
 
-        let entries = collect_toc_entries(state.document);
-        if entries.is_empty() {
-            return;
-        }
+        let global_entries = collect_toc_entries(state.document, state.document.root(), false);
 
-        for (node_id, depth) in contents_nodes {
-            build_toc_tree(state.document, node_id, &entries, depth);
+        for (node_id, depth, is_local) in contents_nodes {
+            if is_local {
+                let scope = enclosing_section(state.document, node_id)
+                    .unwrap_or_else(|| state.document.root());
+                let skip_own = scope != state.document.root();
+                let local_entries = collect_toc_entries(state.document, scope, skip_own);
+                if !local_entries.is_empty() {
+                    build_toc_tree(state.document, node_id, &local_entries, depth);
+                }
+            } else if !global_entries.is_empty() {
+                build_toc_tree(state.document, node_id, &global_entries, depth);
+            }
         }
     }
 }

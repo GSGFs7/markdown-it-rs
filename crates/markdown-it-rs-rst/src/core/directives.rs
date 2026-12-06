@@ -159,19 +159,27 @@ impl CoreRule for DirectivePostProcessor {
 
             let dynamic_roles = root_ext.get::<DynamicRoleMap>();
             let registry = md.ext.get::<RoleRegistry>();
+            let raw_enabled = md.ext.get::<RstOptions>().is_some_and(|o| o.raw_enabled);
             for (id, mut role_name) in role_updates {
                 let mut extra_class: Option<String> = None;
+                let mut raw_format: Option<String> = None;
                 if let Some(dyn_map) = dynamic_roles
                     && let Some(derived) = dyn_map.get(&role_name)
                 {
                     role_name = derived.base.clone();
                     extra_class = Some(derived.class.clone());
+                    if raw_enabled {
+                        raw_format = derived.format.clone();
+                    }
                 }
                 let custom_renderer = registry.and_then(|r| r.get(&role_name)).cloned();
                 if let Some(role) = document.value_mut::<RstRole>(id) {
                     role.role = role_name;
                     if extra_class.is_some() {
                         role.extra_class = extra_class;
+                    }
+                    if raw_format.is_some() {
+                        role.raw_format = raw_format;
                     }
                     role.custom_renderer = custom_renderer;
                 }

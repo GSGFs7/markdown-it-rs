@@ -8,9 +8,87 @@ use markdown_it::document::NodeId;
 use markdown_it::parser::core::{CoreRule, CoreState};
 use markdown_it::parser::inline::InlineParserRule;
 
-use crate::block::explicit::{PendingClass, TargetAnchor};
-use crate::block::section::{Heading, Section};
+use crate::block::explicit::{Directive, PendingClass, TargetAnchor};
+use crate::block::section::{Heading, Section, SectionNumber};
 use crate::options::{RstOptions, TargetMap, collect_plain_text, slugify};
+
+struct SectnumConfig {
+    depth: Option<usize>,
+    start: usize,
+    prefix: String,
+    suffix: String,
+}
+
+fn extract_sectnum_config(dir: &Directive) -> SectnumConfig {
+    let find = |k: &str| {
+        dir.data
+            .options
+            .iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, v)| v.as_str())
+    };
+    let depth = find("depth").and_then(|v| v.trim().parse::<usize>().ok());
+    let start = find("start")
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .unwrap_or(1);
+    let prefix = find("prefix").unwrap_or("").to_owned();
+    let suffix = find("suffix").unwrap_or("").to_owned();
+    SectnumConfig {
+        depth,
+        start,
+        prefix,
+        suffix,
+    }
+}
+
+fn apply_sectnum(document: &mut markdown_it::document::Document, cfg: &SectnumConfig) {
+    let mut heading_ids: Vec<(NodeId, u8)> = Vec::new();
+    document.walk(document.root(), |id| {
+        if let Some(h) = document.value::<Heading>(id) {
+            heading_ids.push((id, h.level));
+        }
+    });
+    if heading_ids.is_empty() {
+        return;
+    }
+
+    let min_level = heading_ids.iter().map(|&(_, lvl)| lvl).min().unwrap_or(1);
+    let mut counters: Vec<usize> = Vec::new();
+
+    for (heading_id, level) in heading_ids {
+        let depth_idx = usize::from(level.saturating_sub(min_level));
+        if let Some(max_depth) = cfg.depth
+            && depth_idx + 1 > max_depth
+        {
+            continue;
+        }
+        if counters.len() > depth_idx + 1 {
+            counters.truncate(depth_idx + 1);
+        }
+        while counters.len() < depth_idx {
+            counters.push(1);
+        }
+        if counters.len() == depth_idx {
+            let init = if depth_idx == 0 { cfg.start } else { 1 };
+            counters.push(init);
+        } else {
+            counters[depth_idx] += 1;
+        }
+
+        let joined = counters
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(".");
+        let text = format!("{}{}{} ", cfg.prefix, joined, cfg.suffix);
+        let num_node = document.create_node(SectionNumber { text });
+        if let Some(&first_child) = document.children(heading_id).first() {
+            document.insert_before(first_child, num_node);
+        } else {
+            document.push_child(heading_id, num_node);
+        }
+    }
+}
 
 /// Core rule that folds flat headings into nested `<section>` nodes and registers
 /// implicit heading targets.
@@ -120,6 +198,22 @@ impl CoreRule for SectionFolder {
             for (title, fragment) in implicit_targets {
                 targets.define_implicit(&title, fragment);
             }
+        }
+
+        // Handle `.. sectnum::` / `.. section-numbering::` directives anywhere in the document.
+        let mut sectnum_nodes: Vec<(NodeId, SectnumConfig)> = Vec::new();
+        state.document.walk(root, |id| {
+            if let Some(dir) = state.document.value::<Directive>(id)
+                && matches!(dir.data.name.as_str(), "sectnum" | "section-numbering")
+            {
+                sectnum_nodes.push((id, extract_sectnum_config(dir)));
+            }
+        });
+        if let Some((_, cfg)) = sectnum_nodes.last() {
+            apply_sectnum(state.document, cfg);
+        }
+        for (id, _) in sectnum_nodes {
+            state.document.remove_node(id);
         }
     }
 }

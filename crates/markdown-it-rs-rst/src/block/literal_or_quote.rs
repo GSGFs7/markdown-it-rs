@@ -170,7 +170,7 @@ fn take_pending_literal(state: &mut BlockState<'_>, start: usize) -> bool {
         .is_some()
 }
 
-fn strip_attribution_prefix(line: &str) -> Option<&str> {
+pub(crate) fn strip_attribution_prefix(line: &str) -> Option<&str> {
     let rest = if let Some(after) = line.strip_prefix('\u{2014}') {
         after
     } else if let Some(after) = line.strip_prefix("---") {
