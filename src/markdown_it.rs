@@ -155,6 +155,9 @@ impl MarkdownIt {
     ///
     /// NUL is replaced with U+FFFD first, so [`Document::source`] and byte source
     /// maps refer to the normalized text.
+    /// Reference links and images share a budget for expanded destination and
+    /// title bytes. The limit is the normalized source length or 100,000 bytes,
+    /// whichever is greater. A reference that would exceed it is left unresolved.
     ///
     /// At low `max_nesting` values links and images may remain literal; a zero
     /// limit stops block parsing.
@@ -184,6 +187,7 @@ impl MarkdownIt {
     /// Executes inline parsing and all non-block core rules (such as emphasis
     /// cleanup, smartquotes, linkify, typographer, and custom transforms).
     /// NUL bytes are replaced with U+FFFD first.
+    /// Reference expansion uses the same budget as [`Self::parse`].
     ///
     /// ```
     /// use markdown_it::MarkdownIt;

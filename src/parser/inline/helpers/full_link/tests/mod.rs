@@ -1,4 +1,4 @@
-use super::reference::ParseLinkResult;
+use super::reference::LinkTarget;
 use super::target::{InlineLinkTarget, scan_inline_link_target, skip_link_spaces};
 use super::*;
 use crate::MarkdownIt;
@@ -14,21 +14,43 @@ fn add_prefix<const PREFIX: char, const ENABLE_NESTED: bool>(
     add_prefix_with_options::<PREFIX, ENABLE_NESTED>(md, LinkOptions::default(), factory);
 }
 
+struct ResolvedTestCandidate {
+    label_start: usize,
+    label_end: usize,
+    href: Option<String>,
+    title: Option<String>,
+    end: usize,
+}
+
 fn scan_link_candidate(
     context: &mut InlineState<'_>,
     pos: usize,
     enable_nested: bool,
     references: Option<&ReferenceMap>,
     fallback: InlineTargetFallback,
-) -> Option<ParseLinkResult> {
-    super::scan::scan_candidate(
+) -> Option<ResolvedTestCandidate> {
+    let candidate = super::scan::scan_candidate(
         context,
         pos,
         enable_nested,
         fallback,
         references,
         super::scan::ScanRetention::Label,
-    )
+    )?;
+    let (href, title) = match candidate.target {
+        LinkTarget::Inline { href, title } => (href, title),
+        LinkTarget::Reference(label) => {
+            let (href, title) = references?.get(&context.src[label])?;
+            (Some(href.to_owned()), title.map(str::to_owned))
+        }
+    };
+    Some(ResolvedTestCandidate {
+        label_start: candidate.label_start,
+        label_end: candidate.label_end,
+        href,
+        title,
+        end: candidate.end,
+    })
 }
 
 // Register both brackets so the built-in text classifier stops at them.

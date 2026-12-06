@@ -2,6 +2,38 @@ use markdown_it::MarkdownIt;
 use markdown_it::presets::Preset;
 
 #[test]
+fn reference_expansion_budget_is_shared_by_links_and_images_across_blocks() {
+    // Each use of the reference expands to exactly 25,000 bytes.
+    let title = "文".repeat(8_333);
+    // The first image is probed by the enclosing link before it is emitted.
+    let src = format!(
+        "[ref]: / \"{title}\"\n\n[![first][ref]][ref]\n\n[third][ref]\n\n![fourth][ref]\n\n[over][ref]\n\n![over][ref]\n\n[inline](/)\n",
+    );
+    assert!(src.len() < 100_000);
+
+    for preset in [Preset::MarkdownItDefault, Preset::CommonMark] {
+        let md = MarkdownIt::with_preset(preset);
+        let html = md.render(&src);
+        assert_eq!(html.matches(&format!("title=\"{title}\"")).count(), 4);
+        assert_eq!(html.matches("<img ").count(), 2);
+        assert!(html.contains("<p>[over][ref]</p>\n<p>![over][ref]</p>\n"));
+        assert!(html.ends_with("<p><a href=\"/\">inline</a></p>\n"));
+    }
+}
+
+#[test]
+fn reference_expansion_budget_grows_with_source_length() {
+    let title = "x".repeat(37_499);
+    let padding = "a".repeat(75_000);
+    let src = format!("[r]: / \"{title}\"\n[s]: /s\n\n{padding}\n\n[r] [r] [r] [r] [s]");
+    assert!((112_500..150_000).contains(&src.len()));
+
+    let html = MarkdownIt::new().render(&src);
+    assert_eq!(html.matches("<a href=\"/\"").count(), 3);
+    assert!(html.ends_with("</a> [r] <a href=\"/s\">s</a></p>\n"));
+}
+
+#[test]
 fn reference_title_requires_whitespace_after_destination() {
     let mut md = MarkdownIt::with_preset(Preset::MarkdownItDefault);
     md.render_options.breaks = true;
@@ -62,6 +94,7 @@ fn adjacent_multiline_title_in_blockquote_remains_visible() {
         );
     }
 }
+
 #[test]
 fn explicit_reference_label_can_contain_a_resolved_link() {
     let md = markdown_it::MarkdownIt::new();

@@ -9,7 +9,7 @@
 //! dispatcher cannot re-enter this module.
 
 use super::config::InlineTargetFallback;
-use super::reference::ParseLinkResult;
+use super::reference::{LinkTarget, ParseLinkResult};
 use super::target::{LinkTargetScan, scan_link_target};
 use crate::parser::inline::{InlineState, RuleSet};
 use crate::reference::ReferenceMap;
@@ -19,8 +19,7 @@ pub(crate) struct Candidate {
     label_start: usize,
     label_end: usize,
     end: usize,
-    href: Option<String>,
-    title: Option<String>,
+    target: LinkTarget,
 }
 
 #[derive(Debug, Clone)]
@@ -617,8 +616,10 @@ fn scan_candidate_abs_inner(
                 label_start,
                 label_end: close,
                 end: target.end,
-                href: target.href,
-                title: target.title,
+                target: LinkTarget::Inline {
+                    href: target.href,
+                    title: target.title,
+                },
             }),
             link_level,
             special_scan_disabled,
@@ -649,11 +650,9 @@ fn scan_candidate_abs_inner(
             let (label, end, link_level, special_scan_disabled) = match explicit {
                 Some((reference_close, reference)) => {
                     let label = if reference_close == resume + 1 {
-                        let source = state.src.as_ref();
-                        &source[label_start..close]
+                        label_start..close
                     } else {
-                        let source = state.src.as_ref();
-                        &source[resume + 1..reference_close]
+                        resume + 1..reference_close
                     };
                     (
                         label,
@@ -662,27 +661,23 @@ fn scan_candidate_abs_inner(
                         reference.special_scan_disabled,
                     )
                 }
-                None => {
-                    let source = state.src.as_ref();
-                    (
-                        &source[label_start..close],
-                        close + 1,
-                        link_level,
-                        special_scan_disabled,
-                    )
-                }
+                None => (
+                    label_start..close,
+                    close + 1,
+                    link_level,
+                    special_scan_disabled,
+                ),
             };
 
-            let Some((href, title)) = references.get(label) else {
+            if references.get(&state.src[label.clone()]).is_none() {
                 return fail(link_level, special_scan_disabled);
-            };
+            }
             Outcome {
                 candidate: Some(Candidate {
                     label_start,
                     label_end: close,
                     end,
-                    href: Some(href.to_owned()),
-                    title: title.map(str::to_owned),
+                    target: LinkTarget::Reference(label),
                 }),
                 link_level,
                 special_scan_disabled,
@@ -968,8 +963,7 @@ pub(super) fn scan_candidate(
     outcome.candidate.map(|candidate| ParseLinkResult {
         label_start: candidate.label_start - base,
         label_end: candidate.label_end - base,
-        href: candidate.href,
-        title: candidate.title,
+        target: candidate.target,
         end: candidate.end - base,
     })
 }

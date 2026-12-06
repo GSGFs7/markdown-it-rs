@@ -5,6 +5,7 @@ use super::config::{
     LinkOptions,
     MarkdownLinkLabel,
 };
+use super::reference::LinkTarget;
 use super::scan::{ScanRetention, scan_candidate};
 use crate::document::{Document, NodeId};
 use crate::parser::inline::InlineState;
@@ -46,8 +47,18 @@ pub(super) fn link_run(
         references,
         ScanRetention::None,
     )?;
-    // We found the end of the link and know for a fact it's a valid link;
-    // all that's left to do is to parse the label contents as inline children.
+    // Reserve the reference payload before copying it or parsing the label.
+    // Nested sessions share the same document budget.
+    let (href, title, reserved) = match candidate.target {
+        LinkTarget::Inline { href, title } => (href, title, 0),
+        LinkTarget::Reference(label) => {
+            let (href, title) = references?.get(&state.src[label])?;
+            let bytes = href.len().saturating_add(title.map_or(0, str::len));
+            state.document.reserve_reference_bytes(bytes)?;
+            (Some(href.to_owned()), title.map(str::to_owned), bytes)
+        }
+    };
+
     let label_range = candidate.label_start..candidate.label_end;
     // Parse the label directly (extensions survive) before allocating the node.
     let children = match options.label_context {
@@ -73,10 +84,14 @@ pub(super) fn link_run(
                 },
             )
         }
-    }?;
+    };
+    let Some(children) = children else {
+        state.document.restore_reference_bytes(reserved);
+        return None;
+    };
     let label_source = (options.label_context == LabelContext::Independent)
         .then(|| IndependentLabelSource(state.remaining()[label_range].to_owned()));
-    let node = factory(state.document, candidate.href, candidate.title);
+    let node = factory(state.document, href, title);
     if let Some(source) = label_source {
         state.document.node_mut(node).ext_mut().insert(source);
     }

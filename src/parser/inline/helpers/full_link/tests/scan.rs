@@ -332,7 +332,10 @@ fn flat_outer_link_avoids_initializing_scan_limit_cache() {
         ScanRetention::None,
     )
     .unwrap();
-    assert_eq!(candidate.href.as_deref(), Some("https://example.test"));
+    assert!(matches!(
+        candidate.target,
+        LinkTarget::Inline { href: Some(href), .. } if href == "https://example.test"
+    ));
     assert!(state.scan_limit_cache_if_init().is_none());
 }
 
@@ -547,6 +550,9 @@ fn outer_scan_can_reuse_a_retained_nested_candidate() {
         ScanRetention::None,
     )
     .unwrap();
-    assert_eq!(candidate.href.as_deref(), Some("inner"));
+    assert!(matches!(
+        candidate.target,
+        LinkTarget::Inline { href: Some(href), .. } if href == "inner"
+    ));
     assert_eq!(candidate.end, "[x](inner)".len());
 }

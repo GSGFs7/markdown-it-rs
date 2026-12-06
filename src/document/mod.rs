@@ -41,6 +41,8 @@ pub struct Document {
     source: Arc<str>,
     arena: Arena<Node>,
     root: NodeId,
+    // Shared by all inline sessions, including those parsing separate blocks.
+    remaining_reference_bytes: usize,
     /// Candidate parents that may require fragment cleanup (empty `Text` or
     /// adjacent `Text` children). Present only before cleanup.
     dirty_cleanup_parents: Option<Vec<NodeId>>,
@@ -62,6 +64,7 @@ impl Document {
     /// assert_eq!(document.parent(text), Some(document.root()));
     /// ```
     pub fn new<T: NodeValue>(source: impl Into<Arc<str>>, value: T) -> Self {
+        let source = source.into();
         let mut arena = Arena::new();
         let root = arena.insert_with(|id| Node {
             id,
@@ -70,11 +73,21 @@ impl Document {
             data: self::data::NodeData::new(value),
         });
         Self {
-            source: source.into(),
+            remaining_reference_bytes: source.len().max(100_000),
+            source,
             arena,
             root,
             dirty_cleanup_parents: None,
         }
+    }
+
+    pub(crate) fn reserve_reference_bytes(&mut self, bytes: usize) -> Option<()> {
+        self.remaining_reference_bytes = self.remaining_reference_bytes.checked_sub(bytes)?;
+        Some(())
+    }
+
+    pub(crate) fn restore_reference_bytes(&mut self, bytes: usize) {
+        self.remaining_reference_bytes += bytes;
     }
 
     /// Allocate a detached node. Attach it with `push_child` before exposing the document.
