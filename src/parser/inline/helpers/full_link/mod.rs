@@ -13,12 +13,14 @@ use crate::MarkdownIt;
 use crate::document::{Document, NodeId};
 use crate::parser::inline::{InlineRule, InlineState};
 
+mod cache;
 mod candidate;
 mod config;
 mod reference;
 mod scan;
 mod target;
 
+pub(crate) use self::cache::LinkScanCache;
 use self::candidate::{link_check, link_run};
 use self::config::LinkCfg;
 #[cfg(feature = "linkify")]
@@ -29,7 +31,6 @@ pub(crate) use self::config::{
     LabelContext,
     LinkOptions,
 };
-pub(crate) use self::scan::LinkScanCache;
 pub(crate) use self::target::{ParseLinkFragmentResult, parse_link_destination_cow};
 
 /// Register a link rule with an arena node factory.

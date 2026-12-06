@@ -2210,6 +2210,33 @@ fn deeply_nested_blockquotes_parse_and_render_on_small_thread_stack() {
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
+fn deeply_nested_images_and_links_parse_on_small_thread_stack() {
+    const DEPTH: usize = 256;
+    let images = format!("{}leaf{}", "![".repeat(DEPTH), "](u)".repeat(DEPTH));
+    let links = format!("{}leaf{}", "[".repeat(DEPTH), "](u)".repeat(DEPTH));
+    let (img_html, link_html) = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let mut md = MarkdownIt::new();
+            md.max_nesting = DEPTH as u32 + 16;
+            (md.render(&images), md.render(&links))
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(img_html, "<p><img src=\"u\" alt=\"leaf\"></p>\n");
+    assert_eq!(
+        link_html,
+        format!(
+            "<p>{}<a href=\"u\">leaf</a>{}</p>\n",
+            "[".repeat(DEPTH - 1),
+            "](u)".repeat(DEPTH - 1)
+        )
+    );
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
 fn deeply_nested_directives_render_on_small_thread_stack() {
     use markdown_it::plugins::directives::{self, DirectiveKind, DirectiveNode, DirectiveRenderer};
 
