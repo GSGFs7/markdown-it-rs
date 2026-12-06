@@ -605,11 +605,15 @@ impl<'a> InlineState<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn flush_text(&mut self) {
-        let Some((start, end)) = self.pending_text.take() else {
-            return;
-        };
+        if let Some((start, end)) = self.pending_text.take() {
+            self.flush_text_range(start, end);
+        }
+    }
 
+    #[inline(never)]
+    fn flush_text_range(&mut self, start: usize, end: usize) {
         let text = self
             .document
             .create_node(Text::new(self.src[start..end].to_owned()));

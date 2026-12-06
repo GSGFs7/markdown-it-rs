@@ -149,20 +149,55 @@ fn write_html_attr_group<'a>(
     }
 }
 
+#[inline]
 pub(crate) fn write_html_open(output: &mut Writer, tag: &str, attrs: &[HtmlAttribute]) {
+    if attrs.is_empty() {
+        output.write_char('<');
+        output.write_str(tag);
+        output.write_char('>');
+    } else {
+        write_html_open_with_attrs(output, tag, attrs);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn write_html_open_with_attrs(output: &mut Writer, tag: &str, attrs: &[HtmlAttribute]) {
     output.write_char('<');
     output.write_str(tag);
     write_html_attrs(output, attrs);
     output.write_char('>');
 }
 
+#[inline]
 pub(crate) fn write_html_close(output: &mut Writer, tag: &str) {
     output.write_str("</");
     output.write_str(tag);
     output.write_char('>');
 }
 
+#[inline]
 pub(crate) fn write_html_self_close(
+    output: &mut Writer,
+    tag: &str,
+    attrs: &[HtmlAttribute],
+    xhtml: bool,
+) {
+    if attrs.is_empty() {
+        output.write_char('<');
+        output.write_str(tag);
+        if xhtml {
+            output.write_str(" /");
+        }
+        output.write_char('>');
+    } else {
+        write_html_self_close_with_attrs(output, tag, attrs, xhtml);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn write_html_self_close_with_attrs(
     output: &mut Writer,
     tag: &str,
     attrs: &[HtmlAttribute],
@@ -177,6 +212,7 @@ pub(crate) fn write_html_self_close(
     output.write_char('>');
 }
 
+#[inline]
 pub(crate) fn write_html_text(output: &mut Writer, value: &str) {
     output.write_escaped_html(value);
 }

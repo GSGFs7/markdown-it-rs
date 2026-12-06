@@ -61,22 +61,15 @@ impl Document {
     /// `attrs_mut`, `ext_mut`) keep `NonEmptyText`.
     #[inline]
     #[track_caller]
-    pub(super) fn note_node_mut_for_cleanup(&mut self, id: NodeId) {
-        let attached_text_parent = match self.arena.get_mut(id) {
-            Some(node) if node.data.is_text_kind() => {
-                if let Some(parent) = node.parent {
-                    node.data.fragment_state = FragmentState::EmptyOrEditedText;
-                    Some(parent)
-                } else {
-                    None
-                }
-            }
-            Some(_) => None,
-            None => panic!("invalid or stale node ID: {id:?}"),
-        };
-        if let Some(parent) = attached_text_parent {
-            self.mark_cleanup_dirty_cold(parent);
+    pub(super) fn note_node_mut_for_cleanup(&mut self, id: NodeId) -> Option<NodeId> {
+        let node = self.node_mut_untracked(id);
+        if node.data.is_text_kind()
+            && let Some(parent) = node.parent
+        {
+            node.data.fragment_state = FragmentState::EmptyOrEditedText;
+            return Some(parent);
         }
+        None
     }
 
     /// Update dirty-parent tracking just before appending a child with `child_state`.
@@ -164,7 +157,8 @@ impl Document {
     }
 
     #[cold]
-    fn mark_cleanup_dirty_cold(&mut self, parent: NodeId) {
+    #[inline(never)]
+    pub(super) fn mark_cleanup_dirty_cold(&mut self, parent: NodeId) {
         self.mark_cleanup_dirty(parent);
     }
 

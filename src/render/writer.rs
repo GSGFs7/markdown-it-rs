@@ -20,6 +20,7 @@ impl Writer {
         Self::default()
     }
 
+    #[inline]
     pub(super) fn cr(&mut self) {
         if !self.output.is_empty() && !self.output.ends_with('\n') {
             self.output.push('\n');
@@ -31,11 +32,13 @@ impl Writer {
     }
 
     /// Append a string to the output buffer.
+    #[inline]
     pub fn write_str(&mut self, value: &str) {
         self.output.push_str(value);
     }
 
     /// Append a char to the output buffer.
+    #[inline]
     pub fn write_char(&mut self, value: char) {
         self.output.push(value);
     }

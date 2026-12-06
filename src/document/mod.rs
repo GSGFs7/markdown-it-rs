@@ -41,6 +41,7 @@ pub struct Document {
     source: Arc<str>,
     arena: Arena<Node>,
     root: NodeId,
+    // TODO: other limit
     // Shared by all inline sessions, including those parsing separate blocks.
     remaining_reference_bytes: usize,
     /// Candidate parents that may require fragment cleanup (empty `Text` or
@@ -130,11 +131,12 @@ impl Document {
     /// # Panics
     ///
     /// Panics if `id` is invalid or stale.
+    #[inline]
     #[track_caller]
     pub fn node(&self, id: NodeId) -> &Node {
         match self.arena.get(id) {
             Some(node) => node,
-            None => panic!("invalid or stale node ID: {id:?}"),
+            None => invalid_node_id(id),
         }
     }
 
@@ -143,10 +145,13 @@ impl Document {
     /// # Panics
     ///
     /// Panics if `id` is invalid or stale.
+    #[inline]
     #[track_caller]
     pub fn node_mut(&mut self, id: NodeId) -> &mut Node {
         if self.is_tracking_cleanup() {
-            self.note_node_mut_for_cleanup(id);
+            if let Some(parent) = self.note_node_mut_for_cleanup(id) {
+                self.mark_cleanup_dirty_cold(parent);
+            }
         }
         self.node_mut_untracked(id)
     }
@@ -160,7 +165,7 @@ impl Document {
     fn node_mut_untracked(&mut self, id: NodeId) -> &mut Node {
         match self.arena.get_mut(id) {
             Some(node) => node,
-            None => panic!("invalid or stale node ID: {id:?}"),
+            None => invalid_node_id(id),
         }
     }
 
@@ -203,6 +208,7 @@ impl Document {
     /// # Panics
     ///
     /// Panics if `id` is invalid or stale.
+    #[inline]
     #[track_caller]
     pub fn parent(&self, id: NodeId) -> Option<NodeId> {
         self.node(id).parent()
@@ -213,6 +219,7 @@ impl Document {
     /// # Panics
     ///
     /// Panics if `id` is invalid or stale.
+    #[inline]
     #[track_caller]
     pub fn children(&self, id: NodeId) -> &[NodeId] {
         self.node(id).children()
@@ -366,6 +373,13 @@ impl Document {
     pub(crate) fn trim_unused_tail(&mut self) {
         self.arena.trim_unused_tail();
     }
+}
+
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn invalid_node_id(id: NodeId) -> ! {
+    panic!("invalid or stale node ID: {id:?}")
 }
 
 #[cfg(test)]
