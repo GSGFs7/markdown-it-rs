@@ -4,8 +4,8 @@
 //! `<div class="math-block">`. Without the `katex` feature, the raw TeX source is
 //! HTML-escaped verbatim (suitable for client-side KaTeX/MathJax).
 //!
-//! With the `katex` feature enabled, HTML rendering uses `katex-rs` 0.3 (tracking
-//! KaTeX 0.18.5); pages displaying this HTML must load matching KaTeX CSS and fonts.
+//! With the `katex` feature enabled, HTML rendering uses `katex-rs` 0.4 (tracking
+//! KaTeX 0.19.1); pages displaying this HTML must load matching KaTeX CSS and fonts.
 //!
 //! ```rust
 //! let mut md = markdown_it::MarkdownIt::empty();
@@ -292,9 +292,10 @@ impl MathRenderer {
         write_html_text(output, tex);
         #[cfg(feature = "katex")]
         {
-            let ctx = katex::KatexContext::default();
+            static KATEX_CONTEXT: std::sync::LazyLock<katex::KatexContext> =
+                std::sync::LazyLock::new(katex::KatexContext::default);
             let setting = katex::Settings::builder().display_mode(self.block).build();
-            match katex::render_to_string(&ctx, tex, &setting) {
+            match katex::render_to_string(&KATEX_CONTEXT, tex, &setting) {
                 Ok(html) => output.write_str(&html),
                 Err(_) => write_html_text(output, tex),
             }

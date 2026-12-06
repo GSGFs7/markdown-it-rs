@@ -11,18 +11,21 @@ permissions: read-all
 jobs:
   test:
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        rust:
-          - nightly
+    env:
+      CARGO_NET_RETRY: "3"
 
     steps:
       - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
       - uses: dtolnay/rust-toolchain@nightly
       - name: Resolve minimum dependency versions
-        run: cargo +nightly -Z minimal-versions update
+        run: |
+          cargo +nightly -Z minimal-versions update
+          # `syntect 5.3.0` specifies `flate2 = "^1.0"`, whose `1.0.0` pulls
+          # `miniz-sys 0.1.7 -> gcc 0.3.3` (which fails on `#![feature(convert)]`).
+          # Bump only the broken transitive `flate2` crate in the ephemeral lockfile.
+          cargo +stable update -p flate2
       - name: Test minimum dependency versions on a single thread
-        run: cargo +nightly test --locked --no-default-features --features linkify -- --test-threads=1
+        run: cargo +stable test --locked --no-default-features --features linkify -- --test-threads=1
       - name: Test minimum dependency versions with all features
-        run: cargo +nightly test --locked --all-features -- --test-threads=1
+        run: cargo +stable test --locked --all-features -- --test-threads=1
