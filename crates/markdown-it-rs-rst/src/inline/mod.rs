@@ -35,7 +35,8 @@ pub(crate) fn is_valid_start_before(ch: Option<char>) -> bool {
                         | '\u{00A1}' // ¡
                         | '\u{00AB}' // «
                         | '\u{00BF}' // ¿
-                        | '\u{2010}'..='\u{2015}' // hyphens & dashes
+                        | '\u{2010}'
+                        ..='\u{2015}' // hyphens & dashes
                         | '\u{2018}' // ‘
                         | '\u{201A}' // ‚
                         | '\u{201C}' // “
@@ -92,7 +93,8 @@ pub(crate) fn is_valid_end_after(ch: Option<char>) -> bool {
                         | '"'
                         | '\u{00B7}' // ·
                         | '\u{00BB}' // »
-                        | '\u{2010}'..='\u{2015}' // hyphens & dashes
+                        | '\u{2010}'
+                        ..='\u{2015}' // hyphens & dashes
                         | '\u{2019}' // ’
                         | '\u{201D}' // ”
                         | '\u{2026}' // …

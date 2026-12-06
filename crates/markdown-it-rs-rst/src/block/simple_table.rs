@@ -37,7 +37,10 @@ fn parse_simple_border(line: &str) -> Option<Vec<(usize, usize)>> {
 
 /// Parse a column-span underline (`------------  ------`) inside a simple table,
 /// mapping each dash group to `(start_col, end_col, colspan)` aligned with `base`.
-fn parse_simple_span_line(line: &str, base: &[(usize, usize)]) -> Option<Vec<(usize, usize, usize)>> {
+fn parse_simple_span_line(
+    line: &str,
+    base: &[(usize, usize)],
+) -> Option<Vec<(usize, usize, usize)>> {
     let trimmed = line.trim_end();
     if trimmed.is_empty()
         || !trimmed.contains('-')
@@ -211,8 +214,7 @@ fn scan_simple_table(state: &BlockState<'_>) -> Option<ParsedSimpleTable> {
             && state.line_indent(cursor + 1) == 0
             && let Some(merged) = parse_simple_span_line(state.get_line(cursor + 1), &spans)
         {
-            let span_bounds: Vec<(usize, usize)> =
-                merged.iter().map(|&(s, e, _)| (s, e)).collect();
+            let span_bounds: Vec<(usize, usize)> = merged.iter().map(|&(s, e, _)| (s, e)).collect();
             let slices = slice_simple_row(&full_line, &span_bounds);
             let row = slices
                 .into_iter()

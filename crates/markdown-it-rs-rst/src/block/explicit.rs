@@ -323,14 +323,7 @@ impl NodeRenderer<Directive> for DirectiveHtmlRenderer {
                     .cloned()
                     .collect();
                 let src = directive.data.argument.trim();
-                render_image_html(
-                    output,
-                    src,
-                    &img_opts,
-                    src,
-                    &[],
-                    context,
-                );
+                render_image_html(output, src, &img_opts, src, &[], context);
                 context.cr(output);
                 if !node.children().is_empty() {
                     output.write_str("<figcaption>");
@@ -997,7 +990,14 @@ impl BlockRule for ExplicitMarkupScanner {
                 && matches!(name.as_str(), "epigraph" | "highlights" | "pull-quote")
                 && cursor < end
             {
-                tokenize_quote_body_with_attribution(state, node, cursor, end, min_indent, body_indent);
+                tokenize_quote_body_with_attribution(
+                    state,
+                    node,
+                    cursor,
+                    end,
+                    min_indent,
+                    body_indent,
+                );
             } else if !raw_mode && cursor < end {
                 let _ = state.tokenize_nested_range_with_indent(node, cursor..end, body_indent);
             }
@@ -1227,10 +1227,10 @@ fn unwrap_table_directive(
     if let Some((_, align)) = options.iter().find(|(k, _)| k == "align") {
         let align = align.trim();
         if !align.is_empty() {
-            document
-                .node_mut(table)
-                .attrs_mut()
-                .push(("class".into(), format!("align-{}", align.to_ascii_lowercase())));
+            document.node_mut(table).attrs_mut().push((
+                "class".into(),
+                format!("align-{}", align.to_ascii_lowercase()),
+            ));
         }
     }
     document.discard_node(directive_node);

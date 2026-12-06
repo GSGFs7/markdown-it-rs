@@ -1056,9 +1056,11 @@ Raw: :raw-html:`<span>ok</span>`.
         assert!(safe_html.contains("<abbr>Dr.</abbr>"));
         assert!(safe_html.contains("<abbr>HTML</abbr>"));
         assert!(safe_html.contains("<a href=\"https://peps.python.org/pep-0008\">PEP 8</a>"));
-        assert!(safe_html.contains(
-            "<a href=\"https://tools.ietf.org/html/rfc2822.html#sec-3\">RFC 2822</a>"
-        ));
+        assert!(
+            safe_html.contains(
+                "<a href=\"https://tools.ietf.org/html/rfc2822.html#sec-3\">RFC 2822</a>"
+            )
+        );
         assert!(!safe_html.contains("<span>ok</span>"));
 
         let opts = RstOptions {
@@ -1114,7 +1116,9 @@ See `the note <my-note_>`_ and `the table <my-table_>`_.
         assert!(html.contains("<a href=\"#my-table\">the table</a>"));
         assert!(html.contains("id=\"my-note\""));
         assert!(html.contains("class=\"admonition note highlight\""));
-        assert!(html.contains("<table class=\"align-center\" id=\"my-table\">\n<caption>Summary</caption>"));
+        assert!(html.contains(
+            "<table class=\"align-center\" id=\"my-table\">\n<caption>Summary</caption>"
+        ));
         assert!(html.contains("<p class=\"rubric\"><em>Informal</em> Heading</p>"));
         assert!(html.contains("<blockquote class=\"epigraph\">\n<p>Stay hungry.</p>\n<p class=\"attribution\">\u{2014}Steve</p>\n</blockquote>"));
         assert!(html.contains("<div class=\"compound\">\n<p>First paragraph.</p>\n</div>"));
@@ -1174,7 +1178,11 @@ Contact user@example.org or visit `our site <Home_>`_.
         let html = md.render(src);
         assert!(html.contains("<a href=\"mailto:user@example.org\">user@example.org</a>"));
         assert!(html.contains("<a href=\"https://example.org/\">our site</a>"));
-        assert!(html.contains("请看「<em>重点</em>」、（<strong>注意</strong>）与《<code>代码</code>》。"));
+        assert!(
+            html.contains(
+                "请看「<em>重点</em>」、（<strong>注意</strong>）与《<code>代码</code>》。"
+            )
+        );
     }
 
     #[test]
@@ -1205,7 +1213,9 @@ a |mdash| b
         assert!(html.contains("<th colspan=\"2\">\n<p>Inputs</p>\n</th>"));
         assert!(html.contains("<th>\n<p>Output</p>\n</th>"));
         assert!(html.contains("<p>a\u{2014}b</p>"));
-        assert!(html.contains("<thead>\n<tr>\n<th>\n<p>Col1</p>\n</th>\n<th>\n<p>Col2</p>\n</th>\n</tr>\n</thead>"));
+        assert!(html.contains(
+            "<thead>\n<tr>\n<th>\n<p>Col1</p>\n</th>\n<th>\n<p>Col2</p>\n</th>\n</tr>\n</thead>"
+        ));
         assert!(html.contains("<td>\n<p>v1;a</p>\n</td>"));
     }
 

@@ -403,7 +403,8 @@ impl BlockRule for ListScanner {
             };
             if next < state.line_max()
                 && state.line_indent(next) == 0
-                && let Some(next_match) = parse_list_marker_with(state.get_line(next), expected_enum)
+                && let Some(next_match) =
+                    parse_list_marker_with(state.get_line(next), expected_enum)
                 && compatible_kind(base_kind, next_match.kind)
             {
                 cursor = next;

@@ -46,13 +46,7 @@ impl NodeRenderer<InlineImage> for InlineImageHtmlRenderer {
 struct InlineImageTextRenderer;
 
 impl NodeRenderer<InlineImage> for InlineImageTextRenderer {
-    fn render(
-        &self,
-        _: &Node,
-        img: &InlineImage,
-        _: &mut RenderContext<'_>,
-        output: &mut Writer,
-    ) {
+    fn render(&self, _: &Node, img: &InlineImage, _: &mut RenderContext<'_>, output: &mut Writer) {
         let alt = img
             .options
             .iter()
