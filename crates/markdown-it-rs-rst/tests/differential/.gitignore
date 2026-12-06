@@ -1,2 +1,5 @@
 /failures/
 /__pycache__/
+/.venv/
+/corpus/
+/reports/

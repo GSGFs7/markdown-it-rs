@@ -1,0 +1,125 @@
+{
+  "pypi_readmes": {
+    "Cython": {
+      "sha256": "7ca65a976acfd05eeaa57dafa35aef6a4ef22c25d6c5d1353b0c8de6f94e10f9",
+      "version": "3.3.2"
+    },
+    "Flask": null,
+    "Jinja2": null,
+    "MarkupSafe": null,
+    "Pygments": {
+      "sha256": "9f88117acb26e98951730cef49f1d4558617a9a666f949c4c430a3459c45f510",
+      "version": "2.21.0"
+    },
+    "SQLAlchemy": {
+      "sha256": "326efb4f98f6ff5222da0653e9fcf115e22d92e5c3e8bda5823e4daa9e901a9c",
+      "version": "2.1.10"
+    },
+    "Sphinx": {
+      "sha256": "79947f7b8e156509b9fe413d9bb7b1071f188bf8874c01b561efe422d160439b",
+      "version": "9.2.0"
+    },
+    "Werkzeug": null,
+    "alabaster": {
+      "sha256": "5b517a93fc3044e4335392bf49072d7e24d052fffa18d76187399ca4e1a9b1e9",
+      "version": "1.0.0"
+    },
+    "attrs": null,
+    "babel": {
+      "sha256": "9cba869c1b0556fef7f7b6caa9d873ce388f1e0384a948389ecdc1627e637887",
+      "version": "2.19.0"
+    },
+    "celery": null,
+    "click": null,
+    "coverage": {
+      "sha256": "49318153aabd36fc312ac857de8fd04a4e7e33d0cc76cc6dcc55e54283358f51",
+      "version": "7.18.0"
+    },
+    "cryptography": {
+      "sha256": "d5a40c344e1ee536fff7f633f945d4c75c108e81f88d0c7ad00caf28aee2ea1b",
+      "version": "51.0.1"
+    },
+    "docutils": {
+      "sha256": "482f6150c8f158a82dca242920cbb883c25082a4f5f501f741fbbc171c6270d4",
+      "version": "0.23.1"
+    },
+    "kombu": {
+      "sha256": "92ba2188b4f80f88aa01c27b1c23a4f5dddf0a82f0d18aa55ecee4a3df3f587d",
+      "version": "5.7.0"
+    },
+    "lxml": null,
+    "matplotlib": null,
+    "mock": null,
+    "nose": null,
+    "numpy": null,
+    "pandas": null,
+    "paramiko": {
+      "sha256": "a446eb849ec5200cc8eec5536d0d09ffc4d7ad8b50a815299e3e2f9e4309c4e4",
+      "version": "5.1.0"
+    },
+    "pip": {
+      "sha256": "7adc6822588c740e8b0d227e0cc60dcf339c37ebef3c6e41479d9124bfbab550",
+      "version": "26.3"
+    },
+    "psutil": {
+      "sha256": "df8467a705a176821c6efde6be58f0881a02fea18ed2172e40af897e875bd327",
+      "version": "7.2.2"
+    },
+    "pyOpenSSL": null,
+    "pyparsing": {
+      "sha256": "d99d2f46e308fc048bff6eaf6a87307fa5f4ea61e1d9c659a72f460b381a84f1",
+      "version": "3.3.3"
+    },
+    "pytest": {
+      "sha256": "37c713f12b48774c77c40accfe3a6a28c25d7e763c9c5e34266261cf738713b5",
+      "version": "9.2.0"
+    },
+    "python-dateutil": {
+      "sha256": "be8859750b2db754cbdec630f8cf1ac85725fbc9ec49bf1bd5f8bdfcd7db0cb1",
+      "version": "4.0.0"
+    },
+    "pytz": null,
+    "requests": null,
+    "scikit-learn": {
+      "sha256": "42f55d9c11bc9003a0e0c7dda6380dc4b85a2fd1f09701c6be9689f36ba8675c",
+      "version": "1.9.1"
+    },
+    "scipy": {
+      "sha256": "4fe965fa12b6c7856b31b730091f4039080c00ae7a8098bf74b3b650c53f3335",
+      "version": "1.18.1"
+    },
+    "setuptools": {
+      "sha256": "ad1ff105e33ae4fb40a17c3def92e7b63c1f7dc090eca8a41e388d96c010f20c",
+      "version": "84.2.1"
+    },
+    "simplejson": null,
+    "six": null,
+    "sphinx-rtd-theme": null,
+    "tornado": {
+      "sha256": "321b7ec54c8078f26f1a91aff0473eb6ea6bf594cd30aca79dd5c0d30fe0762d",
+      "version": "6.6.2"
+    },
+    "tox": null,
+    "twisted": {
+      "sha256": "7fb7151bd1304fb7bb1aae485d5fae387ceaf9e21a05cda5e640afa9db74d62a",
+      "version": "26.10.0"
+    },
+    "urllib3": null,
+    "virtualenv": null,
+    "zope.interface": {
+      "sha256": "a50b123374b1612401764adee1a6e5435660624263e2e6738e15dcea2a83827c",
+      "version": "8.7"
+    }
+  },
+  "tarballs": {
+    "https://codeload.github.com/python/cpython/tar.gz/refs/tags/v3.13.1": {
+      "sha256": "4626cf3c6b8ab7763f4b99aeaf260b25ffb0045777d52dc85aaec4a3175deee0"
+    },
+    "https://codeload.github.com/sphinx-doc/sphinx/tar.gz/refs/tags/v8.1.3": {
+      "sha256": "0fcc28999fe8e4fcc49a4ab01e3e987f6fbb3af32995db74e6fc8f8d01dcaaca"
+    },
+    "https://files.pythonhosted.org/packages/ae/b6/03bb70946330e88ffec97aefd3ea75ba575cb2e762061e0e62a213befee8/docutils-0.22.4.tar.gz": {
+      "sha256": "4db53b1fde9abecbb74d91230d32ab626d94f6badfc575d6db9194a49df29968"
+    }
+  }
+}

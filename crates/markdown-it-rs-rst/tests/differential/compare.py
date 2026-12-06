@@ -37,6 +37,7 @@ class Element:
     text: list = field(default_factory=list)
     contains_options: bool = False
     in_pre: bool = False
+    is_colon: bool = False
 
 
 class HtmlElements(HTMLParser):
@@ -50,6 +51,8 @@ class HtmlElements(HTMLParser):
         if tag == "code":
             element.in_pre = any(parent.tag == "pre" for parent in self.stack)
         classes = (element.attrs.get("class") or "").split()
+        if tag == "span" and "colon" in classes:
+            element.is_colon = True
         if "classifier" in classes:
             self.handle_data(" ")
         if "option" in classes and self.stack and self.stack[-1].tag == "kbd":
@@ -70,6 +73,8 @@ class HtmlElements(HTMLParser):
                 break
 
     def handle_data(self, data):
+        if any(element.is_colon for element in self.stack):
+            return
         for element in self.stack:
             element.text.append(data)
 

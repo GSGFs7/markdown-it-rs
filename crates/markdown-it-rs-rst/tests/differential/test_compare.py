@@ -1,7 +1,16 @@
 import unittest
+from collections import Counter
 
 from compare import project
-from run import generated_cases, mismatch
+from docutils.core import publish_parts
+from run import (
+    ORACLE_SETTINGS,
+    generated_cases,
+    mismatch,
+    register_sphinx_stubs,
+    tag_differences,
+    unknown_constructs,
+)
 
 
 class ComparisonTests(unittest.TestCase):
@@ -59,3 +68,53 @@ class ComparisonTests(unittest.TestCase):
     def test_seeded_inputs_are_repeatable(self):
         self.assertEqual(list(generated_cases(4, 5)), list(generated_cases(4, 5)))
         self.assertNotEqual(list(generated_cases(4, 5)), list(generated_cases(5, 5)))
+
+    def test_tag_differences_counts_multiset_deltas(self):
+        a = {"tag": "p", "text": "one"}
+        b = {"tag": "p", "text": "two"}
+        c = {"tag": "a", "text": "link", "href": "https://example.org"}
+        # Equal (including ordering differences within same tag) -> empty
+        self.assertEqual(tag_differences([a, b, c], [b, c, a]), {})
+        # Missing & extra counted per tag
+        diffs = tag_differences([a, a, c], [a, b])
+        self.assertEqual(diffs, {"a": 1, "p": 2})
+
+    def test_unknown_constructs_parses_docutils_warnings(self):
+        warnings = (
+            '<string>:3: (ERROR/3) Unknown directive type "versionadded".\n'
+            '<string>:1: (ERROR/3) Unknown interpreted text role "py:func".\n'
+            '<string>:9: (ERROR/3) Unknown interpreted text role "py:func".\n'
+        )
+        self.assertEqual(
+            unknown_constructs(warnings),
+            Counter({"directive:versionadded": 1, "role:py:func": 2}),
+        )
+
+    def test_field_list_colon_span_is_ignored(self):
+        html = '<dl class="field-list"><dt>Author<span class="colon">:</span></dt>\n<dd><p>X</p></dd></dl>'
+        self.assertEqual(
+            project(html, ["dl", "dt", "dd"]),
+            [
+                {"tag": "dl", "text": "Author X"},
+                {"tag": "dt", "text": "Author"},
+                {"tag": "dd", "text": "X"},
+            ],
+        )
+
+    def test_sphinx_stubs_mirror_fallback_degradation(self):
+        register_sphinx_stubs({"role:py:func": 1, "directive:versionadded": 1})
+        src = ":py:func:`foo`\n\n.. versionadded:: 3.1\n\n   Body.\n"
+        html = publish_parts(
+            src,
+            writer_name="html5",
+            settings_overrides={**ORACLE_SETTINGS, "halt_level": 5, "report_level": 3},
+        )["fragment"]
+        self.assertEqual(
+            project(html, ["p", "code"]),
+            [
+                {"tag": "p", "text": "foo"},
+                {"tag": "code", "text": "foo"},
+                {"tag": "p", "text": "3.1"},
+                {"tag": "p", "text": "Body."},
+            ],
+        )
