@@ -21,7 +21,6 @@ static MD: LazyLock<MarkdownIt> = LazyLock::new(|| {
     markdown_it::plugins::extra::syntect::add(&mut parser);
     markdown_it::plugins::extra::typographer::add(&mut parser);
     markdown_it::plugins::extra::smartquotes::add(&mut parser);
-    #[cfg(feature = "katex")]
     markdown_it::plugins::extra::math::add(&mut parser);
     markdown_it::plugins::extra::footnote::add(&mut parser);
     parser
@@ -471,5 +470,18 @@ mod markdownit_rs {
         black_box(&output);
         assert_within_budget(start, "render deferred inline siblings", src.len());
         assert_eq!(output, "<em>a</em>\n".repeat(lines));
+    }
+
+    #[test]
+    fn unclosed_inline_math_patterns() {
+        for size in [10_000, 20_000, 40_000] {
+            run(&"$ ".repeat(size));
+            run(&format!("{}x$", "$ ".repeat(size)));
+            run(&"$1 ".repeat(size));
+            run(&"$1".repeat(size));
+            run(&"$a ".repeat(size));
+            run(&"$a \\$".repeat(size));
+        }
+        run(&"[a $1 ".repeat(20_000));
     }
 }
