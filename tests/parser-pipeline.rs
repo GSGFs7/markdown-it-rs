@@ -2182,3 +2182,81 @@ fn syntect_runs_automatically_and_observes_runtime_settings() {
     );
     assert_document_structure(&md, source);
 }
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn deeply_nested_blockquotes_parse_and_render_on_small_thread_stack() {
+    const DEPTH: usize = 512;
+    let source = format!("{}leaf", "> ".repeat(DEPTH));
+    let html = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let mut md = MarkdownIt::new();
+            md.max_nesting = DEPTH as u32 + 16;
+            md.render(&source)
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        html,
+        format!(
+            "{}<p>leaf</p>\n{}",
+            "<blockquote>\n".repeat(DEPTH),
+            "</blockquote>\n".repeat(DEPTH)
+        )
+    );
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn deeply_nested_directives_render_on_small_thread_stack() {
+    use markdown_it::plugins::directives::{self, DirectiveKind, DirectiveNode, DirectiveRenderer};
+
+    fn panel(
+        _: DirectiveKind,
+        _: &str,
+        _: &[(String, String)],
+        node: DirectiveNode<'_>,
+        fmt: &mut DirectiveRenderer<'_, '_>,
+    ) {
+        fmt.open("section", node.attrs());
+        fmt.contents(node.children());
+        fmt.close("section");
+        fmt.cr();
+    }
+
+    const DEPTH: usize = 256;
+    let mut source = String::new();
+    for level in (0..DEPTH).rev() {
+        source.push_str(&":".repeat(level + 3));
+        source.push_str("panel\n");
+    }
+    source.push_str("leaf\n");
+    for level in 0..DEPTH {
+        source.push_str(&":".repeat(level + 3));
+        source.push('\n');
+    }
+
+    let html = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let mut md = MarkdownIt::empty();
+            markdown_it::plugins::cmark::add(&mut md);
+            directives::add(&mut md);
+            directives::add_render(&mut md, DirectiveKind::Container, "panel", panel);
+            md.max_nesting = DEPTH as u32 + 16;
+            md.render(&source)
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        html,
+        format!(
+            "{}\n<p>leaf</p>\n{}",
+            "<section>".repeat(DEPTH),
+            "</section>\n".repeat(DEPTH)
+        )
+    );
+}

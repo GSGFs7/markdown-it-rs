@@ -112,3 +112,28 @@ fn leaf_pair_scanning_remains_literal_while_containers_skip_inline_spans() {
         "<p><span>a <code>]]</code> b</span></p>\n"
     );
 }
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn deeply_nested_paired_containers_scan_and_parse_on_small_thread_stack() {
+    const DEPTH: usize = 256;
+    let source = format!("{}leaf{}", "@[[".repeat(DEPTH), "]]".repeat(DEPTH));
+    let html = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let mut md = parser();
+            md.max_nesting = DEPTH as u32 + 16;
+            md.render(&source)
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        html,
+        format!(
+            "<p>{}leaf{}</p>\n",
+            "<span>".repeat(DEPTH),
+            "</span>".repeat(DEPTH)
+        )
+    );
+}

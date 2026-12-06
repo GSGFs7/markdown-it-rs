@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
 
-use super::context::{RenderShared, render_node};
+use super::context::{RenderContext, RenderShared};
 use super::protocol::{FormatRenderers, TypedNodeRenderer};
 use super::{NodeRenderer, RenderOptions, Writer};
 use crate::common::extset::RenderExtSet;
@@ -112,7 +112,7 @@ impl RendererRegistry {
         let mut ext = RenderExtSet::new();
         let mut output = Writer::new();
         let shared = RenderShared::new(document, self.formats.get(format), format, options);
-        render_node(&shared, &mut ext, root, &mut output);
+        RenderContext::new(&shared, &mut ext).render_node_inner(root, &mut output);
         output.finish()
     }
 }

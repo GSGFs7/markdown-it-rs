@@ -386,9 +386,8 @@ impl DirectiveRenderer<'_, '_> {
                 std::ptr::eq(self.context.document(), node.document),
                 "directive node belongs to another document"
             );
-            stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
-                self.context.render_node(node.node.id(), self.output);
-            });
+            // `render_node` already guards recursive stack growth on its cold path.
+            self.context.render_node(node.node.id(), self.output);
         }
     }
 

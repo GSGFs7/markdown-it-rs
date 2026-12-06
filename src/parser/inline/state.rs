@@ -11,6 +11,9 @@ use crate::MarkdownIt;
 use crate::common::extset::{InlineRootExtSet, RootExtSet};
 use crate::document::{Document, NodeChildren, NodeId, Text};
 
+const STACK_RED_ZONE: usize = 64 * 1024;
+const STACK_GROW_SIZE: usize = 1024 * 1024;
+
 // TODO: adjust API visibility
 
 /// Hooks selected once per full source and shared by child sessions.
@@ -561,7 +564,18 @@ impl<'a> InlineState<'a> {
 
     /// Advance over one checked span without emitting nodes, for boundary scans.
     pub(crate) fn skip_token(&mut self) -> Option<usize> {
-        stacker::maybe_grow(64 * 1024, 1024 * 1024, || self.skip_token_inner())
+        // Avoid `stacker::maybe_grow`: passing the check body as a closure lets
+        // LLVM outline the closure and inline `stacker::grow` into hot callers.
+        if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
+            return self.skip_token_on_new_stack();
+        }
+        self.skip_token_inner()
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn skip_token_on_new_stack(&mut self) -> Option<usize> {
+        stacker::grow(STACK_GROW_SIZE, || self.skip_token_inner())
     }
 
     pub(crate) fn trailing_text(&self) -> &str {
@@ -657,11 +671,23 @@ impl<'a> InlineState<'a> {
     /// Run this child session to completion and return its nodes.
     ///
     /// Uses session cleanup and a fresh stack segment.
-    fn run_child_session(mut self) -> NodeChildren {
-        stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
-            self.tokenize();
-            self.finish()
-        })
+    fn run_child_session(&mut self) -> NodeChildren {
+        if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
+            return self.run_child_session_on_new_stack();
+        }
+        self.run_child_session_body()
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn run_child_session_on_new_stack(&mut self) -> NodeChildren {
+        stacker::grow(STACK_GROW_SIZE, || self.run_child_session_body())
+    }
+
+    #[inline(always)]
+    fn run_child_session_body(&mut self) -> NodeChildren {
+        self.tokenize();
+        self.finish()
     }
 
     fn trim(&mut self) {
@@ -739,6 +765,7 @@ impl<'a> InlineState<'a> {
         }
     }
 
+    #[inline(always)]
     fn skip_token_inner(&mut self) -> Option<usize> {
         if self.pos == self.pos_max {
             return None;
@@ -800,7 +827,7 @@ impl<'a> InlineState<'a> {
         Some(len)
     }
 
-    fn finish(mut self) -> NodeChildren {
+    fn finish(&mut self) -> NodeChildren {
         // Only reuse an owned input buffer; cloning a borrowed parent source
         // for each child range would be quadratic.
         if self.nodes.is_empty() && self.delimiters.is_empty() && matches!(self.src, Cow::Owned(_))
@@ -824,16 +851,16 @@ impl<'a> InlineState<'a> {
         self.flush_text();
 
         if !self.delimiters.is_empty() {
-            super::helpers::emph_pair::flush_unmatched_delimiters(&mut self);
+            super::helpers::emph_pair::flush_unmatched_delimiters(self);
         }
 
         if let Some(callbacks) = self.inline_ext.remove::<FinishCallbacks>() {
             for callback in callbacks.0 {
-                callback(&mut self);
+                callback(self);
             }
         }
 
-        self.nodes
+        std::mem::replace(&mut self.nodes, NodeChildren::new())
     }
 }
 

@@ -5,6 +5,9 @@ use super::{RenderOptions, Writer};
 use crate::common::extset::RenderExtSet;
 use crate::document::{Document, NodeId};
 
+const STACK_RED_ZONE: usize = 64 * 1024;
+const STACK_GROW_SIZE: usize = 1024 * 1024;
+
 pub(super) struct RenderShared<'a> {
     document: &'a Document,
     renderers: Option<&'a FormatRenderers>,
@@ -35,6 +38,10 @@ pub struct RenderContext<'a> {
 }
 
 impl<'a> RenderContext<'a> {
+    pub(super) fn new(shared: &'a RenderShared<'a>, ext: &'a mut RenderExtSet) -> Self {
+        Self { shared, ext }
+    }
+
     /// The document being rendered.
     pub fn document(&self) -> &'a Document {
         self.shared.document
@@ -60,7 +67,8 @@ impl<'a> RenderContext<'a> {
         output.cr();
     }
 
-    /// Render one node's shell using its registered renderer.
+    /// Render one node's shell using its registered renderer, transparently
+    /// descending through unknown containers.
     ///
     /// # Panics
     ///
@@ -68,7 +76,7 @@ impl<'a> RenderContext<'a> {
     /// non-transparent leaf has no renderer for the active format, or if a
     /// renderer or formatting implementation panics.
     pub fn render_node(&mut self, node: NodeId, output: &mut Writer) {
-        render_node(self.shared, self.ext, node, output);
+        self.render_node_inner(node, output);
     }
 
     /// Render all direct children of `node` in order.
@@ -80,21 +88,32 @@ impl<'a> RenderContext<'a> {
     /// if a renderer or formatting implementation panics.
     pub fn render_children(&mut self, node: NodeId, output: &mut Writer) {
         for &child in self.shared.document.children(node) {
-            render_node(self.shared, self.ext, child, output);
+            self.render_node_inner(child, output);
         }
     }
-}
 
-/// Render one node, transparently descending through unknown containers.
-pub(super) fn render_node(
-    shared: &RenderShared<'_>,
-    ext: &mut RenderExtSet,
-    id: NodeId,
-    output: &mut Writer,
-) {
-    stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
-        let node = shared.document.node(id);
-        let Some(renderer) = shared
+    // Keep the actual traversal non-`pub` so intra-crate calls stay direct
+    // instead of going through `@GOTPCREL`.
+    pub(super) fn render_node_inner(&mut self, node: NodeId, output: &mut Writer) {
+        // Avoid `stacker::maybe_grow`: passing the render body as a closure lets
+        // LLVM outline the closure and inline `stacker::grow` into hot callers.
+        if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
+            return self.render_node_on_new_stack(node, output);
+        }
+        self.render_node_body(node, output);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn render_node_on_new_stack(&mut self, id: NodeId, output: &mut Writer) {
+        stacker::grow(STACK_GROW_SIZE, || self.render_node_body(id, output));
+    }
+
+    #[inline(always)]
+    fn render_node_body(&mut self, id: NodeId, output: &mut Writer) {
+        let node = self.shared.document.node(id);
+        let Some(renderer) = self
+            .shared
             .renderers
             .and_then(|renderers| renderers.get(&node.type_id()))
         else {
@@ -103,20 +122,17 @@ pub(super) fn render_node(
             assert!(
                 node.is_transparent() || !node.children().is_empty(),
                 "no {:?} renderer registered for leaf {} at {:?}",
-                shared.format,
+                self.shared.format,
                 node.name(),
                 id,
             );
 
-            // transparent downward traversal
-            for &child in shared.document.children(id) {
-                render_node(shared, ext, child, output);
+            for &child in node.children() {
+                self.render_node_inner(child, output);
             }
             return;
         };
 
-        // render the shell (<h1>,<em>,...)
-        let mut context = RenderContext { shared, ext };
-        renderer.render(node, &mut context, output);
-    });
+        renderer.render(node, self, output);
+    }
 }

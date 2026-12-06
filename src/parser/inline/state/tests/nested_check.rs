@@ -493,3 +493,46 @@ fn child_link_level_override_keeps_range_and_depth_rules() {
     );
     assert_eq!(state.link_level, 2);
 }
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn recursive_skip_token_grows_stack_on_small_thread_stack() {
+    fn nested(context: &mut InlineState<'_>) -> Option<usize> {
+        if !context.remaining().starts_with('^') {
+            return None;
+        }
+        match scan(context, 1..context.remaining().len()) {
+            Some(mut child) => child.skip_token().map(|len| 1 + len),
+            None => None,
+        }
+    }
+
+    const CHAIN: usize = 512;
+    let token = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let mut document = Document::new("", crate::document::Root::new(""));
+            let mut md = MarkdownIt::empty();
+            md.max_nesting = CHAIN as u32 + 16;
+            let ruleset = RuleSet {
+                runs: vec![],
+                checks: vec![InlineRuleFns {
+                    run: InlineRunRunner::Static(panic_run),
+                    check: InlineCheckRunner::Static(nested),
+                    marker: '^',
+                    literal: false,
+                    pair_probe_reusable: false,
+                }],
+            };
+            let source = "^".repeat(CHAIN) + "x";
+            let mut state = check_state(&mut document, &md, &ruleset, &source);
+            let mut context = scan(&mut state, 0..source.len()).unwrap();
+            let token = context.skip_token().unwrap();
+            assert_eq!(context.skip_token(), None);
+            token
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(token, CHAIN + 1);
+}

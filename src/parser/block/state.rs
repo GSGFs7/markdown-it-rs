@@ -8,6 +8,9 @@ use crate::common::extset::RootExtSet;
 use crate::document::{Document, NodeId};
 use crate::parser::pipeline::PendingInline;
 
+const STACK_RED_ZONE: usize = 64 * 1024;
+const STACK_GROW_SIZE: usize = 1024 * 1024;
+
 /// Active interruption check context on [`BlockState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -118,99 +121,113 @@ impl<'a> BlockState<'a> {
 
     /// Generate tokens for input range.
     pub(in crate::parser) fn tokenize(&mut self) -> NestedBlockStop {
-        stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
-            let mut has_empty_lines = false;
+        // Avoid `stacker::maybe_grow`: passing the loop body as a closure lets
+        // LLVM outline the closure and inline `stacker::grow` into hot callers.
+        if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
+            return self.tokenize_on_new_stack();
+        }
+        self.tokenize_body()
+    }
 
-            while self.line < self.line_max {
-                self.line = self.skip_empty_lines(self.line);
-                if self.line >= self.line_max {
+    #[cold]
+    #[inline(never)]
+    fn tokenize_on_new_stack(&mut self) -> NestedBlockStop {
+        stacker::grow(STACK_GROW_SIZE, || self.tokenize_body())
+    }
+
+    #[inline(always)]
+    fn tokenize_body(&mut self) -> NestedBlockStop {
+        let mut has_empty_lines = false;
+
+        while self.line < self.line_max {
+            self.line = self.skip_empty_lines(self.line);
+            if self.line >= self.line_max {
+                break;
+            }
+
+            // Termination condition for nested calls, used by blockquotes & lists.
+            if self.line_indent(self.line) < 0 {
+                return NestedBlockStop::Outdented(self.line);
+            }
+
+            // If nesting level exceeded, skip the tail.
+            if self.level >= self.md.max_nesting {
+                self.line = self.line_max;
+                return NestedBlockStop::NestingLimit;
+            }
+
+            let mut matched = None;
+            for index in 0..self.rules.len() {
+                let run = self.rules[index].1;
+                let start = self.line;
+
+                // additional checks
+                #[cfg(debug_assertions)]
+                let result = super::validation::run_block(self, index, run);
+
+                // normal, faster
+                #[cfg(not(debug_assertions))]
+                let result = run(self);
+
+                if let Some(result) = result {
+                    block_progress(
+                        index,
+                        start,
+                        self.line,
+                        self.line_max,
+                        self.line_offsets.len(),
+                        result.1,
+                    );
+                    matched = Some(result);
                     break;
-                }
-
-                // Termination condition for nested calls, used by blockquotes & lists.
-                if self.line_indent(self.line) < 0 {
-                    return NestedBlockStop::Outdented(self.line);
-                }
-
-                // If nesting level exceeded, skip the tail.
-                if self.level >= self.md.max_nesting {
-                    self.line = self.line_max;
-                    return NestedBlockStop::NestingLimit;
-                }
-
-                let mut matched = None;
-                for index in 0..self.rules.len() {
-                    let run = self.rules[index].1;
-                    let start = self.line;
-
-                    // additional checks
-                    #[cfg(debug_assertions)]
-                    let result = super::validation::run_block(self, index, run);
-
-                    // normal, faster
-                    #[cfg(not(debug_assertions))]
-                    let result = run(self);
-
-                    if let Some(result) = result {
-                        block_progress(
-                            index,
-                            start,
-                            self.line,
-                            self.line_max,
-                            self.line_offsets.len(),
-                            result.1,
-                        );
-                        matched = Some(result);
-                        break;
-                    }
-                }
-
-                if let Some((node, len)) = matched {
-                    self.line += len;
-                    if let Some(node) = node {
-                        #[cfg(feature = "sourcemap")]
-                        {
-                            let srcmap = self.get_map(self.line - len, self.line - 1);
-                            self.document.node_mut(node).set_srcmap(srcmap);
-                        }
-
-                        self.document.push_child(self.node, node);
-                    }
-                } else {
-                    #[cfg(feature = "sourcemap")]
-                    let start = self.line_offsets[self.line].first_nonspace;
-                    let mut content = self.get_line(self.line).to_owned();
-                    content.push('\n');
-
-                    #[cfg(feature = "sourcemap")]
-                    let mapping = if self.record_sourcemap {
-                        vec![(0, start)]
-                    } else {
-                        Vec::new()
-                    };
-                    #[cfg(not(feature = "sourcemap"))]
-                    let mapping = crate::parser::inline::InlineMapping;
-
-                    let pending = self.pending_inline(content, mapping);
-                    self.document.push_child(self.node, pending);
-                    self.line += 1;
-                }
-
-                // Set `tight` if we had an empty line before current tag.
-                self.tight = !has_empty_lines;
-
-                if self.is_empty(self.line - 1) {
-                    has_empty_lines = true;
-                }
-
-                if self.line < self.line_max && self.is_empty(self.line) {
-                    has_empty_lines = true;
-                    self.line += 1;
                 }
             }
 
-            NestedBlockStop::Completed
-        })
+            if let Some((node, len)) = matched {
+                self.line += len;
+                if let Some(node) = node {
+                    #[cfg(feature = "sourcemap")]
+                    {
+                        let srcmap = self.get_map(self.line - len, self.line - 1);
+                        self.document.node_mut(node).set_srcmap(srcmap);
+                    }
+
+                    self.document.push_child(self.node, node);
+                }
+            } else {
+                #[cfg(feature = "sourcemap")]
+                let start = self.line_offsets[self.line].first_nonspace;
+                let mut content = self.get_line(self.line).to_owned();
+                content.push('\n');
+
+                #[cfg(feature = "sourcemap")]
+                let mapping = if self.record_sourcemap {
+                    vec![(0, start)]
+                } else {
+                    Vec::new()
+                };
+                #[cfg(not(feature = "sourcemap"))]
+                let mapping = crate::parser::inline::InlineMapping;
+
+                let pending = self.pending_inline(content, mapping);
+                self.document.push_child(self.node, pending);
+                self.line += 1;
+            }
+
+            // Set `tight` if we had an empty line before current tag.
+            self.tight = !has_empty_lines;
+
+            if self.is_empty(self.line - 1) {
+                has_empty_lines = true;
+            }
+
+            if self.line < self.line_max && self.is_empty(self.line) {
+                has_empty_lines = true;
+                self.line += 1;
+            }
+        }
+
+        NestedBlockStop::Completed
     }
 
     /// Complete normalized Markdown source.

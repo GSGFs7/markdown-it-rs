@@ -136,3 +136,22 @@ fn core_linkify_ignores_subrange_nodes_discarded_by_the_parent_rule() {
     markdown_it::plugins::extra::linkify::add(&mut md);
     assert_eq!(md.render("{a@b.co}"), "<p>gone</p>\n");
 }
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn deeply_nested_subrange_parses_and_renders_on_small_thread_stack() {
+    const DEPTH: usize = 512;
+    let source = format!("{}leaf{}", "{".repeat(DEPTH), "}".repeat(DEPTH));
+    let expected = format!("<p>{source}</p>\n");
+    let html = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let mut md = parser();
+            md.max_nesting = DEPTH as u32 + 16;
+            md.render(&source)
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(html, expected);
+}

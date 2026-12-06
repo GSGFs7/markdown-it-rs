@@ -290,6 +290,9 @@ impl PairScanCache {
     }
 }
 
+const STACK_RED_ZONE: usize = 64 * 1024;
+const STACK_GROW_SIZE: usize = 1024 * 1024;
+
 /// Scan a container pair against the active inline rules without moving the
 /// parent cursor. `offset` and the result are relative to the remaining source.
 /// Nested container rules are suppressed; nesting follows `PairOptions`. Results
@@ -299,9 +302,31 @@ pub(crate) fn scan_inline(
     offset: usize,
     options: &PairOptions<'_>,
 ) -> Option<PairMatch> {
-    stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
-        PairScan::new(parent, offset, options)?.run()
+    if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
+        return scan_inline_on_new_stack(parent, offset, options);
+    }
+    scan_inline_body(parent, offset, options)
+}
+
+#[cold]
+#[inline(never)]
+fn scan_inline_on_new_stack(
+    parent: &mut InlineState<'_>,
+    offset: usize,
+    options: &PairOptions<'_>,
+) -> Option<PairMatch> {
+    stacker::grow(STACK_GROW_SIZE, || {
+        scan_inline_body(parent, offset, options)
     })
+}
+
+#[inline(always)]
+fn scan_inline_body(
+    parent: &mut InlineState<'_>,
+    offset: usize,
+    options: &PairOptions<'_>,
+) -> Option<PairMatch> {
+    PairScan::new(parent, offset, options)?.run()
 }
 
 struct PairScan<'a, 'o> {

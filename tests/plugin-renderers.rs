@@ -317,3 +317,28 @@ fn builtin_renderer_override_affects_only_target_type_and_format() {
     );
     assert_eq!(md.render_document(&document, "text"), "hello world\n");
 }
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn deeply_nested_document_renders_on_a_small_thread_stack() {
+    use markdown_it::document::{Document, Root, Text};
+    use markdown_it::plugins::cmark::inline::emphasis::Em;
+
+    const DEPTH: usize = 1024;
+    let mut document = Document::new("text", Root::new("text"));
+    let mut child = document.create_node(Text::new("text"));
+    for _ in 0..DEPTH {
+        let parent = document.create_node(Em { marker: '*' });
+        document.push_child(parent, child);
+        child = parent;
+    }
+    document.push_child(document.root(), child);
+
+    let html = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || MarkdownIt::new().render_document(&document, "html"))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(html, "<em>".repeat(DEPTH) + "text" + &"</em>".repeat(DEPTH));
+}
