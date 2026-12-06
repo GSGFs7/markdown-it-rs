@@ -709,11 +709,11 @@ impl<'a> InlineState<'a> {
             return;
         }
 
+        let runs = self.ruleset.runs.as_slice();
         while self.pos < self.pos_max {
             let marker = self.src[self.pos..self.pos_max].chars().next().unwrap();
             let mut matched = None;
-            for index in 0..self.ruleset.runs.len() {
-                let rule = &self.ruleset.runs[index];
+            for (index, rule) in runs.iter().enumerate() {
                 if !rule.matches_marker(marker) {
                     continue;
                 }
@@ -757,8 +757,7 @@ impl<'a> InlineState<'a> {
                     self.nodes.push(node);
                 }
             } else {
-                let ch = self.src[self.pos..self.pos_max].chars().next().unwrap();
-                let len = ch.len_utf8();
+                let len = marker.len_utf8();
                 self.push_text(self.pos, self.pos + len);
                 self.pos += len;
             }
@@ -789,8 +788,8 @@ impl<'a> InlineState<'a> {
         }
 
         let marker = self.remaining().chars().next().unwrap();
-        for rule_index in 0..self.ruleset.checks.len() {
-            let entry = &self.ruleset.checks[rule_index];
+        let checks = self.ruleset.checks.as_slice();
+        for (rule_index, entry) in checks.iter().enumerate() {
             if !entry.matches_marker(marker) {
                 continue;
             }

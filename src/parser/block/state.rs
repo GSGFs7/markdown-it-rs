@@ -138,6 +138,7 @@ impl<'a> BlockState<'a> {
     #[inline(always)]
     fn tokenize_body(&mut self) -> NestedBlockStop {
         let mut has_empty_lines = false;
+        let rules = self.rules;
 
         while self.line < self.line_max {
             self.line = self.skip_empty_lines(self.line);
@@ -157,8 +158,7 @@ impl<'a> BlockState<'a> {
             }
 
             let mut matched = None;
-            for index in 0..self.rules.len() {
-                let run = self.rules[index].1;
+            for (index, &(_, run)) in rules.iter().enumerate() {
                 let start = self.line;
 
                 // additional checks
@@ -521,15 +521,17 @@ impl<'a> BlockState<'a> {
     /// Run every block rule's check at the current line without consuming it;
     /// returns `true` if any rule matches.
     pub fn test_rules_at_line(&mut self) -> bool {
-        for index in 0..self.rules.len() {
-            let check = self.rules[index].0;
-
+        let rules = self.rules;
+        for (index, &(check, _)) in rules.iter().enumerate() {
             // debug checks
             #[cfg(debug_assertions)]
             let matched = super::validation::check_block(self, index, check);
 
             #[cfg(not(debug_assertions))]
-            let matched = check(self);
+            let matched = {
+                let _ = index;
+                check(self)
+            };
             if matched.is_some() {
                 return true;
             }
