@@ -109,7 +109,7 @@ fn invalid_node_access_panics_in_all_builds() {
 
     let unknown = NodeId {
         slot: u32::MAX,
-        generation: 0,
+        generation: std::num::NonZeroU32::MIN,
     };
     let accessors: [fn(&Document, NodeId); 5] = [
         |d, id| {

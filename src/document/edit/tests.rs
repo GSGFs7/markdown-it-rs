@@ -43,8 +43,7 @@ fn payload_replacement_preserves_identity_children_and_metadata() {
     }
     document
         .node_mut(paragraph)
-        .data
-        .attrs
+        .attrs_mut()
         .push(("id".into(), "keep".into()));
     document.node_mut(paragraph).data.ext.insert(Marker(42));
     let text = document.create_node(Text::new("abc"));
@@ -139,7 +138,7 @@ fn empty_batch_is_a_no_op() {
 fn sets_removes_and_normalizes_attributes() {
     let mut document = Document::new("text", Root::new("text"));
     let text = document.create_node(Text::new("text"));
-    document.node_mut(text).data.attrs = vec![
+    *document.node_mut(text).attrs_mut() = vec![
         ("class".to_owned(), "old".to_owned()),
         ("id".to_owned(), "remove-me".to_owned()),
         ("class".to_owned(), "duplicate".to_owned()),
@@ -212,6 +211,21 @@ fn different_attribute_names_and_case_are_independent() {
     batch.commit(&mut document);
 
     assert_eq!(document.node(text).attrs().len(), 2);
+}
+
+#[test]
+fn removing_missing_attribute_from_empty_node_does_not_allocate() {
+    let mut document = Document::new("text", Root::new("text"));
+    let text = document.create_node(Text::new("text"));
+    document.push_child(document.root(), text);
+    assert!(document.node(text).data.attrs.is_none());
+
+    let mut batch = EditBatch::new();
+    batch.remove_attribute(text, "nonexistent");
+    batch.commit(&mut document);
+
+    assert!(document.node(text).data.attrs.is_none());
+    assert!(document.node(text).attrs().is_empty());
 }
 
 #[cfg(debug_assertions)]

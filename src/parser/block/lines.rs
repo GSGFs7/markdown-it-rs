@@ -133,13 +133,38 @@ pub(crate) fn build_line_offsets(src: &str) -> Vec<LineOffset> {
         "markdown source exceeds 4 GiB limit"
     );
 
-    // Exact line count for LF and CRLF inputs; avoids both 2x Vec growth copies
-    // and over-allocation on single-line inputs.
-    let estimated_lines = memchr_iter(b'\n', bytes).count() + 1;
-    let mut result = Vec::with_capacity(estimated_lines);
-    let mut line_start = 0;
+    let mut iter = memchr2_iter(b'\n', b'\r', bytes);
+    let Some(first_end) = iter.next() else {
+        // Single-line input without line breaks: one scan total.
+        return vec![build_line_offset(bytes, 0, bytes.len())];
+    };
 
-    for line_end in memchr2_iter(b'\n', b'\r', bytes) {
+    let mut line_start = first_end + 1;
+    let is_cr_only = bytes[first_end] == b'\r' && bytes.get(line_start) != Some(&b'\n');
+    if bytes[first_end] == b'\r' && !is_cr_only {
+        line_start += 1;
+    }
+
+    if line_start == bytes.len() {
+        // Single-line input terminated by one line break: one scan total.
+        return vec![build_line_offset(bytes, 0, first_end)];
+    }
+
+    // Exact capacity for LF, CRLF, pure-CR, and leading-CR + LF/CRLF inputs
+    // without rescanning the first line.
+    let tail = &bytes[line_start..];
+    let tail_breaks = if is_cr_only {
+        memchr_iter(b'\r', tail)
+            .count()
+            .max(memchr_iter(b'\n', tail).count())
+    } else {
+        memchr_iter(b'\n', tail).count()
+    };
+    let has_trailing_break = matches!(bytes[bytes.len() - 1], b'\n' | b'\r');
+    let mut result = Vec::with_capacity(tail_breaks + 1 + usize::from(!has_trailing_break));
+    result.push(build_line_offset(bytes, 0, first_end));
+
+    for line_end in iter {
         // the LF half of CRLF was already consumed when CR was visited.
         if line_end < line_start {
             continue;
@@ -152,18 +177,15 @@ pub(crate) fn build_line_offsets(src: &str) -> Vec<LineOffset> {
         }
     }
 
-    // A final line break ends the preceding line without adding an empty one;
-    // empty input still gets one line for the block parser.
+    // A final line break ends the preceding line without adding an empty one.
     if line_start < bytes.len() {
         let offset = build_line_offset(bytes, line_start, bytes.len());
 
         // A trailing whitespace-only segment is indentation of a line that
-        // never starts, so it is dropped. A whitespace-only input keeps one line.
-        if offset.first_nonspace < offset.line_end || result.is_empty() {
+        // never starts, so it is dropped.
+        if offset.first_nonspace < offset.line_end {
             result.push(offset);
         }
-    } else if result.is_empty() {
-        result.push(build_line_offset(bytes, line_start, bytes.len()));
     }
 
     result
@@ -290,6 +312,30 @@ mod tests {
             compact(&build_line_offsets("a\rb")),
             vec![(0, 1, 0, 0), (2, 3, 2, 0)]
         );
+        // Single-line and multi-line inputs pre-allocate exact capacity for
+        // single-line, LF, CRLF, and pure-CR endings.
+        for (input, expected_len) in [
+            ("single-line", 1),
+            ("single-lf\n", 1),
+            ("single-crlf\r\n", 1),
+            ("single-cr\r", 1),
+            ("a\nb\nc", 3),
+            ("a\nb\nc\n", 3),
+            ("a\r\nb\r\nc\r\n", 3),
+            ("a\rb\rc", 3),
+            ("a\rb\rc\r", 3),
+        ] {
+            let offsets = build_line_offsets(input);
+            assert_eq!(offsets.len(), expected_len, "len for {input:?}");
+            assert_eq!(offsets.capacity(), expected_len, "cap for {input:?}");
+        }
+
+        // Leading standalone CR followed by LF-delimited lines should still
+        // pre-allocate exact capacity without repeated Vec growth.
+        let mixed = format!("\r{}", "a\n".repeat(4096));
+        let offsets = build_line_offsets(&mixed);
+        assert_eq!(offsets.len(), 4097);
+        assert_eq!(offsets.capacity(), 4097);
     }
 
     #[test]

@@ -1,19 +1,36 @@
 use std::any::{Any, TypeId, type_name};
 
+use downcast_rs::impl_downcast;
+
 use super::cleanup::FragmentState;
-use crate::common::TypeKey;
 use crate::common::extset::NodeExtSet;
 use crate::document::{HtmlAttributes, NodeValue, Text};
 
+static EMPTY_ATTRS: HtmlAttributes = Vec::new();
+
+trait StoredNodeValue: NodeValue {
+    fn type_name(&self) -> &'static str;
+}
+
+impl<T: NodeValue> StoredNodeValue for T {
+    fn type_name(&self) -> &'static str {
+        type_name::<T>()
+    }
+}
+
+impl_downcast!(StoredNodeValue);
+
 /// Payload storage inside `NodeData`.
 ///
-/// `Text` accounts for 42%-62.5% of AST nodes and fits inside the 48 B
-/// footprint already occupied by `(TypeKey, Box<dyn NodeValue>)`, eliminating
-/// per-node `Box<Text>` heap allocations without growing `Node` or `Slot<Node>`.
+/// `Text` accounts for 42%-62.5% of AST nodes and fits inside the 32 B
+/// footprint already occupied by `(TypeId, Box<dyn StoredNodeValue>)`,
+/// eliminating per-node `Box<Text>` heap allocations without growing `Node`.
+/// Type names for cold debugging/errors are fetched through the vtable rather
+/// than stored inline in every node.
 #[derive(Debug)]
 enum NodeStorage {
     Text(Text),
-    Boxed(TypeKey, Box<dyn NodeValue>),
+    Boxed(TypeId, Box<dyn StoredNodeValue>),
 }
 
 #[derive(Debug)]
@@ -21,7 +38,7 @@ pub(super) struct NodeData {
     #[cfg(feature = "sourcemap")]
     pub(super) srcmap: Option<crate::common::sourcemap::SourcePos>,
     pub(super) ext: NodeExtSet,
-    pub(super) attrs: HtmlAttributes,
+    pub(super) attrs: Option<Box<HtmlAttributes>>,
     pub(super) transparent: bool,
     pub(super) fragment_state: FragmentState,
     pub(super) cleanup_queued: bool,
@@ -46,19 +63,29 @@ impl NodeData {
         } else {
             (
                 FragmentState::Other,
-                NodeStorage::Boxed(TypeKey::of::<T>(), Box::new(value)),
+                NodeStorage::Boxed(TypeId::of::<T>(), Box::new(value)),
             )
         };
         Self {
             #[cfg(feature = "sourcemap")]
             srcmap: None,
             ext: NodeExtSet::new(),
-            attrs: Vec::new(),
+            attrs: None,
             transparent: false,
             fragment_state,
             cleanup_queued: false,
             storage,
         }
+    }
+
+    #[inline]
+    pub(super) fn attrs(&self) -> &HtmlAttributes {
+        self.attrs.as_deref().unwrap_or(&EMPTY_ATTRS)
+    }
+
+    #[inline]
+    pub(super) fn attrs_mut(&mut self) -> &mut HtmlAttributes {
+        self.attrs.get_or_insert_with(Box::default)
     }
 
     #[inline]
@@ -70,7 +97,7 @@ impl NodeData {
     pub(super) fn name(&self) -> &'static str {
         match &self.storage {
             NodeStorage::Text(_) => type_name::<Text>(),
-            NodeStorage::Boxed(node_type, _) => node_type.name(),
+            NodeStorage::Boxed(_, value) => value.as_ref().type_name(),
         }
     }
 
@@ -78,7 +105,7 @@ impl NodeData {
     pub(super) fn type_id(&self) -> TypeId {
         match &self.storage {
             NodeStorage::Text(_) => TypeId::of::<Text>(),
-            NodeStorage::Boxed(node_type, _) => node_type.id(),
+            NodeStorage::Boxed(type_id, _) => *type_id,
         }
     }
 
@@ -89,7 +116,7 @@ impl NodeData {
         } else {
             match &self.storage {
                 NodeStorage::Text(_) => false,
-                NodeStorage::Boxed(node_type, _) => node_type.id() == TypeId::of::<T>(),
+                NodeStorage::Boxed(type_id, _) => *type_id == TypeId::of::<T>(),
             }
         }
     }
@@ -104,9 +131,7 @@ impl NodeData {
         } else {
             match &self.storage {
                 NodeStorage::Text(_) => None,
-                NodeStorage::Boxed(node_type, node_value)
-                    if node_type.id() == TypeId::of::<T>() =>
-                {
+                NodeStorage::Boxed(type_id, node_value) if *type_id == TypeId::of::<T>() => {
                     node_value.downcast_ref::<T>()
                 }
                 NodeStorage::Boxed(..) => None,
@@ -127,9 +152,7 @@ impl NodeData {
         } else {
             match &mut self.storage {
                 NodeStorage::Text(_) => None,
-                NodeStorage::Boxed(node_type, node_value)
-                    if node_type.id() == TypeId::of::<T>() =>
-                {
+                NodeStorage::Boxed(type_id, node_value) if *type_id == TypeId::of::<T>() => {
                     node_value.downcast_mut::<T>()
                 }
                 NodeStorage::Boxed(..) => None,
@@ -166,10 +189,10 @@ mod tests {
     fn inline_text_storage_does_not_grow_node_layout() {
         assert_eq!(
             size_of::<NodeStorage>(),
-            size_of::<(TypeKey, Box<dyn NodeValue>)>()
+            size_of::<(TypeId, Box<dyn StoredNodeValue>)>()
         );
         #[cfg(all(target_pointer_width = "64", not(feature = "sourcemap")))]
-        assert_eq!(size_of::<crate::document::Node>(), 136);
+        assert_eq!(size_of::<crate::document::Node>(), 96);
     }
 
     #[test]
@@ -198,7 +221,7 @@ mod tests {
         let drops = Arc::new(AtomicUsize::new(0));
         {
             let mut data = NodeData::new(DropCounter(Arc::clone(&drops)));
-            data.attrs.push(("id".into(), "kept".into()));
+            data.attrs_mut().push(("id".into(), "kept".into()));
             assert!(data.is::<DropCounter>());
             assert!(!data.is::<Text>());
             assert!(data.cast::<Text>().is_none());
@@ -208,7 +231,7 @@ mod tests {
             assert_eq!(drops.load(Ordering::Relaxed), 1);
             assert!(data.is::<Text>());
             assert_eq!(data.cast::<Text>().unwrap().as_str(), "inline");
-            assert_eq!(data.attrs, vec![("id".into(), "kept".into())]);
+            assert_eq!(data.attrs(), &vec![("id".into(), "kept".into())]);
 
             // Inline Text -> Boxed transitions cleanly.
             data.replace_value(NodeData::new(DropCounter(Arc::clone(&drops))));

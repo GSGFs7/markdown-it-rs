@@ -193,7 +193,7 @@ mod tests {
     fn id(slot: u32) -> NodeId {
         NodeId {
             slot,
-            generation: 0,
+            generation: std::num::NonZeroU32::MIN,
         }
     }
 
