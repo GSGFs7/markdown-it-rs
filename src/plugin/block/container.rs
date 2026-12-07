@@ -155,7 +155,7 @@ impl<T> BlockContainerParse<T> {
 #[must_use = "call finish() to add this container to its plugin"]
 pub struct BlockContainerBuilder<T: NodeValue, P = (), R = ()> {
     plugin: PluginSpec,
-    rule: String,
+    rule: Option<String>,
     interrupts_paragraph: bool,
     parse: P,
     render: R,
@@ -164,10 +164,10 @@ pub struct BlockContainerBuilder<T: NodeValue, P = (), R = ()> {
 }
 
 impl<T: NodeValue> BlockContainerBuilder<T> {
-    pub(in crate::plugin) fn new(plugin: PluginSpec, rule: String) -> Self {
+    pub(in crate::plugin) fn new(plugin: PluginSpec) -> Self {
         Self {
             plugin,
-            rule,
+            rule: None,
             interrupts_paragraph: false,
             parse: (),
             render: (),
@@ -178,6 +178,13 @@ impl<T: NodeValue> BlockContainerBuilder<T> {
 }
 
 impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
+    /// Set an optional local name for this rule (used in diagnostics and
+    /// duplicate-rule checks within the owning plugin).
+    pub fn name(mut self, rule: impl Into<String>) -> Self {
+        self.rule = Some(rule.into());
+        self
+    }
+
     /// Allow this container to interrupt an open paragraph (default `false`).
     pub fn interrupts_paragraph(mut self, interrupts: bool) -> Self {
         self.interrupts_paragraph = interrupts;
@@ -276,7 +283,7 @@ where
 }
 
 struct ConfiguredBlockContainer<T: NodeValue> {
-    rule: String,
+    rule: Option<String>,
     interrupts_paragraph: bool,
     parse: ContainerParseFn<T>,
 }
@@ -291,6 +298,10 @@ impl<T: NodeValue> fmt::Debug for ConfiguredBlockContainer<T> {
 }
 
 impl<T: NodeValue> ConfiguredBlockContainer<T> {
+    fn rule_label(&self) -> &str {
+        self.rule.as_deref().unwrap_or("<unnamed>")
+    }
+
     fn parse(&self, state: &BlockState<'_>) -> Option<(BlockContainerParse<T>, usize)> {
         // Like built-in block rules, an indented code line cannot start a
         // construct.
@@ -321,7 +332,7 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
         assert!(
             parsed.open_lines > 0,
             "block container rule {:?} must consume at least one opening line",
-            self.rule
+            self.rule_label()
         );
         let total = parsed
             .open_lines
@@ -334,7 +345,7 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
                 .checked_add(total)
                 .is_some_and(|end| end <= window_end),
             "block container rule {:?} consumed past the source window",
-            self.rule
+            self.rule_label()
         );
         total
     }
@@ -400,18 +411,21 @@ impl<T: NodeValue> ErasedBlockPlugin for ConfiguredBlockContainer<T> {
 }
 
 impl<T: NodeValue> PluginInstaller for ConfiguredBlockContainer<T> {
-    fn name(&self) -> &str {
-        &self.rule
+    fn name(&self) -> Option<&str> {
+        self.rule.as_deref()
     }
 
     fn validate(&self) {
-        assert!(
-            !self.rule.is_empty(),
-            "dynamic block rule name must not be empty"
-        );
+        if let Some(rule) = &self.rule {
+            assert!(
+                !rule.is_empty(),
+                "dynamic block rule name must not be empty"
+            );
+        }
     }
 
-    fn install(self: Box<Self>, md: &mut MarkdownIt, _context: &PluginInstallContext<'_>) {
+    fn install(mut self: Box<Self>, md: &mut MarkdownIt, context: &PluginInstallContext<'_>) {
+        self.rule = Some(context.rule_label(self.rule.as_deref()));
         install_block_plugin(md, Arc::new(*self));
     }
 }

@@ -20,7 +20,7 @@ fn annotation() -> PluginSpec {
         .escape(EscapePolicy::Backslash)
         .nesting(NestingPolicy::SamePair);
     PluginSpec::new("annotation")
-        .inline_container::<Annotation>("annotation")
+        .inline_container::<Annotation>()
         .marker('[')
         .parse(move |cx| {
             cx.consume_part(&label)?;
@@ -76,7 +76,7 @@ fn composed_pairs_parse_markdown_in_both_parts() {
 
 fn single_part_plugin() -> PluginSpec {
     PluginSpec::new("single-part")
-        .inline_container::<Annotation>("single-part")
+        .inline_container::<Annotation>()
         .marker('{')
         .parse(|cx| {
             let source = cx.source();
@@ -113,7 +113,7 @@ fn single_range_containers_also_expose_one_part() {
 #[test]
 fn empty_parts_render_in_formats_without_a_part_renderer() {
     let plugin = PluginSpec::new("html-only")
-        .inline_container::<Annotation>("html-only")
+        .inline_container::<Annotation>()
         .marker('{')
         .parse(|cx| {
             let source = cx.source();
@@ -184,7 +184,7 @@ fn nesting_escapes_and_child_sessions_are_preserved() {
 
 fn parts_plugin(ranges: Vec<Range<usize>>, consumed: usize) -> PluginSpec {
     PluginSpec::new("parts")
-        .inline_container::<Annotation>("parts")
+        .inline_container::<Annotation>()
         // Renderers may be registered before the parser.
         .html_tag("span")
         .render_text(|_, text| text.render_children())
@@ -290,7 +290,7 @@ fn unclosed_nested_openers_do_not_reenter_container_scanning() {
 
 fn configured_pair(options: PairOptions<'static>) -> PluginSpec {
     PluginSpec::new("configured-pair")
-        .inline_container::<Annotation>("configured-pair")
+        .inline_container::<Annotation>()
         .marker('@')
         .parse(move |cx| {
             if !cx.consume("@") {
@@ -394,7 +394,7 @@ fn failed_contextual_pair_scan_does_not_poison_link_boundaries() {
 
     let inner = || {
         PluginSpec::new("inner")
-            .inline_container::<Inner>("inner")
+            .inline_container::<Inner>()
             .marker('{')
             .parse(|cx| {
                 cx.consume("{]}").then_some(())?;
@@ -430,7 +430,7 @@ fn unclosed_pair_scans_do_not_repeatedly_probe_the_same_suffix() {
             let checks = Arc::new(AtomicUsize::new(0));
             let probe_checks = Arc::clone(&checks);
             let probe = PluginSpec::new("probe")
-                .inline_leaf::<Probe>("probe")
+                .inline_leaf::<Probe>()
                 .marker('^')
                 .parse(move |_| {
                     probe_checks.fetch_add(1, Ordering::Relaxed);
@@ -482,7 +482,7 @@ fn opaque_and_escaped_closers_do_not_cause_repeated_suffix_scans() {
         let checks = Arc::new(AtomicUsize::new(0));
         let probe_checks = Arc::clone(&checks);
         let probe = PluginSpec::new("probe")
-            .inline_leaf::<Probe>("probe")
+            .inline_leaf::<Probe>()
             .marker('^')
             .parse(move |_| {
                 probe_checks.fetch_add(1, Ordering::Relaxed);

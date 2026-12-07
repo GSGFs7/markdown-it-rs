@@ -21,10 +21,11 @@ struct InstalledPlugins(HashMap<String, HashSet<String>>);
 
 /// A plugin assembled from syntax rules, transforms, and optional dependencies.
 ///
-/// Rule names are local to the plugin, and builder methods enforce required
-/// callbacks at compile time before `.finish()` is available. See the
-/// [module documentation](crate::plugin) for an overview, renderer override
-/// rules, and ordering semantics.
+/// Syntax rules are unnamed by default (with an optional `.name(...)` for
+/// diagnostics), and explicit rule names are local to the plugin. Builder
+/// methods enforce required callbacks at compile time before `.finish()` is
+/// available. See the [module documentation](crate::plugin) for an overview,
+/// renderer override rules, and ordering semantics.
 pub struct PluginSpec {
     name: String,
     installers: Vec<Box<dyn PluginInstaller>>,
@@ -72,7 +73,7 @@ impl PluginSpec {
     /// struct Emoji;
     ///
     /// let emoji = PluginSpec::new("emoji")
-    ///     .inline_leaf::<Emoji>("shortcode")
+    ///     .inline_leaf::<Emoji>()
     ///     .marker(':')
     ///     .parse(|cx| cx.consume(":rocket:").then_some(Emoji))
     ///     .render_html(|_, html| {
@@ -82,8 +83,8 @@ impl PluginSpec {
     /// let md = MarkdownIt::builder().plugin(emoji).build();
     /// assert_eq!(md.render(":rocket:"), "<p><span class=\"emoji\">🚀</span></p>\n");
     /// ```
-    pub fn inline_leaf<T: NodeValue>(self, rule: impl Into<String>) -> InlineLeafBuilder<T> {
-        InlineLeafBuilder::new(self, rule.into())
+    pub fn inline_leaf<T: NodeValue>(self) -> InlineLeafBuilder<T> {
+        InlineLeafBuilder::new(self)
     }
 
     /// Start an inline container rule whose parser records zero or more
@@ -99,7 +100,7 @@ impl PluginSpec {
     ///
     /// let options = PairOptions::new("[[", "]]");
     /// let boxed = PluginSpec::new("boxed")
-    ///     .inline_container::<Boxed>("boxed")
+    ///     .inline_container::<Boxed>()
     ///     .marker('[')
     ///     .parse(move |cx| {
     ///         cx.consume_part(&options)?;
@@ -112,11 +113,8 @@ impl PluginSpec {
     /// ```
     ///
     /// See [`InlineContainerBuilder::parse`] for a multi-part example.
-    pub fn inline_container<T: NodeValue>(
-        self,
-        rule: impl Into<String>,
-    ) -> InlineContainerBuilder<T> {
-        InlineContainerBuilder::new(self, rule.into())
+    pub fn inline_container<T: NodeValue>(self) -> InlineContainerBuilder<T> {
+        InlineContainerBuilder::new(self)
     }
 
     /// Start a block leaf rule that consumes source lines and emits one node.
@@ -132,7 +130,7 @@ impl PluginSpec {
     /// struct Notice(String);
     ///
     /// let notice = PluginSpec::new("notice")
-    ///     .block_leaf::<Notice>("notice")
+    ///     .block_leaf::<Notice>()
     ///     .interrupts_paragraph(true)
     ///     .parse(|cx| {
     ///         let text = cx.line(0)?.strip_prefix("!!! ")?.to_owned();
@@ -150,8 +148,8 @@ impl PluginSpec {
     ///     "<p>before</p>\n<aside class=\"notice\">hello</aside>\n<p>after</p>\n"
     /// );
     /// ```
-    pub fn block_leaf<T: NodeValue>(self, rule: impl Into<String>) -> BlockLeafBuilder<T> {
-        BlockLeafBuilder::new(self, rule.into())
+    pub fn block_leaf<T: NodeValue>(self) -> BlockLeafBuilder<T> {
+        BlockLeafBuilder::new(self)
     }
 
     /// Start a fenced block container whose body is a contiguous line range
@@ -170,7 +168,7 @@ impl PluginSpec {
     /// struct Spoiler;
     ///
     /// let spoiler = PluginSpec::new("spoiler")
-    ///     .block_container::<Spoiler>("spoiler")
+    ///     .block_container::<Spoiler>()
     ///     .parse(|cx| {
     ///         if cx.line(0)? != "%%%" {
     ///             return None;
@@ -189,11 +187,8 @@ impl PluginSpec {
     ///     "<details>\n<p>body <em>here</em></p>\n</details>\n<p>after</p>\n"
     /// );
     /// ```
-    pub fn block_container<T: NodeValue>(
-        self,
-        rule: impl Into<String>,
-    ) -> BlockContainerBuilder<T> {
-        BlockContainerBuilder::new(self, rule.into())
+    pub fn block_container<T: NodeValue>(self) -> BlockContainerBuilder<T> {
+        BlockContainerBuilder::new(self)
     }
 
     /// Start an emphasis-style inline pair rule reusing the emphasis delimiter
@@ -207,7 +202,7 @@ impl PluginSpec {
     /// struct Mark;
     ///
     /// let highlight = PluginSpec::new("highlight")
-    ///     .inline_pair::<Mark>("highlight")
+    ///     .inline_pair::<Mark>()
     ///     .delimiter::<'=', 2, true>()
     ///     .value(|| Mark)
     ///     .html_tag("mark")
@@ -216,8 +211,8 @@ impl PluginSpec {
     /// let md = MarkdownIt::builder().plugin(highlight).build();
     /// assert_eq!(md.render("a ==marked== b"), "<p>a <mark>marked</mark> b</p>\n");
     /// ```
-    pub fn inline_pair<T: NodeValue>(self, rule: impl Into<String>) -> InlinePairBuilder<T> {
-        InlinePairBuilder::new(self, rule.into())
+    pub fn inline_pair<T: NodeValue>(self) -> InlinePairBuilder<T> {
+        InlinePairBuilder::new(self)
     }
 
     /// Register a document rewrite that runs after inline parsing.
@@ -385,12 +380,14 @@ impl PluginSpec {
         let mut rules = HashSet::new();
         for installer in &self.installers {
             installer.validate();
-            assert!(
-                rules.insert(installer.name()),
-                "plugin {:?} rule {:?} was added more than once",
-                self.name,
-                installer.name()
-            );
+            if let Some(rule) = installer.name() {
+                assert!(
+                    rules.insert(rule),
+                    "plugin {:?} rule {:?} was added more than once",
+                    self.name,
+                    rule
+                );
+            }
         }
     }
 
@@ -419,20 +416,31 @@ impl PluginSpec {
             ..
         } = self;
 
-        let context = PluginInstallContext {
+        let rules = installers
+            .iter()
+            .filter_map(|installer| installer.name().map(str::to_owned))
+            .collect();
+        let rule_count = installers.len();
+        for (index, installer) in installers.into_iter().enumerate() {
+            let context = PluginInstallContext {
+                name: &name,
+                before: &before,
+                after: &after,
+                groups: &groups,
+                index,
+                rule_count,
+            };
+            installer.install(md, &context);
+        }
+        let anchor_context = PluginInstallContext {
             name: &name,
             before: &before,
             after: &after,
             groups: &groups,
+            index: 0,
+            rule_count,
         };
-        let rules = installers
-            .iter()
-            .map(|installer| installer.name().to_owned())
-            .collect();
-        for installer in installers {
-            installer.install(md, &context);
-        }
-        super::transform::install_ordering_anchor(md, &context);
+        super::transform::install_ordering_anchor(md, &anchor_context);
         md.ext
             .get_or_insert_default::<InstalledPlugins>()
             .0
@@ -457,10 +465,31 @@ pub(super) struct PluginInstallContext<'a> {
     pub before: &'a [String],
     pub after: &'a [String],
     pub groups: &'a [String],
+    pub index: usize,
+    pub rule_count: usize,
+}
+
+impl PluginInstallContext<'_> {
+    /// Internal rule mark for an inline syntax rule.
+    pub(super) fn inline_rule_mark(&self, rule: Option<&str>) -> crate::common::RuleMark {
+        match rule {
+            Some(rule) => super::identity::rule_mark("inline", self.name, rule),
+            None => super::identity::unnamed_rule_mark("inline", self.name, self.index),
+        }
+    }
+
+    /// Human-readable label for runtime diagnostics of one rule.
+    pub(super) fn rule_label(&self, rule: Option<&str>) -> String {
+        match rule {
+            Some(rule) => format!("{}:{rule}", self.name),
+            None if self.rule_count <= 1 => self.name.to_owned(),
+            None => format!("{}#{}", self.name, self.index),
+        }
+    }
 }
 
 pub(super) trait PluginInstaller: Send {
-    fn name(&self) -> &str;
+    fn name(&self) -> Option<&str>;
     fn validate(&self);
     fn validate_registration(&self, _md: &MarkdownIt, _context: &mut RegistrationContext) {}
     fn install(self: Box<Self>, md: &mut MarkdownIt, context: &PluginInstallContext<'_>);
@@ -474,8 +503,8 @@ struct FnInstaller {
 }
 
 impl PluginInstaller for FnInstaller {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> Option<&str> {
+        Some(&self.name)
     }
 
     fn validate(&self) {
@@ -566,23 +595,28 @@ mod tests {
         struct Static;
 
         let syntax = PluginSpec::new("syntax")
-            .inline_leaf::<Item>("inline-leaf")
+            .inline_leaf::<Item>()
+            .name("inline-leaf")
             .parse(|_| None)
             .render_text(|_, _| {})
             .finish()
-            .inline_container::<Item>("inline-container")
+            .inline_container::<Item>()
+            .name("inline-container")
             .parse(|_| None)
             .render_text(|_, _| {})
             .finish()
-            .block_leaf::<Item>("block-leaf")
+            .block_leaf::<Item>()
+            .name("block-leaf")
             .parse(|_| None)
             .render_text(|_, _| {})
             .finish()
-            .block_container::<Item>("block-container")
+            .block_container::<Item>()
+            .name("block-container")
             .parse(|_| None)
             .render_text(|_, _| {})
             .finish()
-            .inline_pair::<Item>("pair")
+            .inline_pair::<Item>()
+            .name("pair")
             .delimiter::<'|', 2, true>()
             .value(|| Item)
             .render_text(|_, _| {})
@@ -592,7 +626,8 @@ mod tests {
             .with(syntax)
             .with(
                 PluginSpec::new("static")
-                    .inline_leaf::<Static>("static")
+                    .inline_leaf::<Static>()
+                    .name("static")
                     .parse(|_| None)
                     .render_html(|_, _| {})
                     .finish(),

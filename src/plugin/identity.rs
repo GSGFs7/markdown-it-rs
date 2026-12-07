@@ -17,9 +17,17 @@ pub(super) fn rule_mark(namespace: &str, plugin: &str, rule: &str) -> RuleMark {
     ))
 }
 
+/// Encode an unnamed rule's scope using its unique installer index within a plugin.
+pub(super) fn unnamed_rule_mark(namespace: &str, plugin: &str, index: usize) -> RuleMark {
+    RuleMark::named(format!(
+        "{namespace}-anon:{}:{plugin}:{index}",
+        plugin.len()
+    ))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::rule_mark;
+    use super::{rule_mark, unnamed_rule_mark};
 
     #[test]
     fn marks_separate_plugins_rules_and_execution_namespaces() {
@@ -38,6 +46,18 @@ mod tests {
         assert_ne!(
             rule_mark("inline", "雪:", "花"),
             rule_mark("inline", "雪", ":花")
+        );
+        assert_ne!(
+            unnamed_rule_mark("inline", "a", 0),
+            unnamed_rule_mark("inline", "a", 1)
+        );
+        assert_ne!(
+            unnamed_rule_mark("inline", "a:1", 2),
+            unnamed_rule_mark("inline", "a", 12)
+        );
+        assert_ne!(
+            unnamed_rule_mark("inline", "a", 0),
+            rule_mark("inline", "a", "0")
         );
     }
 }

@@ -89,8 +89,8 @@ impl TransformInstaller {
 }
 
 impl PluginInstaller for TransformInstaller {
-    fn name(&self) -> &str {
-        &self.rule
+    fn name(&self) -> Option<&str> {
+        Some(&self.rule)
     }
 
     fn validate(&self) {

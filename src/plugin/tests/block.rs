@@ -6,7 +6,7 @@ struct Notice(String);
 
 fn notice(interrupts_paragraph: bool) -> PluginSpec {
     PluginSpec::new("notice")
-        .block_leaf::<Notice>("notice")
+        .block_leaf::<Notice>()
         .interrupts_paragraph(interrupts_paragraph)
         .parse(|cx| {
             let text = cx.line(0)?.strip_prefix("!!! ")?.to_owned();
@@ -53,7 +53,7 @@ fn configured_block_leaf_can_consume_multiple_lines() {
     struct Fence(String);
 
     let fence = PluginSpec::new("fence")
-        .block_leaf::<Fence>("fence")
+        .block_leaf::<Fence>()
         .parse(|cx| {
             if cx.line(0)? != "%%" {
                 return None;
@@ -104,7 +104,7 @@ fn configured_block_leaf_check_rejects_indented_code_like_builtin_rules() {
 #[should_panic(expected = "succeeded without consuming input")]
 fn configured_block_leaf_rejects_zero_line_success() {
     let leaf = PluginSpec::new("empty")
-        .block_leaf::<Notice>("empty")
+        .block_leaf::<Notice>()
         .parse(|_| Some(Notice("empty".into())))
         .render_html(|_, html| {
             html.text("empty");
@@ -123,7 +123,7 @@ fn block_leaf_can_read_parser_configuration() {
     struct Leaf;
 
     let plugin = PluginSpec::new("config-block")
-        .block_leaf::<Leaf>("config-block")
+        .block_leaf::<Leaf>()
         .parse(|cx| {
             assert_eq!(cx.markdown_it().max_nesting, 7);
             if cx.line(0)? != "%%%" {
@@ -150,7 +150,7 @@ struct Admonition(String);
 
 fn admonition(interrupts_paragraph: bool) -> PluginSpec {
     PluginSpec::new("admonition")
-        .block_container::<Admonition>("admonition")
+        .block_container::<Admonition>()
         .interrupts_paragraph(interrupts_paragraph)
         .parse(|cx| {
             let title = cx.line(0)?.strip_prefix(":::")?.trim().to_owned();
@@ -227,7 +227,7 @@ fn configured_block_container_strips_content_indent() {
     struct Indented;
 
     let container = PluginSpec::new("indented")
-        .block_container::<Indented>("indented")
+        .block_container::<Indented>()
         .parse(|cx| {
             if cx.line(0)? != "%%%" {
                 return None;
@@ -260,7 +260,7 @@ fn block_container_and_leaf_share_installation_order() {
     struct Second;
 
     let first = PluginSpec::new("first")
-        .block_container::<First>("first")
+        .block_container::<First>()
         .parse(|cx| {
             cx.line(0)?
                 .starts_with("!!")
@@ -272,7 +272,7 @@ fn block_container_and_leaf_share_installation_order() {
         .finish();
 
     let second = PluginSpec::new("second")
-        .block_container::<Second>("second")
+        .block_container::<Second>()
         .parse(|cx| {
             cx.line(0)?
                 .starts_with("!!")
@@ -294,7 +294,7 @@ fn configured_block_container_rejects_layout_past_outdent_window() {
     struct CrossOutdent;
 
     let container = PluginSpec::new("cross-outdent")
-        .block_container::<CrossOutdent>("cross-outdent")
+        .block_container::<CrossOutdent>()
         .parse(|cx| {
             if cx.line(0)? != "%%%" {
                 return None;
@@ -320,7 +320,7 @@ fn configured_block_container_rejects_zero_opening_lines() {
     struct Empty;
 
     let container = PluginSpec::new("empty")
-        .block_container::<Empty>("empty")
+        .block_container::<Empty>()
         .parse(|_| Some(BlockContainerParse::new(Empty).body_lines(1).open_lines(0)))
         .html_tag("div")
         .finish();

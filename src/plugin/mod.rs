@@ -11,7 +11,7 @@
 //! struct Badge(&'static str);
 //!
 //! let badge = PluginSpec::new("badge")
-//!     .inline_leaf::<Badge>("badge")
+//!     .inline_leaf::<Badge>()
 //!     .marker(':')
 //!     .parse(|cx| cx.consume(":badge:").then_some(Badge("new")))
 //!     .render_html(|badge, html| {
@@ -42,7 +42,9 @@
 //! - **Paired spans**: Use [`PairOptions`] (with [`EscapePolicy`] / [`NestingPolicy`])
 //!   for custom delimiters like `{{...}}` or `[[...]]`—literal body in
 //!   [`InlinePluginState`], parsed Markdown body in [`InlineContainerState`].
-//! - **Naming & ordering**: Rule names are unique per plugin (merged when
+//! - **Naming & ordering**: Syntax rules are unnamed by default and may set an
+//!   optional local name via `.name(...)` for diagnostics; explicit rule names
+//!   (including transforms) are unique per plugin (merged when
 //!   [`PluginSpec::with`] shares the parent name). Order plugins with
 //!   [`PluginSpec::before`]/[`after`](PluginSpec::after); only transforms expose
 //!   low-level ordering marks ([`transform_rule_mark`], [`transform_plugin_mark`]).

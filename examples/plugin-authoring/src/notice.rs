@@ -24,7 +24,7 @@ struct Notice(String);
 
 pub fn notice_plugin() -> PluginSpec {
     PluginSpec::new("notice")
-        .block_leaf::<Notice>("notice")
+        .block_leaf::<Notice>()
         .parse(|cx| {
             let line = cx.line(0)?.to_owned();
             if !cx.advance_lines(1) {

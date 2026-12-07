@@ -67,7 +67,7 @@ pub enum NestingPolicy {
 ///
 /// let options = PairOptions::new("{{", "}}").escape(EscapePolicy::Backslash);
 /// let plugin = PluginSpec::new("variable")
-///     .inline_leaf::<Variable>("variable")
+///     .inline_leaf::<Variable>()
 ///     .marker('{')
 ///     .parse(move |cx| {
 ///         let matched = cx.scan_pair(&options)?;

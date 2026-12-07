@@ -50,7 +50,7 @@
 //!
 //! let pair = PairOptions::new("||", "||").allow_empty(false);
 //! let spoiler = PluginSpec::new("spoiler")
-//!     .inline_container::<Spoiler>("spoiler")
+//!     .inline_container::<Spoiler>()
 //!     .marker('|')
 //!     .parse(move |cx| {
 //!         cx.consume_part(&pair)?;

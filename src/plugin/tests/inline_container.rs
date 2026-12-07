@@ -6,7 +6,7 @@ struct Span;
 
 fn span() -> PluginSpec {
     PluginSpec::new("span")
-        .inline_container::<Span>("span")
+        .inline_container::<Span>()
         .marker('{')
         .parse(|cx| {
             let source = cx.source();
@@ -39,7 +39,7 @@ fn failed_inline_container_match_does_not_leave_child_nodes() {
     struct Reject;
 
     let reject = PluginSpec::new("reject")
-        .inline_container::<Reject>("reject")
+        .inline_container::<Reject>()
         .marker('{')
         .parse(|cx| {
             let source = cx.source();
@@ -69,7 +69,7 @@ fn configured_inline_container_can_render_children_in_callbacks() {
     struct Boxed(String);
 
     let boxed = PluginSpec::new("boxed")
-        .inline_container::<Boxed>("boxed")
+        .inline_container::<Boxed>()
         .marker('[')
         .parse(|cx| {
             let source = cx.source();
@@ -117,7 +117,7 @@ fn inline_container_cursor_rejects_utf8_splits_and_out_of_bounds() {
     struct Bound;
 
     let bound = PluginSpec::new("bound")
-        .inline_container::<Bound>("bound")
+        .inline_container::<Bound>()
         .marker('{')
         .parse(|cx| {
             let source = cx.source();
@@ -147,7 +147,7 @@ fn inline_container_cursor_rejects_utf8_splits_and_out_of_bounds() {
 
 fn range_plugin(range: std::ops::Range<usize>) -> PluginSpec {
     PluginSpec::new("range")
-        .inline_container::<Span>("range")
+        .inline_container::<Span>()
         .marker('{')
         .parse(move |cx| {
             let source = cx.source();
@@ -193,7 +193,7 @@ fn inline_container_rejects_overflow_sized_child_range() {
 #[should_panic(expected = "succeeded without consuming input")]
 fn configured_inline_container_rejects_zero_length_success() {
     let empty = PluginSpec::new("empty")
-        .inline_container::<Span>("empty")
+        .inline_container::<Span>()
         .marker('{')
         .parse(|cx| {
             cx.part_at(0..0);
@@ -252,7 +252,7 @@ fn inline_container_source_reference_survives_cursor_advance() {
     struct BorrowedSpan;
 
     let plugin = PluginSpec::new("borrowed")
-        .inline_container::<BorrowedSpan>("borrowed")
+        .inline_container::<BorrowedSpan>()
         .marker('{')
         .parse(|cx| {
             let source = cx.source();

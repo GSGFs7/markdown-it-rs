@@ -226,7 +226,7 @@ type ParseFn<T> =
 #[must_use = "call finish() to add this container to its plugin"]
 pub struct InlineContainerBuilder<T: NodeValue, P = (), R = ()> {
     plugin: PluginSpec,
-    rule: String,
+    rule: Option<String>,
     marker: char,
     parse: P,
     render: R,
@@ -235,10 +235,10 @@ pub struct InlineContainerBuilder<T: NodeValue, P = (), R = ()> {
 }
 
 impl<T: NodeValue> InlineContainerBuilder<T> {
-    pub(in crate::plugin) fn new(plugin: PluginSpec, rule: String) -> Self {
+    pub(in crate::plugin) fn new(plugin: PluginSpec) -> Self {
         Self {
             plugin,
-            rule,
+            rule: None,
             marker: '\0',
             parse: (),
             render: (),
@@ -249,6 +249,13 @@ impl<T: NodeValue> InlineContainerBuilder<T> {
 }
 
 impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
+    /// Set an optional local name for this rule (used in diagnostics and
+    /// duplicate-rule checks within the owning plugin).
+    pub fn name(mut self, rule: impl Into<String>) -> Self {
+        self.rule = Some(rule.into());
+        self
+    }
+
     /// Set the character that may start this container.
     pub fn marker(mut self, marker: char) -> Self {
         self.marker = marker;
@@ -284,7 +291,7 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
     ///         .nesting(NestingPolicy::SamePair);
     ///
     ///     PluginSpec::new("annotation")
-    ///         .inline_container::<Annotation>("annotation")
+    ///         .inline_container::<Annotation>()
     ///         .marker('[')
     ///         .parse(move |cx| {
     ///             cx.consume_part(&bracket)?;
@@ -418,12 +425,16 @@ impl NodeRenderer<InlineContainerPart> for PartRenderer {
 }
 
 struct ConfiguredInlineContainer<T: NodeValue> {
-    rule: String,
+    rule: Option<String>,
     marker: char,
     parse: ParseFn<T>,
 }
 
 impl<T: NodeValue> ConfiguredInlineContainer<T> {
+    fn rule_label(&self) -> &str {
+        self.rule.as_deref().unwrap_or("<unnamed>")
+    }
+
     fn run(&self, state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
         let (value, parts, consumed) = {
             let mut cx = InlineContainerState::new(state);
@@ -431,9 +442,9 @@ impl<T: NodeValue> ConfiguredInlineContainer<T> {
             (value, cx.take_parts(), cx.consumed_bytes())
         };
 
-        assert_progress(&self.rule, state.remaining(), consumed);
+        assert_progress(self.rule_label(), state.remaining(), consumed);
         for range in &parts {
-            assert_part_range(&self.rule, state.remaining(), range, consumed);
+            assert_part_range(self.rule_label(), state.remaining(), range, consumed);
         }
 
         let node = state.document.create_node(value);
@@ -467,29 +478,32 @@ impl<T: NodeValue> ConfiguredInlineContainer<T> {
         };
 
         for range in &parts {
-            assert_part_range(&self.rule, state.remaining(), range, consumed);
+            assert_part_range(self.rule_label(), state.remaining(), range, consumed);
         }
-        assert_progress(&self.rule, state.remaining(), consumed);
+        assert_progress(self.rule_label(), state.remaining(), consumed);
 
         Some(consumed)
     }
 }
 
 impl<T: NodeValue> PluginInstaller for ConfiguredInlineContainer<T> {
-    fn name(&self) -> &str {
-        &self.rule
+    fn name(&self) -> Option<&str> {
+        self.rule.as_deref()
     }
 
     fn validate(&self) {
-        assert!(
-            !self.rule.is_empty(),
-            "inline container rule name must not be empty"
-        );
+        if let Some(rule) = &self.rule {
+            assert!(
+                !rule.is_empty(),
+                "inline container rule name must not be empty"
+            );
+        }
     }
 
-    fn install(self: Box<Self>, md: &mut MarkdownIt, context: &PluginInstallContext<'_>) {
+    fn install(mut self: Box<Self>, md: &mut MarkdownIt, context: &PluginInstallContext<'_>) {
+        let mark = context.inline_rule_mark(self.rule.as_deref());
+        self.rule = Some(context.rule_label(self.rule.as_deref()));
         let container = Arc::new(*self);
-        let mark = crate::plugin::identity::rule_mark("inline", context.name, &container.rule);
 
         let run_container = Arc::clone(&container);
         let run = Arc::new(move |state: &mut InlineState<'_>| run_container.run(state));

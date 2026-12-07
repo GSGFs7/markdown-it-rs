@@ -25,7 +25,7 @@ struct Label(String);
 pub fn label_plugin(label: &str) -> PluginSpec {
     let label = label.to_owned();
     PluginSpec::new("configured-label")
-        .inline_leaf::<Label>("label")
+        .inline_leaf::<Label>()
         .marker('@')
         .parse(move |cx| cx.consume("@ok").then(|| Label(label.clone())))
         .render_html(|label, html| {

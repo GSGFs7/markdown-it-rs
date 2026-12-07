@@ -71,7 +71,7 @@ fn spoiler() -> PluginSpec {
         .allow_empty(false);
 
     PluginSpec::new("spoiler")
-        .inline_container::<Spoiler>("spoiler")
+        .inline_container::<Spoiler>()
         .marker('|') // tell the parser to pull up this plugin when encounter this
         .parse(move |cx| {
             cx.consume_part(&options)?; // find "||" pair, and advance cursor

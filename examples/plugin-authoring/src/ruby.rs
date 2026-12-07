@@ -28,7 +28,7 @@ pub fn ruby_plugin() -> PluginSpec {
         .allow_empty(false);
 
     PluginSpec::new("ruby")
-        .inline_container::<Ruby>("ruby")
+        .inline_container::<Ruby>()
         .marker('[')
         .parse(move |cx| {
             cx.consume_part(&base)?;

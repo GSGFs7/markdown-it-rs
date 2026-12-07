@@ -46,7 +46,7 @@ struct RenderedInstaller<I> {
 }
 
 impl<I: PluginInstaller + 'static> PluginInstaller for RenderedInstaller<I> {
-    fn name(&self) -> &str {
+    fn name(&self) -> Option<&str> {
         self.installer.name()
     }
 

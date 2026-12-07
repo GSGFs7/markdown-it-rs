@@ -12,7 +12,7 @@ fn parser() -> MarkdownIt {
         .escape(EscapePolicy::Backslash)
         .nesting(NestingPolicy::SamePair);
     let plugin = PluginSpec::new("paired-spans")
-        .inline_leaf::<Literal>("literal")
+        .inline_leaf::<Literal>()
         .marker('{')
         .parse(move |cx| {
             let matched = cx.scan_pair(&literal)?;
@@ -23,7 +23,7 @@ fn parser() -> MarkdownIt {
             html.element("code").text(&value.0);
         })
         .finish()
-        .inline_container::<Container>("container")
+        .inline_container::<Container>()
         .marker('@')
         .parse(move |cx| {
             // Exercise scanning after a prefix has already moved the local cursor.

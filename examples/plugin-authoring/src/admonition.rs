@@ -20,7 +20,7 @@ pub struct Admonition {
 
 pub fn admonition_plugin() -> PluginSpec {
     PluginSpec::new("admonition")
-        .block_container::<Admonition>("admonition")
+        .block_container::<Admonition>()
         .parse(|cx| {
             let title = cx.line(0)?.strip_prefix(":::")?.trim().to_owned();
             let close = (1..cx.remaining_lines()).find(|&line| cx.line(line) == Some(":::"));

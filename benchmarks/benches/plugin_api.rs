@@ -81,7 +81,7 @@ fn parser(kind: &str) -> MarkdownIt {
         "dynamic" | "wildcard" => MarkdownIt::builder()
             .plugin(
                 PluginSpec::new("emoji")
-                    .inline_leaf::<Emoji>("emoji")
+                    .inline_leaf::<Emoji>()
                     .marker(if kind == "wildcard" { '\0' } else { ':' })
                     .parse(Emoji::parse)
                     .render_html(Emoji::render_html)
@@ -201,7 +201,7 @@ fn container_parser(kind: &str) -> MarkdownIt {
         return md;
     }
     let builder = PluginSpec::new("span")
-        .inline_container::<Span>("span")
+        .inline_container::<Span>()
         .marker('{')
         .parse(|cx| {
             let source = cx.source();

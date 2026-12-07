@@ -28,7 +28,8 @@ fn same_local_inline_name_in_child_plugins_has_independent_ordering() {
 
     for container_first in [false, true] {
         let leaf = PluginSpec::new("leaf")
-            .inline_leaf::<Leaf>("run")
+            .inline_leaf::<Leaf>()
+            .name("run")
             .marker('@')
             .parse(|cx| cx.consume("@").then_some(Leaf))
             .render_html(|_, html| {
@@ -36,7 +37,8 @@ fn same_local_inline_name_in_child_plugins_has_independent_ordering() {
             })
             .finish();
         let container = PluginSpec::new("container")
-            .inline_container::<Container>("run")
+            .inline_container::<Container>()
+            .name("run")
             .marker('@')
             .parse(|cx| {
                 if !cx.consume("@") {
@@ -80,7 +82,8 @@ fn local_rule_names_are_unique_across_syntax_and_transforms() {
     #[derive(Debug)]
     struct Item;
     let plugin = PluginSpec::new("duplicate")
-        .inline_leaf::<Item>("run")
+        .inline_leaf::<Item>()
+        .name("run")
         .parse(|_| None)
         .render_text(|_, _| {})
         .finish()
@@ -94,7 +97,8 @@ fn same_name_plugin_merge_shares_the_local_rule_namespace() {
     #[derive(Debug)]
     struct Item;
     let child = PluginSpec::new("merged")
-        .block_leaf::<Item>("run")
+        .block_leaf::<Item>()
+        .name("run")
         .parse(|_| None)
         .render_text(|_, _| {})
         .finish();
@@ -105,19 +109,117 @@ fn same_name_plugin_merge_shares_the_local_rule_namespace() {
 }
 
 #[test]
+fn unnamed_rules_can_coexist_within_a_plugin_and_across_same_name_merges() {
+    #[derive(Debug)]
+    struct Tag(&'static str);
+
+    let child = PluginSpec::new("merged")
+        .inline_leaf::<Tag>()
+        .marker('!')
+        .parse(|cx| cx.consume("!").then_some(Tag("bang")))
+        .render_html(|tag, html| {
+            html.text(tag.0);
+        })
+        .finish();
+    let plugin = PluginSpec::new("merged")
+        .inline_leaf::<Tag>()
+        .marker('@')
+        .parse(|cx| cx.consume("@").then_some(Tag("at")))
+        .render_html(|tag, html| {
+            html.text(tag.0);
+        })
+        .finish()
+        .inline_leaf::<Tag>()
+        .marker('#')
+        .parse(|cx| cx.consume("#").then_some(Tag("hash")))
+        .render_html(|tag, html| {
+            html.text(tag.0);
+        })
+        .finish()
+        .with(child);
+
+    let md = MarkdownIt::builder().plugin(plugin).build();
+    assert_eq!(md.render("@ # !"), "<p>at hash bang</p>\n");
+}
+
+#[test]
+#[should_panic(expected = "rule name must not be empty")]
+fn empty_explicit_rule_name_panics() {
+    #[derive(Debug)]
+    struct Item;
+    let plugin = PluginSpec::new("empty-rule")
+        .inline_leaf::<Item>()
+        .name("")
+        .parse(|_| None)
+        .render_text(|_, _| {})
+        .finish();
+    MarkdownIt::builder().plugin(plugin).build();
+}
+
+#[test]
+#[should_panic(expected = "inline plugin rule \"solo\" succeeded without consuming input")]
+fn single_unnamed_rule_diagnostic_uses_plugin_name() {
+    #[derive(Debug)]
+    struct Item;
+    let plugin = PluginSpec::new("solo")
+        .inline_leaf::<Item>()
+        .marker('@')
+        .parse(|_| Some(Item))
+        .render_text(|_, _| {})
+        .finish();
+    MarkdownIt::builder().plugin(plugin).build().render("@");
+}
+
+#[test]
+#[should_panic(expected = "inline plugin rule \"multi#1\" succeeded without consuming input")]
+fn multiple_unnamed_rules_diagnostic_includes_rule_index() {
+    #[derive(Debug)]
+    struct Item;
+    let plugin = PluginSpec::new("multi")
+        .inline_leaf::<Item>()
+        .marker('@')
+        .parse(|cx| cx.consume("@").then_some(Item))
+        .render_text(|_, _| {})
+        .finish()
+        .inline_leaf::<Item>()
+        .marker('#')
+        .parse(|_| Some(Item))
+        .render_text(|_, _| {})
+        .finish();
+    MarkdownIt::builder().plugin(plugin).build().render("x #");
+}
+
+#[test]
+#[should_panic(expected = "inline plugin rule \"named:bad\" succeeded without consuming input")]
+fn named_rule_diagnostic_includes_plugin_and_rule_name() {
+    #[derive(Debug)]
+    struct Item;
+    let plugin = PluginSpec::new("named")
+        .inline_leaf::<Item>()
+        .name("bad")
+        .marker('@')
+        .parse(|_| Some(Item))
+        .render_text(|_, _| {})
+        .finish();
+    MarkdownIt::builder().plugin(plugin).build().render("@");
+}
+
+#[test]
 fn same_local_pair_names_preserve_shared_scanner_lengths() {
     #[derive(Debug)]
     struct Single;
     #[derive(Debug)]
     struct Double;
     let single = PluginSpec::new("single")
-        .inline_pair::<Single>("run")
+        .inline_pair::<Single>()
+        .name("run")
         .delimiter::<'|', 1, true>()
         .value(|| Single)
         .html_tag("i")
         .finish();
     let double = PluginSpec::new("double")
-        .inline_pair::<Double>("run")
+        .inline_pair::<Double>()
+        .name("run")
         .delimiter::<'|', 2, true>()
         .value(|| Double)
         .html_tag("b")
@@ -325,7 +427,7 @@ fn inline_leaf_can_read_parser_configuration() {
     struct Leaf;
 
     let plugin = PluginSpec::new("config-leaf")
-        .inline_leaf::<Leaf>("config-leaf")
+        .inline_leaf::<Leaf>()
         .marker('@')
         .parse(|cx| {
             assert_eq!(cx.markdown_it().max_nesting, 7);

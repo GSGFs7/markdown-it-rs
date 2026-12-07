@@ -32,7 +32,7 @@ pub struct PairDelimiter<const MARKER: char, const LENGTH: u8, const SPLIT: bool
 #[must_use = "call finish() to add this pair to its plugin"]
 pub struct InlinePairBuilder<T: NodeValue, D = (), V = (), R = ()> {
     plugin: PluginSpec,
-    rule: String,
+    rule: Option<String>,
     value: V,
     render: R,
     renderers: Renderers,
@@ -40,10 +40,10 @@ pub struct InlinePairBuilder<T: NodeValue, D = (), V = (), R = ()> {
 }
 
 impl<T: NodeValue> InlinePairBuilder<T> {
-    pub(in crate::plugin) fn new(plugin: PluginSpec, rule: String) -> Self {
+    pub(in crate::plugin) fn new(plugin: PluginSpec) -> Self {
         Self {
             plugin,
-            rule,
+            rule: None,
             value: (),
             render: (),
             renderers: Renderers::default(),
@@ -53,6 +53,13 @@ impl<T: NodeValue> InlinePairBuilder<T> {
 }
 
 impl<T: NodeValue, D, V, R> InlinePairBuilder<T, D, V, R> {
+    /// Set an optional local name for this rule (used in diagnostics and
+    /// duplicate-rule checks within the owning plugin).
+    pub fn name(mut self, rule: impl Into<String>) -> Self {
+        self.rule = Some(rule.into());
+        self
+    }
+
     /// Set the delimiter, length (1, 2 or 3), and whether it may split words.
     ///
     /// These parameters select the low-level emphasis rule at compile time.
@@ -153,7 +160,7 @@ where
 }
 
 struct ConfiguredInlinePair<T, V, const MARKER: char, const LENGTH: u8, const SPLIT: bool> {
-    rule: String,
+    rule: Option<String>,
     value: V,
     payload: PhantomData<fn() -> T>,
 }
@@ -164,15 +171,14 @@ where
     T: NodeValue,
     V: Fn() -> T + Send + Sync + 'static,
 {
-    fn name(&self) -> &str {
-        &self.rule
+    fn name(&self) -> Option<&str> {
+        self.rule.as_deref()
     }
 
     fn validate(&self) {
-        assert!(
-            !self.rule.is_empty(),
-            "inline pair rule name must not be empty"
-        );
+        if let Some(rule) = &self.rule {
+            assert!(!rule.is_empty(), "inline pair rule name must not be empty");
+        }
         assert!(
             (1..=3).contains(&LENGTH),
             "inline pair delimiter length must be 1, 2 or 3"

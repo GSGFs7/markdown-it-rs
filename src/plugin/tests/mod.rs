@@ -53,7 +53,7 @@ where
     R: Fn(&T, &mut Html) + Send + Sync + 'static,
 {
     PluginSpec::new(name)
-        .inline_leaf::<T>(name)
+        .inline_leaf::<T>()
         .marker(marker)
         .parse(parse)
         .render_html(render)

@@ -7,7 +7,7 @@ struct Highlight;
 #[test]
 fn configured_inline_pair_parses_and_renders_children() {
     let highlight = PluginSpec::new("highlight")
-        .inline_pair::<Highlight>("highlight")
+        .inline_pair::<Highlight>()
         .delimiter::<'=', 2, true>()
         .value(|| Highlight)
         .html_tag("mark")
@@ -26,7 +26,7 @@ fn configured_inline_pair_html_tag_preserves_node_attributes() {
     struct Highlight;
 
     let highlight = PluginSpec::new("highlight")
-        .inline_pair::<Highlight>("highlight")
+        .inline_pair::<Highlight>()
         .delimiter::<'=', 2, true>()
         .value(|| Highlight)
         .html_tag("mark")
@@ -62,7 +62,7 @@ fn configured_inline_pair_supports_html_and_text_callbacks() {
     }
 
     let marked = PluginSpec::new("pair-callback")
-        .inline_pair::<Marked>("pair-callback")
+        .inline_pair::<Marked>()
         .delimiter::<'=', 2, true>()
         .value(|| Marked("x".into()))
         .render_html(|value, html| {
@@ -94,7 +94,7 @@ fn configured_inline_pair_honors_can_split_word() {
     struct Placeholder;
 
     let placeholder = PluginSpec::new("placeholder")
-        .inline_pair::<Placeholder>("placeholder")
+        .inline_pair::<Placeholder>()
         .delimiter::<'^', 1, false>()
         .value(|| Placeholder)
         .html_tag("span")
@@ -116,13 +116,13 @@ fn configured_inline_pair_shares_marker_between_lengths() {
     struct Two;
 
     let one = PluginSpec::new("one")
-        .inline_pair::<One>("one")
+        .inline_pair::<One>()
         .delimiter::<'+', 1, true>()
         .value(|| One)
         .html_tag("i")
         .finish();
     let two = PluginSpec::new("two")
-        .inline_pair::<Two>("two")
+        .inline_pair::<Two>()
         .delimiter::<'+', 2, true>()
         .value(|| Two)
         .html_tag("b")
@@ -141,7 +141,7 @@ fn configured_inline_pair_reuses_existing_static_marker_scanner() {
     struct Triple;
 
     let triple = PluginSpec::new("triple")
-        .inline_pair::<Triple>("triple")
+        .inline_pair::<Triple>()
         .delimiter::<'*', 3, true>()
         .value(|| Triple)
         .html_tag("mark")
@@ -167,13 +167,13 @@ fn configured_inline_pair_rejects_duplicate_marker_length() {
     struct Second;
 
     let first = PluginSpec::new("first")
-        .inline_pair::<First>("first")
+        .inline_pair::<First>()
         .delimiter::<'=', 2, true>()
         .value(|| First)
         .html_tag("mark")
         .finish();
     let second = PluginSpec::new("second")
-        .inline_pair::<Second>("second")
+        .inline_pair::<Second>()
         .delimiter::<'=', 2, true>()
         .value(|| Second)
         .html_tag("b")
@@ -192,13 +192,13 @@ fn configured_inline_pair_rejects_can_split_word_conflict() {
     struct Second;
 
     let first = PluginSpec::new("first")
-        .inline_pair::<First>("first")
+        .inline_pair::<First>()
         .delimiter::<'=', 1, true>()
         .value(|| First)
         .html_tag("mark")
         .finish();
     let second = PluginSpec::new("second")
-        .inline_pair::<Second>("second")
+        .inline_pair::<Second>()
         .delimiter::<'=', 2, false>()
         .value(|| Second)
         .html_tag("b")
@@ -214,7 +214,7 @@ fn configured_inline_pair_rejects_conflict_with_builtin_pair() {
     struct Star;
 
     let star = PluginSpec::new("star")
-        .inline_pair::<Star>("star")
+        .inline_pair::<Star>()
         .delimiter::<'*', 1, true>()
         .value(|| Star)
         .html_tag("mark")
@@ -231,7 +231,7 @@ fn inline_pair_lowers_to_emph_pair_scanner() {
     struct Pair;
 
     let pair = PluginSpec::new("pair")
-        .inline_pair::<Pair>("pair")
+        .inline_pair::<Pair>()
         .delimiter::<'🦀', 2, true>()
         .value(|| Pair)
         .html_tag("mark")
@@ -265,7 +265,7 @@ fn inline_pair_and_later_emph_pair_registration_share_the_scanner() {
     }
 
     let pair = PluginSpec::new("two")
-        .inline_pair::<Two>("two")
+        .inline_pair::<Two>()
         .delimiter::<'%', 2, true>()
         .value(|| Two)
         .html_tag("b")

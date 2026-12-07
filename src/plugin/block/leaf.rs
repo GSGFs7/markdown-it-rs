@@ -27,7 +27,7 @@ type ParseFn<T> = Arc<dyn Fn(&mut BlockPluginState<'_>) -> Option<T> + Send + Sy
 #[must_use = "call finish() to add this leaf to its plugin"]
 pub struct BlockLeafBuilder<T: NodeValue, P = (), R = ()> {
     plugin: PluginSpec,
-    rule: String,
+    rule: Option<String>,
     interrupts_paragraph: bool,
     parse: P,
     render: R,
@@ -36,10 +36,10 @@ pub struct BlockLeafBuilder<T: NodeValue, P = (), R = ()> {
 }
 
 impl<T: NodeValue> BlockLeafBuilder<T> {
-    pub(in crate::plugin) fn new(plugin: PluginSpec, rule: String) -> Self {
+    pub(in crate::plugin) fn new(plugin: PluginSpec) -> Self {
         Self {
             plugin,
-            rule,
+            rule: None,
             interrupts_paragraph: false,
             parse: (),
             render: (),
@@ -50,6 +50,13 @@ impl<T: NodeValue> BlockLeafBuilder<T> {
 }
 
 impl<T: NodeValue, P, R> BlockLeafBuilder<T, P, R> {
+    /// Set an optional local name for this rule (used in diagnostics and
+    /// duplicate-rule checks within the owning plugin).
+    pub fn name(mut self, rule: impl Into<String>) -> Self {
+        self.rule = Some(rule.into());
+        self
+    }
+
     /// Allow this construct to interrupt an open paragraph (default `false`).
     pub fn interrupts_paragraph(mut self, interrupts: bool) -> Self {
         self.interrupts_paragraph = interrupts;
@@ -138,7 +145,7 @@ where
 }
 
 struct ConfiguredBlockLeaf<T: NodeValue> {
-    rule: String,
+    rule: Option<String>,
     interrupts_paragraph: bool,
     parse: ParseFn<T>,
 }
@@ -153,6 +160,10 @@ impl<T: NodeValue> fmt::Debug for ConfiguredBlockLeaf<T> {
 }
 
 impl<T: NodeValue> ConfiguredBlockLeaf<T> {
+    fn rule_label(&self) -> &str {
+        self.rule.as_deref().unwrap_or("<unnamed>")
+    }
+
     fn parse(&self, state: &BlockState<'_>) -> Option<(T, usize)> {
         // Like built-in block rules, an indented code line cannot start a
         // construct.
@@ -176,7 +187,7 @@ impl<T: NodeValue> ConfiguredBlockLeaf<T> {
         assert!(
             consumed > 0,
             "block plugin rule {:?} succeeded without consuming input",
-            self.rule
+            self.rule_label()
         );
         debug_assert!(
             state
@@ -184,7 +195,7 @@ impl<T: NodeValue> ConfiguredBlockLeaf<T> {
                 .checked_add(consumed)
                 .is_some_and(|end| end <= state.line_max),
             "block plugin rule {:?} consumed past the source window",
-            self.rule
+            self.rule_label()
         );
 
         Some((value, consumed))
@@ -215,18 +226,21 @@ impl<T: NodeValue> ErasedBlockPlugin for ConfiguredBlockLeaf<T> {
 }
 
 impl<T: NodeValue> PluginInstaller for ConfiguredBlockLeaf<T> {
-    fn name(&self) -> &str {
-        &self.rule
+    fn name(&self) -> Option<&str> {
+        self.rule.as_deref()
     }
 
     fn validate(&self) {
-        assert!(
-            !self.rule.is_empty(),
-            "dynamic block rule name must not be empty"
-        );
+        if let Some(rule) = &self.rule {
+            assert!(
+                !rule.is_empty(),
+                "dynamic block rule name must not be empty"
+            );
+        }
     }
 
-    fn install(self: Box<Self>, md: &mut MarkdownIt, _context: &PluginInstallContext<'_>) {
+    fn install(mut self: Box<Self>, md: &mut MarkdownIt, context: &PluginInstallContext<'_>) {
+        self.rule = Some(context.rule_label(self.rule.as_deref()));
         install_block_plugin(md, Arc::new(*self));
     }
 }

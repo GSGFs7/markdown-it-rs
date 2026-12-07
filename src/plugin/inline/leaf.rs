@@ -23,7 +23,7 @@ type ParseFn<T> = Arc<dyn Fn(&mut InlinePluginState<'_>) -> Option<T> + Send + S
 #[must_use = "call finish() to add this leaf to its plugin"]
 pub struct InlineLeafBuilder<T: NodeValue, P = (), R = ()> {
     plugin: PluginSpec,
-    rule: String,
+    rule: Option<String>,
     marker: char,
     parse: P,
     render: R,
@@ -32,10 +32,10 @@ pub struct InlineLeafBuilder<T: NodeValue, P = (), R = ()> {
 }
 
 impl<T: NodeValue> InlineLeafBuilder<T> {
-    pub(in crate::plugin) fn new(plugin: PluginSpec, rule: String) -> Self {
+    pub(in crate::plugin) fn new(plugin: PluginSpec) -> Self {
         Self {
             plugin,
-            rule,
+            rule: None,
             marker: '\0',
             parse: (),
             render: (),
@@ -46,6 +46,13 @@ impl<T: NodeValue> InlineLeafBuilder<T> {
 }
 
 impl<T: NodeValue, P, R> InlineLeafBuilder<T, P, R> {
+    /// Set an optional local name for this rule (used in diagnostics and
+    /// duplicate-rule checks within the owning plugin).
+    pub fn name(mut self, rule: impl Into<String>) -> Self {
+        self.rule = Some(rule.into());
+        self
+    }
+
     /// Set the character that may start this leaf.
     pub fn marker(mut self, marker: char) -> Self {
         self.marker = marker;
@@ -91,7 +98,7 @@ impl<T: NodeValue, P, R> InlineLeafBuilder<T, P, R> {
     /// #[derive(Debug)]
     /// struct Emoji;
     /// let emoji = PluginSpec::new("emoji")
-    ///     .inline_leaf::<Emoji>("rocket")
+    ///     .inline_leaf::<Emoji>()
     ///     .marker(':')
     ///     .parse(|cx| cx.consume(":rocket:").then_some(Emoji))
     ///     .render_html(|_, html| { html.text("🚀"); })
@@ -147,12 +154,16 @@ where
 }
 
 struct ConfiguredLeaf<T: NodeValue> {
-    rule: String,
+    rule: Option<String>,
     marker: char,
     parse: ParseFn<T>,
 }
 
 impl<T: NodeValue> ConfiguredLeaf<T> {
+    fn rule_label(&self) -> &str {
+        self.rule.as_deref().unwrap_or("<unnamed>")
+    }
+
     fn parse(&self, source: &str, markdown_it: &MarkdownIt) -> Option<(T, usize)> {
         let mut cx = InlinePluginState::new(source, markdown_it);
         let value = (self.parse)(&mut cx)?;
@@ -161,12 +172,12 @@ impl<T: NodeValue> ConfiguredLeaf<T> {
         assert!(
             consumed > 0,
             "inline plugin rule {:?} succeeded without consuming input",
-            self.rule
+            self.rule_label()
         );
         debug_assert!(
             source.get(..consumed).is_some(),
             "inline plugin rule {:?} consumed past the source window",
-            self.rule
+            self.rule_label()
         );
 
         Some((value, consumed))
@@ -189,18 +200,19 @@ impl<T: NodeValue> ConfiguredLeaf<T> {
 }
 
 impl<T: NodeValue> PluginInstaller for ConfiguredLeaf<T> {
-    fn name(&self) -> &str {
-        &self.rule
+    fn name(&self) -> Option<&str> {
+        self.rule.as_deref()
     }
 
     fn validate(&self) {
-        assert!(
-            !self.rule.is_empty(),
-            "dynamic leaf rule name must not be empty"
-        );
+        if let Some(rule) = &self.rule {
+            assert!(!rule.is_empty(), "dynamic leaf rule name must not be empty");
+        }
     }
 
-    fn install(self: Box<Self>, md: &mut MarkdownIt, context: &PluginInstallContext<'_>) {
+    fn install(mut self: Box<Self>, md: &mut MarkdownIt, context: &PluginInstallContext<'_>) {
+        let mark = context.inline_rule_mark(self.rule.as_deref());
+        self.rule = Some(context.rule_label(self.rule.as_deref()));
         let leaf = Arc::new(*self);
 
         let run_leaf = Arc::clone(&leaf);
@@ -219,12 +231,7 @@ impl<T: NodeValue> PluginInstaller for ConfiguredLeaf<T> {
         });
 
         md.inline
-            .add_dynamic_rule(
-                crate::plugin::identity::rule_mark("inline", context.name, &leaf.rule),
-                leaf.marker,
-                run,
-                check,
-            )
+            .add_dynamic_rule(mark, leaf.marker, run, check)
             .after_named("text")
             .before_all();
     }

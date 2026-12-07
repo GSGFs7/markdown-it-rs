@@ -17,7 +17,7 @@ fn inline_container_parses_children_through_the_public_api() {
     struct Boxed(String);
 
     let boxed = PluginSpec::new("boxed")
-        .inline_container::<Boxed>("boxed")
+        .inline_container::<Boxed>()
         .marker('[')
         .parse(|cx| {
             let source = cx.source();
@@ -59,7 +59,7 @@ fn inline_pair_keeps_captured_values() {
 
     let label = String::from("captured configuration");
     let pair = PluginSpec::new("pair")
-        .inline_pair::<Pair>("pair")
+        .inline_pair::<Pair>()
         .delimiter::<'🦀', 2, true>()
         .value(move || Pair(label.clone()))
         .html_tag("mark")
@@ -94,7 +94,7 @@ fn inline_pair_conflicts_are_rejected_before_any_installer_runs() {
     for name in ["first", "second"] {
         group = group.with(
             PluginSpec::new(name)
-                .inline_pair::<Pair>("pair")
+                .inline_pair::<Pair>()
                 .delimiter::<'=', 2, true>()
                 .value(|| Pair)
                 .html_tag("mark")
@@ -111,7 +111,7 @@ fn inline_pair_conflicts_are_rejected_before_any_installer_runs() {
 
 fn emoji() -> PluginSpec {
     PluginSpec::new("emoji")
-        .inline_leaf::<Emoji>("shortcode")
+        .inline_leaf::<Emoji>()
         .marker(':')
         .parse(|cx| {
             let &(shortcode, glyph, label) =
@@ -154,7 +154,7 @@ where
     R: Fn(&T, &mut Html) + Send + Sync + 'static,
 {
     PluginSpec::new(name)
-        .inline_leaf::<T>(name)
+        .inline_leaf::<T>()
         .marker(marker)
         .parse(parse)
         .render_html(render)
@@ -165,14 +165,16 @@ where
 fn fluent_leaves_keep_the_parent_identity_and_order_all_its_rules() {
     let plugin = PluginSpec::new("group")
         .after("first")
-        .inline_leaf::<Tag>("at")
+        .inline_leaf::<Tag>()
+        .name("at")
         .marker('@')
         .parse(|cx| cx.consume("@").then(|| Tag("GROUP".into())))
         .render_html(|tag, html| {
             html.text(&tag.0);
         })
         .finish()
-        .inline_leaf::<Tag>("caret")
+        .inline_leaf::<Tag>()
+        .name("caret")
         .marker('^')
         .parse(|cx| cx.consume("^").then(|| Tag("CARET".into())))
         .render_html(|tag, html| {
@@ -194,7 +196,7 @@ fn fluent_leaves_keep_the_parent_identity_and_order_all_its_rules() {
 fn fluent_leaf_supports_captured_config_default_marker_and_rollback() {
     let label = String::from("<done>");
     let plugin = PluginSpec::new("todo")
-        .inline_leaf::<Tag>("word")
+        .inline_leaf::<Tag>()
         // Callbacks can be supplied in either order.
         .render_html(|tag, html| {
             html.text(&tag.0);
@@ -216,7 +218,8 @@ fn fluent_leaf_rejects_duplicate_rules_within_one_plugin() {
     let mut plugin = PluginSpec::new("duplicate");
     for _ in 0..2 {
         plugin = plugin
-            .inline_leaf::<Tag>("same")
+            .inline_leaf::<Tag>()
+            .name("same")
             .marker('@')
             .parse(|cx| cx.consume("@").then(|| Tag("x".into())))
             .render_html(|tag, html| {
@@ -629,7 +632,7 @@ fn wildcard_leaf_invalidates_warmed_scanners() {
         }
         assert_eq!(md.render("x TODO"), "<p>x TODO</p>\n");
         PluginSpec::new("todo")
-            .inline_leaf::<Todo>("todo")
+            .inline_leaf::<Todo>()
             .parse(|cx| cx.consume("TODO").then_some(Todo))
             .render_html(|_, html| {
                 html.element("b").text("done");
@@ -665,14 +668,14 @@ fn duplicate_leaf_specs_are_rejected_before_installation() {
 #[test]
 fn same_payload_type_can_be_used_by_multiple_leaf_rules() {
     let plugin = PluginSpec::new("tags")
-        .inline_leaf::<A>("at")
+        .inline_leaf::<A>()
         .marker('@')
         .parse(|cx| cx.consume("@").then_some(A))
         .render_html(|_, html| {
             html.element("b").text("A");
         })
         .finish()
-        .inline_leaf::<A>("hash")
+        .inline_leaf::<A>()
         .marker('#')
         .parse(|cx| cx.consume("#").then_some(A))
         .render_html(|_, html| {
@@ -709,7 +712,7 @@ fn leaf_rejects_success_without_consumption() {
     #[derive(Debug)]
     struct Empty;
     let plugin = PluginSpec::new("empty")
-        .inline_leaf::<Empty>("empty")
+        .inline_leaf::<Empty>()
         .marker('@')
         .parse(|_| Some(Empty))
         .render_html(|_, _| {})
@@ -749,7 +752,7 @@ fn nested_plugin_groups_support_same_name_merge_and_inherited_ordering() {
     let merged = PluginSpec::new("suite")
         .with(
             PluginSpec::new("suite")
-                .inline_leaf::<Token>("first")
+                .inline_leaf::<Token>()
                 .marker('@')
                 .parse(|cx| cx.consume("@a").then_some(Token("A")))
                 .render_html(|token, html| {
@@ -759,7 +762,7 @@ fn nested_plugin_groups_support_same_name_merge_and_inherited_ordering() {
         )
         .with(
             PluginSpec::new("suite")
-                .inline_leaf::<Token>("second")
+                .inline_leaf::<Token>()
                 .marker('@')
                 .parse(|cx| cx.consume("@b").then_some(Token("B")))
                 .render_html(|token, html| {
