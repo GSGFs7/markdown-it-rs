@@ -16,6 +16,8 @@ use crate::render::{
     write_html_text,
 };
 
+pub(crate) const DEFAULT_LANG_PREFIX: &str = "language-";
+
 #[derive(Debug)]
 pub struct CodeFence {
     /// Info string after the opening marker.
@@ -25,8 +27,6 @@ pub struct CodeFence {
     /// Number of marker characters.
     pub marker_len: usize,
     content: String,
-    /// Class prefix prepended to the language name.
-    pub lang_prefix: String,
 }
 
 impl CodeFence {
@@ -36,14 +36,12 @@ impl CodeFence {
         marker: char,
         marker_len: usize,
         content: impl Into<String>,
-        lang_prefix: impl Into<String>,
     ) -> Self {
         Self {
             info: info.into(),
             marker,
             marker_len,
             content: content.into(),
-            lang_prefix: lang_prefix.into(),
         }
     }
 
@@ -83,7 +81,7 @@ impl NodeRenderer<CodeFence> for CodeFenceRenderer {
                 .options()
                 .lang_prefix
                 .as_deref()
-                .unwrap_or(&fence.lang_prefix);
+                .unwrap_or(DEFAULT_LANG_PREFIX);
             if attrs.is_empty() {
                 output.write_str("<pre><code class=\"");
                 output.write_escaped_html(lang_prefix);
@@ -133,22 +131,15 @@ impl NodeRenderer<CodeFence> for CodeFenceTextRenderer {
     }
 }
 
-#[derive(Debug, Clone)]
-struct FenceSettings(String);
-impl Default for FenceSettings {
-    fn default() -> Self {
-        Self("language-".to_string())
-    }
-}
-
 pub fn add(md: &mut MarkdownIt) {
     md.block.add_rule::<FenceScanner>();
     md.add_renderer::<CodeFence, _>("html", CodeFenceRenderer);
     md.add_renderer::<CodeFence, _>("text", CodeFenceTextRenderer);
 }
 
+/// Set the default CSS class prefix for fenced code blocks on [`MarkdownIt::render_options`].
 pub fn set_lang_prefix(md: &mut MarkdownIt, lang_prefix: impl Into<String>) {
-    md.ext.insert(FenceSettings(lang_prefix.into()));
+    md.render_options.lang_prefix = Some(lang_prefix.into());
 }
 
 #[doc(hidden)]
@@ -269,17 +260,9 @@ impl BlockRule for FenceScanner {
         let (content, _) =
             state.get_lines(state.line + 1, next_line, indent as usize, keep_last_lf);
 
-        let lang_prefix = state
-            .md
-            .ext
-            .get::<FenceSettings>()
-            .cloned()
-            .unwrap_or_default()
-            .0;
-        let node =
-            state
-                .document
-                .create_node(CodeFence::new(params, marker, len, content, lang_prefix));
+        let node = state
+            .document
+            .create_node(CodeFence::new(params, marker, len, content));
         Some((
             Some(node),
             next_line - state.line + if have_end_marker { 1 } else { 0 },
@@ -407,5 +390,7 @@ mod tests {
             md.render_document(&doc, "html"),
             "<pre><code id=\"blk\" class=\"custom language-a&quot;&amp;&lt;b\">code\n</code></pre>\n"
         );
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(std::mem::size_of::<super::CodeFence>(), 64);
     }
 }

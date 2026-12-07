@@ -40,7 +40,7 @@ use crate::document::edit::EditBatch;
 use crate::document::{Node, StructuralEvent};
 use crate::parser::core::{CoreRule, CoreState};
 use crate::plugins::cmark::block::code::CodeBlock;
-use crate::plugins::cmark::block::fence::CodeFence;
+use crate::plugins::cmark::block::fence::{CodeFence, DEFAULT_LANG_PREFIX};
 use crate::render::{NodeRenderer, RenderContext, Writer, write_html_close, write_html_open};
 
 // lazy load themes. it wast a lot of performance
@@ -61,15 +61,13 @@ pub struct SyntectSnippet {
     content: String,
     /// Language of the fenced code block (e.g. `rust`), if any.
     language: Option<String>,
-    /// Default class prefix prepended to the language, e.g. `language-`.
-    lang_prefix: String,
     /// Extra CSS class for the `<code>` element in classed mode (e.g. `syntect-code`).
     code_class: Option<String>,
 }
 
 impl SyntectSnippet {
     fn code_attrs(&self, lang_prefix: Option<&str>) -> Vec<(String, String)> {
-        let lang_prefix = lang_prefix.unwrap_or(&self.lang_prefix);
+        let lang_prefix = lang_prefix.unwrap_or(DEFAULT_LANG_PREFIX);
         let mut classes = Vec::new();
         if let Some(class) = &self.code_class {
             classes.push(class.clone());
@@ -241,22 +239,17 @@ fn highlight_node(
     fence: Option<&CodeFence>,
     settings: &SyntectSettings,
 ) -> Option<SyntectSnippet> {
-    let (content, meta, lang_prefix) = if let Some(code) = code {
+    let (content, meta) = if let Some(code) = code {
         (
             code.as_str(),
             FenceMeta {
                 language: None,
                 highlighted_lines: HashSet::new(),
             },
-            "language-".to_owned(),
         )
     } else {
         let fence = fence?;
-        (
-            fence.as_str(),
-            FenceMeta::parse_fence_meta(fence),
-            fence.lang_prefix.clone(),
-        )
+        (fence.as_str(), FenceMeta::parse_fence_meta(fence))
     };
     let ss = &*SYNTAX_SET;
     let syntax = meta
@@ -287,7 +280,6 @@ fn highlight_node(
         html,
         content: content.to_owned(),
         language: meta.language,
-        lang_prefix,
         code_class,
     })
 }

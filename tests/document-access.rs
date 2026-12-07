@@ -409,16 +409,11 @@ fn built_in_text_payloads_expose_accessors_instead_of_storage_fields() {
     code_block.set_content("y\n");
     assert_eq!(code_block.as_str(), "y\n");
 
-    let mut fence = CodeFence::new("rust", '`', 3, "fn main() {}\n", "language-");
+    let mut fence = CodeFence::new("rust", '`', 3, "fn main() {}\n");
     assert_eq!(fence.as_str(), "fn main() {}\n");
     assert_eq!(
-        (
-            fence.info.as_str(),
-            fence.marker,
-            fence.marker_len,
-            fence.lang_prefix.as_str()
-        ),
-        ("rust", '`', 3, "language-")
+        (fence.info.as_str(), fence.marker, fence.marker_len),
+        ("rust", '`', 3)
     );
     fence.set_content("let x = 1;\n");
     assert_eq!(fence.as_str(), "let x = 1;\n");
