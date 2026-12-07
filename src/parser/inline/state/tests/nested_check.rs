@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn child_state_validates_ranges_and_empty_output() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -28,7 +28,7 @@ fn child_state_validates_ranges_and_empty_output() {
 
 #[test]
 fn child_state_keeps_parent_state() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -57,7 +57,7 @@ fn child_state_keeps_parent_state() {
 
 #[test]
 fn check_matches_and_no_matches_keep_scratch_and_effects_private() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     fn check(context: &mut InlineState<'_>) -> Option<usize> {
         assert_eq!(context.root_ext.unwrap().get::<u16>(), Some(&73));
         context
@@ -143,7 +143,7 @@ fn check_matches_and_no_matches_keep_scratch_and_effects_private() {
 
 #[test]
 fn recursive_check_validates_ranges_and_empty_suffixes() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -190,7 +190,7 @@ fn recursive_check_validates_ranges_and_empty_suffixes() {
 
 #[test]
 fn recursive_check_depth_limit_is_exact() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     md.max_nesting = 3;
     let ruleset = RuleSet {
@@ -219,7 +219,7 @@ fn recursive_check_depth_limit_is_exact() {
 
 #[test]
 fn recursive_check_relative_ranges_keep_child_state_isolated() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -247,7 +247,7 @@ fn recursive_check_relative_ranges_keep_child_state_isolated() {
 
 #[test]
 fn recursive_check_inherits_current_link_level_and_isolates_effects() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     crate::plugins::html::html_inline::add(&mut md);
     let ruleset = md.inline.rules();
@@ -272,7 +272,7 @@ fn recursive_check_inherits_current_link_level_and_isolates_effects() {
 fn recursive_check_child_scratch_is_private() {
     use crate::parser::inline::helpers::code_pair::CodePairScanner;
 
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     md.inline.add_rule::<CodePairScanner<'`'>>();
     let ruleset = md.inline.rules();
@@ -298,7 +298,7 @@ fn recursive_check_child_scratch_is_private() {
 fn recursive_check_same_range_terminates_at_depth_limit() {
     use std::cell::Cell;
 
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
 
     thread_local! {
         static CALLS: Cell<usize> = const { Cell::new(0) };
@@ -340,7 +340,7 @@ fn recursive_check_long_chain_is_linear_and_stack_safe() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
 
     static CALLS: AtomicUsize = AtomicUsize::new(0);
 
@@ -383,7 +383,7 @@ fn recursive_check_long_chain_is_linear_and_stack_safe() {
 
 #[test]
 fn child_link_level_override_is_isolated() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     fn emit(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
         let initial = state.link_level;
         let len = state.remaining().len();
@@ -455,7 +455,7 @@ fn child_link_level_override_is_isolated() {
 
 #[test]
 fn child_link_level_override_keeps_range_and_depth_rules() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     md.max_nesting = 1;
     let ruleset = RuleSet {
@@ -511,7 +511,7 @@ fn recursive_skip_token_grows_stack_on_small_thread_stack() {
     let token = std::thread::Builder::new()
         .stack_size(128 * 1024)
         .spawn(move || {
-            let mut document = Document::new("", crate::document::Root::new(""));
+            let mut document = Document::new(crate::document::Root::new());
             let mut md = MarkdownIt::empty();
             md.max_nesting = CHAIN as u32 + 16;
             let ruleset = RuleSet {

@@ -11,7 +11,7 @@ fn parser() -> MarkdownIt {
 }
 
 fn document_with_attrs(md: &MarkdownIt, attrs: &[HtmlAttribute]) -> Document {
-    let mut document = Document::new("text", markdown_it::document::Root::new("text"));
+    let mut document = Document::new(markdown_it::document::Root::new());
     let paragraph = document.create_node(markdown_it::plugins::cmark::block::paragraph::Paragraph);
     document
         .node_mut(paragraph)

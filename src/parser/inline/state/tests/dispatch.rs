@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn normal_parse_does_not_call_check() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     fn emit(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
         let content = state.remaining().to_owned();
         Some((
@@ -32,7 +32,7 @@ fn normal_parse_does_not_call_check() {
 
 #[test]
 fn run_dispatch_skips_non_matching_markers() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     fn panic_run_with(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
         panic!(
             "rule for another marker must not run on {:?}",
@@ -75,7 +75,7 @@ fn run_dispatch_skips_non_matching_markers() {
 
 #[test]
 fn run_dispatch_matches_unicode_marker() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     fn consume_snow(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
         assert!(state.remaining().starts_with('雪'));
         Some((
@@ -134,7 +134,7 @@ fn run_dispatch_matches_unicode_marker() {
 
 #[test]
 fn run_dispatch_preserves_wildcard_order() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     fn consume_x(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
         if !state.remaining().starts_with('x') {
             return None;
@@ -198,7 +198,7 @@ fn run_dispatch_preserves_wildcard_order() {
 
 #[test]
 fn check_advances_pending_text_between_tokens() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     fn check_sequence(context: &mut InlineState<'_>) -> Option<usize> {
         let remaining = context.remaining();
         if remaining.starts_with('a') {
@@ -234,7 +234,7 @@ fn check_advances_pending_text_between_tokens() {
 
 #[test]
 fn check_stops_at_nesting_limit() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     md.max_nesting = 1;
     let ruleset = RuleSet {
@@ -251,7 +251,7 @@ fn check_stops_at_nesting_limit() {
 
 #[test]
 fn nesting_limit_decision_is_shared_with_shallower_scans() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     md.max_nesting = 1;
     let ruleset = RuleSet {
@@ -274,7 +274,7 @@ fn nesting_limit_decision_is_shared_with_shallower_scans() {
 
 #[test]
 fn nesting_limit_decisions_are_isolated_by_range_end() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     md.max_nesting = 1;
     let ruleset = RuleSet {
@@ -296,7 +296,7 @@ fn nesting_limit_decisions_are_isolated_by_range_end() {
 
 #[test]
 fn check_no_match_falls_through_to_lower_priority_rules() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -327,7 +327,7 @@ fn check_no_match_falls_through_to_lower_priority_rules() {
 
 #[test]
 fn check_dispatch_skips_non_matching_markers() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -348,7 +348,7 @@ fn check_dispatch_skips_non_matching_markers() {
 
 #[test]
 fn check_dispatch_keeps_wildcard_position() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -374,7 +374,7 @@ fn check_dispatch_keeps_wildcard_position() {
 #[test]
 #[should_panic(expected = "inline rule 0 reported invalid check length 0")]
 fn check_rejects_zero_length() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -388,7 +388,7 @@ fn check_rejects_zero_length() {
 #[test]
 #[should_panic(expected = "inline rule 0 reported invalid check length 2")]
 fn check_rejects_out_of_bounds_length() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -402,7 +402,7 @@ fn check_rejects_out_of_bounds_length() {
 #[test]
 #[should_panic(expected = "inline rule 0 reported invalid check length 1")]
 fn check_rejects_non_utf8_length() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -469,7 +469,7 @@ fn run_contract_rejects_invalid_consumption() {
     for &(name, run, expected) in cases {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let md = MarkdownIt::empty();
-            let mut document = Document::new("", crate::document::Root::new(""));
+            let mut document = Document::new(crate::document::Root::new());
             let ruleset = RuleSet {
                 runs: vec![run_rule(run)],
                 checks: vec![],
@@ -492,7 +492,7 @@ fn run_contract_rejects_invalid_consumption() {
 #[should_panic(expected = "inline rule 0 reported invalid run length 0")]
 fn run_rejects_zero_consumption_in_all_builds() {
     let md = MarkdownIt::empty();
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let ruleset = RuleSet {
         runs: vec![run_rule(|_| Some((None, 0)))],
         checks: vec![],
@@ -504,7 +504,7 @@ fn run_rejects_zero_consumption_in_all_builds() {
 #[test]
 fn run_contract_allows_rewind_with_progress_and_consume_only() {
     let md = MarkdownIt::empty();
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let ruleset = RuleSet {
         runs: vec![run_rule(|s| {
             s.pos -= 1;
@@ -522,7 +522,7 @@ fn run_contract_allows_rewind_with_progress_and_consume_only() {
 #[should_panic(expected = "inline rule 0 reported invalid check length")]
 fn check_rejects_overflow_length() {
     let md = MarkdownIt::empty();
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let ruleset = RuleSet {
         runs: vec![],
         checks: vec![check_rule(|_| Some(usize::MAX))],
@@ -536,7 +536,7 @@ fn check_rejects_overflow_length() {
 #[should_panic(expected = "inline rule 0 check")]
 fn check_rejects_cursor_change_on_no_match() {
     let md = MarkdownIt::empty();
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let ruleset = RuleSet {
         runs: vec![],
         checks: vec![check_rule(|s| {
@@ -553,7 +553,7 @@ fn check_rejects_cursor_change_on_no_match() {
 #[should_panic(expected = "inline rule 0 check")]
 fn check_rejects_window_change_on_match() {
     let md = MarkdownIt::empty();
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let ruleset = RuleSet {
         runs: vec![],
         checks: vec![check_rule(|s| {
@@ -567,7 +567,7 @@ fn check_rejects_window_change_on_match() {
 
 #[test]
 fn invalid_check_effect_panics_and_preserves_context() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -595,7 +595,7 @@ fn invalid_check_effect_panics_and_preserves_context() {
 #[cfg(debug_assertions)]
 #[test]
 fn invalid_check_length_panics_and_preserves_pending() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -647,7 +647,7 @@ fn invalid_check_length_panics_and_preserves_pending() {
 
 #[test]
 fn invalid_check_effect_underflow_panics_and_preserves_context() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],

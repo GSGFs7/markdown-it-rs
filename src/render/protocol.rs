@@ -34,7 +34,7 @@ use crate::document::{Node, NodeValue};
 ///
 /// let mut md = MarkdownIt::empty();
 /// md.add_renderer::<Badge, _>("html", BadgeRenderer);
-/// let document = Document::new("", Badge("new"));
+/// let document = Document::new(Badge("new"));
 /// assert_eq!(md.render_document(&document, "html"), "new");
 /// ```
 pub trait NodeRenderer<T: NodeValue>: Send + Sync + 'static {

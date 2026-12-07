@@ -34,7 +34,9 @@ fn sourcepos_value(map: SourcePos, mapping: &SourceWithLineStarts) -> String {
     format!("{startline}:{startcol}-{endline}:{endcol}")
 }
 
-/// Adds source positions to nodes.
+/// Adds `data-sourcepos` attributes using [`CoreState::source`].
+///
+/// Rules replacing `state.document` with another input's tree should clear or re-run [`edits`].
 #[derive(Debug, Default)]
 pub struct SourcePosRule;
 
@@ -42,16 +44,15 @@ impl CoreRule for SourcePosRule {
     const NAMES: &'static [&'static str] = &["sourcepos", "source_pos"];
 
     fn run(&self, state: &mut CoreState<'_>) {
-        let document = &mut *state.document;
-        let edits = edits(document);
-        edits.commit(document);
+        let source = state.source();
+        let edits = edits(state.document, source);
+        edits.commit(state.document);
     }
 }
 
-/// Build source-position attribute edits for a finished document.
-/// Invalid or out-of-range source maps are skipped.
-pub fn edits(document: &Document) -> EditBatch {
-    let mapping = SourceWithLineStarts::new(document.source());
+/// Build `data-sourcepos` edits for `document` against normalized `source`, skipping invalid ranges.
+pub fn edits(document: &Document, source: &str) -> EditBatch {
+    let mapping = SourceWithLineStarts::new(source);
     let mut edits = EditBatch::new();
 
     for event in document.events(document.root()) {
@@ -61,7 +62,7 @@ pub fn edits(document: &Document) -> EditBatch {
         };
         if let Some(map) = node.srcmap()
             && let (start, end) = map.get_byte_offsets()
-            && document.source().get(start..end).is_some()
+            && source.get(start..end).is_some()
         {
             edits.set_attribute(
                 node.id(),

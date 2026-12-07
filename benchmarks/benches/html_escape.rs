@@ -25,7 +25,7 @@ fn benchmark(c: &mut Criterion) {
         ("dense-escaping", "<&>\""),
     ] {
         let source = pattern.repeat((64_usize * 1024).div_ceil(pattern.len()));
-        let document = Document::new("", Text::new(source));
+        let document = Document::new(Text::new(source));
         let text = &document
             .node(document.root())
             .cast::<Text>()
@@ -71,7 +71,7 @@ fn benchmark_sizes(c: &mut Criterion) {
             };
             assert_eq!(source.len(), len);
             let expected = escape_html(&source).into_owned();
-            let document = Document::new("", Text::new(source));
+            let document = Document::new(Text::new(source));
             assert_eq!(md.render_document(&document, "html"), expected);
             assert_eq!(legacy.render_document(&document, "html"), expected);
             group.throughput(Throughput::Bytes(len as u64));

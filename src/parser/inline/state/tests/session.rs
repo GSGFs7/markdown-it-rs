@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn finishing_nodes_preserves_source_and_byte_mapping() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -59,7 +59,7 @@ fn finishing_nodes_preserves_source_and_byte_mapping() {
 
 #[test]
 fn finish_callbacks_see_flushed_nodes_in_registration_order() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -108,7 +108,7 @@ fn finish_callbacks_are_local_to_sessions_and_skipped_by_boundary_scans() {
             .get_or_insert_default::<Vec<u32>>()
             .push(depth);
     }
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -138,7 +138,7 @@ fn finish_callbacks_are_local_to_sessions_and_skipped_by_boundary_scans() {
 
 #[test]
 fn source_extensions_are_shared_by_children_but_isolated_between_inputs() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -159,7 +159,7 @@ fn source_extensions_are_shared_by_children_but_isolated_between_inputs() {
 
 #[test]
 fn top_level_plain_text_finishes_without_temporary_markers() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -187,7 +187,7 @@ fn top_level_plain_text_finishes_without_temporary_markers() {
 
 #[test]
 fn subrange_preserves_parent_whitespace_and_multiline_mapping() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -233,7 +233,7 @@ fn subrange_preserves_parent_whitespace_and_multiline_mapping() {
 
 #[test]
 fn subrange_validates_ranges_and_empty_output() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet {
         runs: vec![],
@@ -253,7 +253,7 @@ fn subrange_validates_ranges_and_empty_output() {
 
 #[test]
 fn subrange_at_nesting_limit_emits_literal_text() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     md.max_nesting = 1;
     let ruleset = RuleSet {
@@ -287,7 +287,7 @@ fn get_map_treats_malformed_mappings_as_missing() {
         (vec![(0, usize::MAX)], None),
         (vec![(0, 0), (2, 4)], Some((1, 6))),
     ] {
-        let mut document = Document::new(source, crate::document::Root::new(source));
+        let mut document = Document::with_source_len(source.len(), crate::document::Root::new());
         let nodes = InlineState::parse(&mut document, " abc".into(), mapping, &md, ruleset, None);
         let [text] = nodes.as_slice() else {
             panic!("expected one text node");
@@ -345,7 +345,7 @@ fn before_and_prev_char_are_scoped_to_the_active_inline_window() {
     let ruleset = md.inline.rules();
 
     // Leading spaces are trimmed before parsing, so root `before()` starts empty.
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut root_state = InlineState::new(
         &mut document,
         "   @a雪@[@x@]",

@@ -424,7 +424,8 @@ mod tests {
     #[cfg(feature = "sourcemap")]
     fn direct_processing_preserves_text_identity_and_original_source_map() {
         let md = MarkdownIt::new();
-        let mut document = md.parse("- [x] 雪🦀");
+        let source = "- [x] 雪🦀";
+        let mut document = md.parse(source);
         let list = document.children(document.root())[0];
         let item = document.children(list)[0];
         let text = document.children(item)[0];
@@ -441,7 +442,7 @@ mod tests {
         // The map is left as parsed; it is a hint and still covers the marker.
         let map = document.node(text).srcmap().unwrap().get_byte_offsets();
         assert_eq!(map, (start, end));
-        assert_eq!(&document.source()[map.0..map.1], "[x] 雪🦀");
+        assert_eq!(&source[map.0..map.1], "[x] 雪🦀");
         let marker = document.children(item)[0];
         assert!(document.node(marker).is::<TaskListMarker>());
         assert_eq!(document.parent(marker), Some(item));

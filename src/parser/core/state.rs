@@ -9,7 +9,7 @@ pub struct CoreState<'a> {
     pub(crate) source: &'a str,
     /// Parser configuration and rules.
     pub(crate) md: &'a MarkdownIt,
-    /// Document built by the preceding rules.
+    /// Document built by the preceding rules (source-map rules resolve against [`Self::source`]).
     pub document: &'a mut Document,
 }
 
@@ -58,7 +58,7 @@ impl<'a> CoreState<'a> {
     /// extensions, returning detached inline nodes allocated in [`Self::document`].
     ///
     /// NUL bytes in `src` are normalized to U+FFFD. Because `src` does not
-    /// share byte coordinates with [`Document::source`], the returned nodes
+    /// share byte coordinates with the outer document source, the returned nodes
     /// have no source maps. Adjacent/empty `Text` fragments are normalized when
     /// emphasis cleanup is active.
     pub fn parse_inline(&mut self, src: &str) -> Vec<NodeId> {
@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn detached_shared_state_is_restored_when_a_transformation_unwinds() {
         let md = MarkdownIt::empty();
-        let mut document = Document::new("", Root::new(""));
+        let mut document = Document::new(Root::new());
         let mut state = CoreState::new("", &md, &mut document);
         state.root_ext_mut().insert(vec![1_u8]);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

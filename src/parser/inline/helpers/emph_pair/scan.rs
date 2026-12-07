@@ -322,9 +322,10 @@ pub(super) fn update_pair_sourcemaps(
         (close_marker_start, close_end),
         (open_marker_end, close_marker_start),
     ];
+    let source_len = document.source_len();
     if ranges
         .iter()
-        .any(|&(start, end)| document.source().get(start..end).is_none())
+        .any(|&(start, end)| start > end || end > source_len)
     {
         return;
     }

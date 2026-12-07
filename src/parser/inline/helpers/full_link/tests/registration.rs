@@ -27,8 +27,7 @@ fn custom_prefix_policies_are_independent_of_marker_and_label_context() {
                 references.insert("foo".into(), "/url".into(), None);
                 let mut root_ext = crate::common::extset::RootExtSet::default();
                 root_ext.insert(references);
-                let mut document =
-                    crate::document::Document::new("", crate::document::Root::new(""));
+                let mut document = crate::document::Document::new(crate::document::Root::new());
                 let rules = md.inline.rules();
                 let mut context =
                     InlineState::new(&mut document, &source, 0, source.len(), &md, rules, 0, 0);
@@ -91,7 +90,7 @@ fn custom_prefix_uses_utf8_byte_length() {
 
 #[test]
 fn registered_link_check_does_not_require_running_the_factory() {
-    let mut document = crate::document::Document::new("", crate::document::Root::new(""));
+    let mut document = crate::document::Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     add::<false>(&mut md, |_, _, _| {
         panic!("check must not call arena node factory")
@@ -107,7 +106,7 @@ fn registered_link_check_does_not_require_running_the_factory() {
 
 #[test]
 fn registered_prefix_check_does_not_require_running_the_factory() {
-    let mut document = crate::document::Document::new("", crate::document::Root::new(""));
+    let mut document = crate::document::Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     add_prefix::<'雪', true>(&mut md, |_, _, _| {
         panic!("check must not call arena node factory")

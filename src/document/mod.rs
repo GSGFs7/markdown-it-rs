@@ -1,9 +1,9 @@
 //! Arena-backed Markdown AST, structured editing, and text projections.
 //!
-//! A [`Document`] owns the parsed source text and an arena of [`Node`]s
-//! addressed by generational [`NodeId`]s. Structural edits operate directly on
-//! [`Document`]; deferred content edits use [`edit::EditBatch`], and read-only
-//! character streams use [`text::TextEvents`].
+//! A [`Document`] owns an arena of [`Node`]s addressed by generational
+//! [`NodeId`]s. Structural edits operate directly on [`Document`]; deferred
+//! content edits use [`edit::EditBatch`], and read-only character streams use
+//! [`text::TextEvents`].
 
 mod arena;
 mod children;
@@ -17,8 +17,6 @@ mod structure;
 pub mod text;
 mod value;
 
-use std::sync::Arc;
-
 use self::arena::Arena;
 pub use self::arena::NodeId;
 pub(crate) use self::children::NodeChildren;
@@ -28,7 +26,7 @@ pub use self::root::Root;
 pub use self::text::{Text, TextSpecial};
 pub use self::value::{HtmlAttribute, HtmlAttributes, NodeValue};
 
-/// A parsed Markdown document and its source text.
+/// A parsed Markdown document backed by a generational node arena.
 ///
 /// All [`NodeId`]s are document-local. Unless noted otherwise (such as
 /// [`Document::get_node`]), methods taking a `NodeId` panic if the ID is
@@ -38,7 +36,7 @@ pub use self::value::{HtmlAttribute, HtmlAttributes, NodeValue};
 /// debug assertions are enabled.
 #[derive(Debug)]
 pub struct Document {
-    source: Arc<str>,
+    source_len: usize,
     arena: Arena<Node>,
     root: NodeId,
     // TODO: other limit
@@ -52,20 +50,24 @@ pub struct Document {
 impl Document {
     /// Create a document with its root allocated directly in the arena.
     ///
-    /// The source is stored verbatim. The root may contain any [`NodeValue`];
-    /// it starts with no children, attributes, extensions, or source mapping.
-    /// Add nodes with [`Self::create_node`] and [`Self::push_child`].
+    /// The root may contain any [`NodeValue`]; it starts with no children,
+    /// attributes, extensions, or source mapping. Add nodes with
+    /// [`Self::create_node`] and [`Self::push_child`].
     ///
     /// ```
     /// use markdown_it::document::{Document, Root, Text};
     ///
-    /// let mut document = Document::new("hello", Root::new("hello"));
+    /// let mut document = Document::new(Root::new());
     /// let text = document.create_node(Text::new("hello"));
     /// document.push_child(document.root(), text);
     /// assert_eq!(document.parent(text), Some(document.root()));
     /// ```
-    pub fn new<T: NodeValue>(source: impl Into<Arc<str>>, value: T) -> Self {
-        let source = source.into();
+    pub fn new<T: NodeValue>(value: T) -> Self {
+        Self::with_source_len(0, value)
+    }
+
+    /// Create a document with a known normalized source byte length.
+    pub fn with_source_len<T: NodeValue>(source_len: usize, value: T) -> Self {
         let mut arena = Arena::new();
         let root = arena.insert_with(|id| Node {
             id,
@@ -74,8 +76,8 @@ impl Document {
             data: self::data::NodeData::new(value),
         });
         Self {
-            remaining_reference_bytes: source.len().max(100_000),
-            source,
+            remaining_reference_bytes: source_len.max(100_000),
+            source_len,
             arena,
             root,
             dirty_cleanup_parents: None,
@@ -275,12 +277,10 @@ impl Document {
         self.node_mut_untracked(parent).children.push(child);
     }
 
-    /// Markdown source owned by this document, used for byte source maps.
-    ///
-    /// [`crate::MarkdownIt::parse`] stores it with NUL replaced by
-    /// U+FFFD; [`Document::new`] stores it verbatim.
-    pub fn source(&self) -> &str {
-        &self.source
+    /// Byte length of the normalized source (`0` when created with [`Document::new`]).
+    #[inline]
+    pub fn source_len(&self) -> usize {
+        self.source_len
     }
 
     /// Detach all children of `parent`, preserving their order, IDs, metadata,

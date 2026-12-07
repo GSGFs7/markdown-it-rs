@@ -55,7 +55,7 @@ fn sourcepos_runs_after_tasklist_in_reverse_registration_order() {
 #[cfg(feature = "sourcemap")]
 fn sourcepos_deduplicates_existing_attributes_and_skips_generated_nodes() {
     let source = "# 雪";
-    let mut doc = Document::new(source, Root::new(source));
+    let mut doc = Document::new(Root::new());
     let root = doc.root();
     let heading = doc.create_node(cmark::block::heading::ATXHeading { level: 1 });
     doc.node_mut(heading)
@@ -72,7 +72,7 @@ fn sourcepos_deduplicates_existing_attributes_and_skips_generated_nodes() {
     doc.push_child(heading, text);
     doc.push_child(root, heading);
 
-    sourcepos::edits(&doc).commit(&mut doc);
+    sourcepos::edits(&doc, source).commit(&mut doc);
 
     let heading = doc.node(doc.children(doc.root())[0]);
     assert_eq!(
@@ -96,7 +96,7 @@ fn text_fallback_runs_typographer_and_custom_smartquotes() {
 
 #[test]
 fn arena_construction_traversal_and_drop_handle_deep_generated_trees() {
-    let mut doc = Document::new("", cmark::block::paragraph::Paragraph);
+    let mut doc = Document::new(cmark::block::paragraph::Paragraph);
     let mut parent = doc.root();
     for _ in 1..50_000 {
         let child = doc.create_node(cmark::block::paragraph::Paragraph);

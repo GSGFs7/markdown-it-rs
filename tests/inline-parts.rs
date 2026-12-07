@@ -46,7 +46,8 @@ fn annotation() -> PluginSpec {
 #[test]
 fn composed_pairs_parse_markdown_in_both_parts() {
     let md = MarkdownIt::builder().plugin(annotation()).build();
-    let doc = md.parse("前[**文字**]{*说明* & <}尾");
+    let source = "前[**文字**]{*说明* & <}尾";
+    let doc = md.parse(source);
     assert_eq!(
         md.render_document(&doc, "html"),
         "<p>前<ruby><strong>文字</strong><rt><em>说明</em> &amp; &lt;</rt></ruby>尾</p>\n"
@@ -66,7 +67,6 @@ fn composed_pairs_parse_markdown_in_both_parts() {
     }
     #[cfg(feature = "sourcemap")]
     {
-        let source = doc.source();
         for (&part, body) in parts.iter().zip(["**文字**", "*说明* & <"]) {
             let (start, end) = doc.node(part).srcmap().unwrap().get_byte_offsets();
             assert_eq!(&source[start..end], body);

@@ -132,7 +132,7 @@ fn a_long_opening_run_preserves_empty_labels_at_the_cutoff() {
 fn impossible_candidates_do_not_accumulate_cache_entries() {
     let md = MarkdownIt::new();
     for source in ["[a".repeat(256), "[label] ".repeat(256)] {
-        let mut document = Document::new("", Root::new(""));
+        let mut document = Document::new(Root::new());
         let mut state = InlineState::new(
             &mut document,
             &source,
@@ -170,7 +170,7 @@ fn nested_failures_have_a_source_sized_cache() {
     for body in ["雪a", "a `]`"] {
         let n = 256;
         let source = format!("{}{body}{}(x)", "[".repeat(n), "]".repeat(n));
-        let mut document = Document::new("", Root::new(""));
+        let mut document = Document::new(Root::new());
         let mut state = InlineState::new(
             &mut document,
             &source,
@@ -210,7 +210,7 @@ fn reused_boundaries_respect_nesting_budgets_and_new_cutoffs() {
     let mut md = MarkdownIt::new();
     md.max_nesting = 3;
     let source = "[雪](/url)";
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let mut state = InlineState::new(
         &mut document,
         source,
@@ -272,7 +272,7 @@ fn reused_boundaries_respect_nesting_budgets_and_new_cutoffs() {
 fn sequential_outer_candidates_do_not_retain_owned_results() {
     let md = MarkdownIt::new();
     let source = "[label](url) ".repeat(256);
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let mut state = InlineState::new(
         &mut document,
         &source,
@@ -311,7 +311,7 @@ fn sequential_outer_candidates_do_not_retain_owned_results() {
 fn flat_outer_link_avoids_initializing_scan_limit_cache() {
     let md = MarkdownIt::new();
     let source = "Text with [links](https://example.test) words.";
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let mut state = InlineState::new(
         &mut document,
         source,
@@ -343,7 +343,7 @@ fn flat_outer_link_avoids_initializing_scan_limit_cache() {
 fn child_initialized_shared_ext_is_visible_to_parent() {
     let md = MarkdownIt::new();
     let source = "hello world";
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let mut state = InlineState::new(
         &mut document,
         source,
@@ -412,7 +412,7 @@ fn prefixed_link_probe_at_child_window_boundary_does_not_panic() {
 fn overlapping_sibling_windows_share_link_preflight_state() {
     let md = MarkdownIt::new();
     let source = format!("[a{}", "x".repeat(300));
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let mut parent = InlineState::new(
         &mut document,
         &source,
@@ -484,7 +484,7 @@ fn stateful_link_formatter_is_not_bypassed_by_pair_probe_suffix_cache() {
     md.link_formatter = Box::new(CountingFormatter(AtomicUsize::new(0)));
 
     let source = format!("&amp;{}&amp;&amp;<https://example.test/}}>", "x".repeat(64));
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let mut state = InlineState::new(
         &mut document,
         &source,
@@ -508,7 +508,7 @@ fn stateful_link_formatter_is_not_bypassed_by_pair_probe_suffix_cache() {
 fn outer_scan_can_reuse_a_retained_nested_candidate() {
     let md = MarkdownIt::new();
     let source = "[[x](inner)](outer)";
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let mut state = InlineState::new(
         &mut document,
         source,

@@ -247,7 +247,7 @@ mod tests {
         let source = "雪 <ab:é\0x> 尾";
         let normalized = "雪 <ab:é\u{fffd}x> 尾";
         let document = md.parse(source);
-        assert_eq!(document.source(), normalized);
+        assert_eq!(document.source_len(), normalized.len());
         let start = normalized.find('<').unwrap();
         let end = normalized.find('>').unwrap();
         let mut found = false;

@@ -7,7 +7,7 @@ use markdown_it::document::{Document, NodeId, Root, Text};
 use markdown_it::plugins::cmark::block::paragraph::Paragraph;
 
 fn document() -> Document {
-    Document::new("", Root::new(""))
+    Document::new(Root::new())
 }
 
 fn text(document: &mut Document, content: &str) -> NodeId {
@@ -389,7 +389,7 @@ fn parser_facade_preserves_rendering_and_source() {
     let expected = md.render(source);
     let document = md.parse(source);
 
-    assert_eq!(document.source(), source);
+    assert_eq!(document.source_len(), source.len());
     assert_eq!(md.render_document(&document, "html"), expected);
 }
 

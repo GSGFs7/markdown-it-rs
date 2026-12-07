@@ -27,7 +27,7 @@ fn benchmark(c: &mut Criterion) {
             b.iter_batched(
                 || parser.parse(source),
                 |mut document| {
-                    sourcepos::edits(black_box(&document)).commit(black_box(&mut document));
+                    sourcepos::edits(black_box(&document), source).commit(black_box(&mut document));
                     black_box(document);
                 },
                 BatchSize::SmallInput,
@@ -37,13 +37,13 @@ fn benchmark(c: &mut Criterion) {
             let document = parser.parse(source);
             // Diagnostic phase only: its timing includes dropping the
             // uncommitted batch, so it is not additive with document-commit.
-            b.iter(|| black_box(sourcepos::edits(black_box(&document))))
+            b.iter(|| black_box(sourcepos::edits(black_box(&document), source)))
         });
         group.bench_function("document-commit", |b| {
             b.iter_batched(
                 || {
                     let document = parser.parse(source);
-                    let edits = sourcepos::edits(&document);
+                    let edits = sourcepos::edits(&document, source);
                     (document, edits)
                 },
                 |(mut document, edits)| {

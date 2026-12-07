@@ -13,7 +13,7 @@ struct CustomLeaf;
 #[test]
 #[cfg(feature = "sourcemap")]
 fn debug_format_records_hierarchy_identity_source_and_attributes() {
-    let mut document = Document::new("abcdef", Root::new("abcdef"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     document
         .node_mut(root)
@@ -71,7 +71,7 @@ fn debug_format_covers_standard_presets_without_syntax_registrations() {
 #[cfg(not(feature = "sourcemap"))]
 #[test]
 fn debug_format_without_source_maps_preserves_generated_nodes() {
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let container = document.create_node(CustomContainer);
     let leaf = document.create_node(CustomLeaf);

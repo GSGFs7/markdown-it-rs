@@ -194,14 +194,15 @@ fn run(input: &str, output: &str) {
     markdown_it::plugins::cmark::add(md);
     markdown_it::plugins::html::add(md);
     markdown_it::plugins::extra::linkify::add(md);
-    let node = md.parse(&(input.to_owned() + "\n"));
+    let normalized = (input.to_owned() + "\n").replace('\0', "\u{FFFD}");
+    let node = md.parse(&normalized);
 
     // Present srcmaps must be valid slices; postprocess-split nodes carry none.
     #[cfg(feature = "sourcemap")]
     for event in node.events(node.root()) {
         if let Some(map) = event.node().srcmap() {
             let (start, end) = map.get_byte_offsets();
-            assert!(node.source().get(start..end).is_some());
+            assert!(normalized.get(start..end).is_some());
         }
     }
 

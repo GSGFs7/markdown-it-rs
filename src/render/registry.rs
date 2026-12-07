@@ -11,10 +11,8 @@ use super::{NodeRenderer, RenderOptions, Writer};
 use crate::common::extset::RenderExtSet;
 use crate::document::{Document, NodeId, NodeValue};
 
-/// Upper bound for upfront HTML output pre-allocation so sparse or edited
-/// documents with large retained sources never reserve multi-megabyte buffers
-/// before producing output.
-const MAX_HTML_PREALLOC_BYTES: usize = 512 * 1024;
+/// Upper bound for upfront HTML output pre-allocation.
+const MAX_HTML_PREALLOC_BYTES: usize = 4 * 1024 * 1024;
 
 /// Minimum pre-allocated capacity that triggers a cold shrink when the rendered
 /// HTML ends up much shorter than estimated.
@@ -121,8 +119,7 @@ impl RendererRegistry {
         let mut ext = RenderExtSet::new();
         let initial_cap = if format == "html" && root == document.root() && document.len() > 2 {
             document
-                .source()
-                .len()
+                .source_len()
                 .saturating_add(document.len().saturating_mul(5))
                 .min(MAX_HTML_PREALLOC_BYTES)
         } else {
@@ -132,8 +129,7 @@ impl RendererRegistry {
         let shared = RenderShared::new(document, self.formats.get(format), format, options);
         RenderContext::new(&shared, &mut ext).render_node_inner(root, &mut output);
         let mut rendered = output.finish();
-        if initial_cap >= SHRINK_PREALLOC_MIN_CAP
-            && rendered.len().saturating_mul(4) < rendered.capacity()
+        if initial_cap >= SHRINK_PREALLOC_MIN_CAP && rendered.len().saturating_mul(2) < initial_cap
         {
             shrink_oversized_output(&mut rendered);
         }

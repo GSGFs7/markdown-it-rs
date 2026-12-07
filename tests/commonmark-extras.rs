@@ -88,7 +88,7 @@ fn nul_link_destination_uses_normalized_source_offsets() {
     let source = "雪 [x](/a\0b) 尾";
     let normalized = "雪 [x](/a\u{fffd}b) 尾";
     let document = md.parse(source);
-    assert_eq!(document.source(), normalized);
+    assert_eq!(document.source_len(), normalized.len());
     let link = document
         .events(document.root())
         .find_map(|event| {
@@ -169,7 +169,7 @@ fn emphasis_next_to_nul_uses_normalized_source_offsets() {
     let source = "雪 \0_a_";
     let normalized = "雪 \u{fffd}_a_";
     let document = md.parse(source);
-    assert_eq!(document.source(), normalized);
+    assert_eq!(document.source_len(), normalized.len());
     #[cfg(feature = "sourcemap")]
     let start = normalized.find('_').unwrap();
     #[cfg(feature = "sourcemap")]

@@ -80,7 +80,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "check modified cursor or accumulated nodes")]
     fn inline_check_rejects_cursor_mutation_even_on_no_match() {
-        let mut document = crate::document::Document::new("", Root::new(""));
+        let mut document = crate::document::Document::new(Root::new());
         let md = MarkdownIt::empty();
         let ruleset = md.inline.rules();
         let mut state = InlineState::new(&mut document, "xy", 0, 2, &md, ruleset, 0, 0);
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "check modified cursor or accumulated nodes")]
     fn inline_check_rejects_node_mutation() {
-        let mut document = crate::document::Document::new("", Root::new(""));
+        let mut document = crate::document::Document::new(Root::new());
         let md = MarkdownIt::empty();
         let ruleset = md.inline.rules();
         let mut state = InlineState::new(&mut document, "x", 0, 1, &md, ruleset, 0, 0);
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "check modified cursor or accumulated nodes")]
     fn inline_check_rejects_detached_allocation_on_no_match() {
-        let mut document = crate::document::Document::new("", Root::new(""));
+        let mut document = crate::document::Document::new(Root::new());
         let md = MarkdownIt::empty();
         let ruleset = md.inline.rules();
         let mut state = InlineState::new(&mut document, "x", 0, 1, &md, ruleset, 0, 0);
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "check modified cursor or accumulated nodes")]
     fn inline_check_rejects_payload_mutation_through_id() {
-        let mut document = crate::document::Document::new("", Root::new(""));
+        let mut document = crate::document::Document::new(Root::new());
         let md = MarkdownIt::empty();
         let ruleset = md.inline.rules();
         let mut state = InlineState::new(&mut document, "x", 0, 1, &md, ruleset, 0, 0);

@@ -105,20 +105,20 @@ fn document_projection_preserves_subtree_depth_and_edit_offsets() {
 }
 
 #[derive(Debug)]
-struct SourceContext(std::ops::Range<usize>);
+struct ReadOnlyContext(String);
 
 fn source_projection<'a>(doc: &'a Document, node: &'a Node) -> TextProjectionKind<'a> {
-    if let Some(context) = doc.value::<SourceContext>(node.id()) {
-        TextProjectionKind::ReadOnly(&doc.source()[context.0.clone()])
+    if let Some(context) = doc.value::<ReadOnlyContext>(node.id()) {
+        TextProjectionKind::ReadOnly(&context.0)
     } else {
         document_projection(doc, node)
     }
 }
 
 #[test]
-fn external_classifier_can_borrow_document_source_as_read_only_context() {
-    let mut doc = Document::new("前雪尾", Root::new("前雪尾"));
-    let context = doc.create_node(SourceContext(3..6));
+fn external_classifier_can_borrow_payload_as_read_only_context() {
+    let mut doc = Document::new(Root::new());
+    let context = doc.create_node(ReadOnlyContext("雪".into()));
     doc.push_child(doc.root(), context);
     let text = doc.create_node(Text::new("edited"));
     doc.push_child(doc.root(), text);
@@ -200,7 +200,7 @@ fn external_payload_mutation_replacement_and_removal_preserve_ownership() {
     };
     let mut md = MarkdownIt::empty();
     md.add_renderer::<Badge, _>("html", BadgeRenderer);
-    let mut doc = Document::new("", Root::new(""));
+    let mut doc = Document::new(Root::new());
     let root = doc.root();
     let id = doc.create_node(badge());
     doc.push_child(root, id);
@@ -238,8 +238,8 @@ fn external_payload_mutation_replacement_and_removal_preserve_ownership() {
 #[test]
 fn borrowed_unicode_text_can_produce_edits_without_copying_the_input() {
     let md = MarkdownIt::new();
-    let mut doc = md.parse("雪 &amp; <tag>");
-    let source = doc.source().to_owned();
+    let source = "雪 &amp; <tag>";
+    let mut doc = md.parse(source);
     let mut edits = EditBatch::new();
     let mut edited = None;
     for event in doc.events(doc.root()) {
@@ -264,7 +264,7 @@ fn borrowed_unicode_text_can_produce_edits_without_copying_the_input() {
         "<p>新雨 &amp; &lt;tag&gt;</p>\n"
     );
     assert_eq!(md.render_document(&doc, "text"), "新雨 & <tag>\n");
-    assert_eq!(doc.source(), source);
+    assert_eq!(doc.source_len(), source.len());
     #[cfg(feature = "sourcemap")]
     assert_eq!(doc.node(id).srcmap(), srcmap);
 }
@@ -272,10 +272,10 @@ fn borrowed_unicode_text_can_produce_edits_without_copying_the_input() {
 #[test]
 fn owned_text_snapshot_and_generated_node_outlive_the_source_document() {
     let snapshot = {
-        let doc = Document::new("unrelated source", Text::new("decoded & edited 雪"));
+        let doc = Document::new(Text::new("decoded & edited 雪"));
         doc.text(doc.root()).unwrap().to_owned()
     };
-    let mut doc = Document::new("", Text::new(snapshot));
+    let mut doc = Document::new(Text::new(snapshot));
     let id = doc.root();
     assert_eq!(doc.text(id), Some("decoded & edited 雪"));
     let md = MarkdownIt::empty();
@@ -430,8 +430,8 @@ fn built_in_text_payloads_expose_accessors_instead_of_storage_fields() {
     assert_eq!((front_matter.start_line, front_matter.end_line), (0, 2));
 
     let doc = markdown_it::MarkdownIt::new().parse("source");
-    let root = doc.value::<Root>(doc.root()).unwrap();
-    assert_eq!(root.content(), "source");
+    assert!(doc.value::<Root>(doc.root()).is_some());
+    assert_eq!(doc.source_len(), "source".len());
 }
 
 #[test]

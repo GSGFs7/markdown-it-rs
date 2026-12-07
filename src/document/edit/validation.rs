@@ -159,11 +159,7 @@ impl EditBatch {
             }
             if let Some(source_map) = edit.source_map {
                 let (start, end) = source_map.get_byte_offsets();
-                if start > end
-                    || end > document.source().len()
-                    || !document.source().is_char_boundary(start)
-                    || !document.source().is_char_boundary(end)
-                {
+                if start > end || end > document.source_len() {
                     return Err(ValidationError::InvalidSourceMap {
                         node: edit.node,
                         start,

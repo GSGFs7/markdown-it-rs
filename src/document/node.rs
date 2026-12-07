@@ -36,8 +36,8 @@ impl Node {
     /// Best-effort source offsets for this node.
     ///
     /// This is an unvalidated hint that may refer to a stale or invalid range.
-    /// Use `document.source().get(start..end)` to check the bounds and UTF-8
-    /// boundaries before reading the source text.
+    /// Validate with `source.get(start..end)` against the normalized input
+    /// before slicing.
     #[cfg(feature = "sourcemap")]
     #[inline]
     pub fn srcmap(&self) -> Option<crate::common::sourcemap::SourcePos> {

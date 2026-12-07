@@ -86,7 +86,7 @@ fn renders_minimal_html_directly_without_consuming_document() {
 fn cr_observes_direct_renderer_writes_without_duplicate_line_endings() {
     let mut registry = RendererRegistry::new();
     registry.add::<UnknownLeaf, _>("html", DirectWriteAndCrRenderer);
-    let document = Document::new("", UnknownLeaf("unused"));
+    let document = Document::new(UnknownLeaf("unused"));
 
     assert_eq!(
         registry.render(&document, "html", &RenderOptions::default()),
@@ -105,21 +105,15 @@ fn generated_link_and_image_attrs_preserve_duplicates_and_escaping() {
             md.render_options.xhtml_out = xhtml;
             for image in [false, true] {
                 let mut document = if image {
-                    Document::new(
-                        "",
-                        Image {
-                            url: "/image?a&b".into(),
-                            title: Some("generated <title>".into()),
-                        },
-                    )
+                    Document::new(Image {
+                        url: "/image?a&b".into(),
+                        title: Some("generated <title>".into()),
+                    })
                 } else {
-                    Document::new(
-                        "",
-                        Link {
-                            url: "/link?a&b".into(),
-                            title: Some("generated <title>".into()),
-                        },
-                    )
+                    Document::new(Link {
+                        url: "/link?a&b".into(),
+                        title: Some("generated <title>".into()),
+                    })
                 };
                 let root = document.root();
                 let text = document.create_node(Text::new("a & b"));
@@ -289,7 +283,7 @@ fn inline_renderers_preserve_transform_attributes() {
 #[test]
 fn unknown_container_transparently_renders_children() {
     let md = MarkdownIt::empty();
-    let mut document = Document::new("", UnknownContainer);
+    let mut document = Document::new(UnknownContainer);
     let text = document.create_node(Text::new("child"));
     document.push_child(document.root(), text);
 
@@ -299,7 +293,7 @@ fn unknown_container_transparently_renders_children() {
 
 #[test]
 fn custom_renderer_can_be_registered_and_overridden_per_format() {
-    let document = Document::new("", UnknownLeaf("value"));
+    let document = Document::new(UnknownLeaf("value"));
     let mut registry = RendererRegistry::new();
 
     assert!(!registry.add::<UnknownLeaf, _>("plain", UnknownLeafRenderer("first")));
@@ -320,7 +314,7 @@ fn custom_renderer_can_be_registered_and_overridden_per_format() {
 
 #[test]
 fn markdown_it_selects_and_isolates_renderer_formats() {
-    let document = Document::new("", UnknownLeaf("value"));
+    let document = Document::new(UnknownLeaf("value"));
     let mut md = MarkdownIt::empty();
     md.add_renderer::<UnknownLeaf, _>("html", UnknownLeafRenderer("html"));
     md.add_renderer::<UnknownLeaf, _>("text", UnknownLeafRenderer("text"));
@@ -336,7 +330,7 @@ fn markdown_it_selects_and_isolates_renderer_formats() {
 #[test]
 fn unknown_leaf_panics_with_format_type_and_node_id() {
     let md = MarkdownIt::empty();
-    let document = Document::new("", UnknownLeaf("value"));
+    let document = Document::new(UnknownLeaf("value"));
 
     let panic = catch_unwind(AssertUnwindSafe(|| {
         let _ = md.render_document(&document, "html");
@@ -355,7 +349,7 @@ fn unknown_leaf_panics_with_format_type_and_node_id() {
 #[test]
 fn missing_format_panics_with_requested_format() {
     let md = MarkdownIt::empty();
-    let document = Document::new("", UnknownLeaf("value"));
+    let document = Document::new(UnknownLeaf("value"));
 
     let panic = catch_unwind(AssertUnwindSafe(|| {
         let _ = md.render_document(&document, "missing");
@@ -401,6 +395,27 @@ fn short_html_from_large_edited_document_does_not_retain_preallocated_capacity()
     assert!(
         html.capacity() <= 64,
         "short HTML retained excessive capacity: {}",
+        html.capacity()
+    );
+}
+
+#[test]
+fn trimmed_multi_megabyte_document_does_not_retain_four_megabyte_preallocation() {
+    let md = MarkdownIt::new();
+    let keep = "a".repeat(1024 * 1024);
+    let drop_part = "b".repeat(3 * 1024 * 1024);
+    let large = format!("{keep}\n\n{drop_part}\n");
+    let mut doc = md.parse(&large);
+    let children = doc.children(doc.root()).to_vec();
+    assert_eq!(children.len(), 2);
+    doc.remove_node(children[1]);
+
+    let html = md.render_document(&doc, "html");
+    assert_eq!(html.len(), keep.len() + "<p></p>\n".len());
+    assert!(
+        html.capacity() < html.len() * 2,
+        "trimmed HTML retained excessive capacity: len={}, cap={}",
+        html.len(),
         html.capacity()
     );
 }

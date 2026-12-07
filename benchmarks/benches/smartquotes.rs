@@ -7,7 +7,7 @@ use markdown_it::plugins::extra::smartquotes::ClassicSmartQuotesRule;
 use markdown_it::MarkdownIt;
 
 fn synthetic(count: usize, split: bool) -> Document {
-    let mut document = Document::new("", markdown_it::document::Root::new(""));
+    let mut document = Document::new(markdown_it::document::Root::new());
     let root = document.root();
     if split {
         for _ in 0..count {

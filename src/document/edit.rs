@@ -157,7 +157,7 @@ impl EditBatch {
 
     /// Set or clear a node's best-effort source mapping.
     ///
-    /// Validates ordering, source bounds, and UTF-8 boundaries, not payload consistency.
+    /// Validates `start <= end <= document.source_len()`, not UTF-8 boundaries or payload consistency.
     #[cfg(feature = "sourcemap")]
     pub fn set_source_map(
         &mut self,

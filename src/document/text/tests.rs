@@ -29,7 +29,7 @@ fn count_classifications<'a>(_: &'a Document, _: &'a Node) -> TextProjectionKind
 }
 
 fn document() -> Document {
-    let mut document = Document::new("a雪<q>", Root::new("a雪<q>"));
+    let mut document = Document::new(Root::new());
     let block = document.create_node(TestBlock);
     document.push_child(document.root(), block);
     let text = document.create_node(Text::new("a雪"));

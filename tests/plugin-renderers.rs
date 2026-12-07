@@ -325,7 +325,7 @@ fn deeply_nested_document_renders_on_a_small_thread_stack() {
     use markdown_it::plugins::cmark::inline::emphasis::Em;
 
     const DEPTH: usize = 1024;
-    let mut document = Document::new("text", Root::new("text"));
+    let mut document = Document::new(Root::new());
     let mut child = document.create_node(Text::new("text"));
     for _ in 0..DEPTH {
         let parent = document.create_node(Em { marker: '*' });

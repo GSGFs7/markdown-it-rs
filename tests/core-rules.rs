@@ -109,7 +109,7 @@ fn core_rules_receive_document_source_and_current_parser_configuration() {
     struct ContextRule(Arc<Mutex<Vec<(String, bool)>>>);
     impl CoreRule for ContextRule {
         fn run(&self, state: &mut CoreState<'_>) {
-            assert_eq!(state.source().as_ptr(), state.document.source().as_ptr());
+            assert_eq!(state.source().len(), state.document.source_len());
             self.0.lock().unwrap().push((
                 state.source().to_owned(),
                 state.markdown_it().render_options.xhtml_out,
@@ -121,7 +121,7 @@ fn core_rules_receive_document_source_and_current_parser_configuration() {
     let mut md = MarkdownIt::empty();
     md.add_rule_instance(ContextRule(Arc::clone(&calls)));
     let document = md.parse("雪\0");
-    assert_eq!(document.source(), "雪\u{fffd}");
+    assert_eq!(document.source_len(), "雪\u{fffd}".len());
     #[cfg(feature = "sourcemap")]
     assert!(document.node(document.root()).srcmap().is_some());
     md.render_options.xhtml_out = true;

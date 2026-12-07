@@ -86,7 +86,7 @@ impl LinkFormatter for RecordingFormatter {
 
 #[test]
 fn check_html_effects_stay_in_the_session() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     crate::plugins::cmark::block::paragraph::add(&mut md);
     crate::plugins::html::html_inline::add(&mut md);
@@ -109,7 +109,7 @@ fn check_html_effects_stay_in_the_session() {
 
 #[test]
 fn check_newline_consumes_one_byte_and_resets_pending() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     crate::plugins::cmark::inline::newline::add(&mut md);
     let ruleset = md.inline.rules();
@@ -131,7 +131,7 @@ fn check_newline_consumes_one_byte_and_resets_pending() {
 
 #[test]
 fn check_entity_uses_raw_byte_length() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     crate::plugins::cmark::inline::entity::add(&mut md);
     let ruleset = md.inline.rules();
@@ -152,7 +152,7 @@ fn check_entity_uses_raw_byte_length() {
 
 #[test]
 fn check_unknown_and_truncated_entities_fall_back_to_text() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     crate::plugins::cmark::inline::entity::add(&mut md);
     let ruleset = md.inline.rules();
@@ -178,7 +178,7 @@ fn check_unknown_and_truncated_entities_fall_back_to_text() {
 
 #[test]
 fn check_emphasis_defers_to_later_same_marker_rule() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     crate::plugins::cmark::inline::emphasis::add(&mut md);
     md.inline.add_rule::<LaterMarkerCheck>();
@@ -200,7 +200,7 @@ fn check_emphasis_defers_to_later_same_marker_rule() {
 
 #[test]
 fn check_emphasis_defers_for_unicode_marker() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     fn node(document: &mut Document) -> NodeId {
         document.create_node(Text::new(""))
     }
@@ -217,7 +217,7 @@ fn check_emphasis_defers_for_unicode_marker() {
 
 #[test]
 fn check_html_special_cutoff_is_shared_across_sessions() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     crate::plugins::html::html_inline::add(&mut md);
     let ruleset = md.inline.rules();
@@ -251,7 +251,7 @@ fn check_html_special_cutoff_is_shared_across_sessions() {
 
 #[test]
 fn check_html_level_is_read_by_later_rules_and_inherited_from_parent() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     crate::plugins::html::html_inline::add(&mut md);
     md.inline.add_rule::<ExpectLinkLevelOne>();
@@ -273,7 +273,7 @@ fn check_html_level_is_read_by_later_rules_and_inherited_from_parent() {
 
 #[test]
 fn check_html_lone_closing_tag_keeps_negative_level() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     crate::plugins::html::html_inline::add(&mut md);
     let ruleset = md.inline.rules();
@@ -291,7 +291,7 @@ fn check_html_lone_closing_tag_keeps_negative_level() {
 
 #[test]
 fn check_autolink_email_normalizes_mailto_before_validate() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let calls = Arc::new(Mutex::new(Vec::new()));
     let mut md = MarkdownIt::empty();
     crate::plugins::cmark::inline::autolink::add(&mut md);
@@ -322,7 +322,7 @@ fn contextual_pair_scan_preserves_parent_cursor_text_and_arena() {
 
     let source = "前@[包含 `]` 的文字]尾";
     let md = MarkdownIt::new();
-    let mut document = Document::new(source, crate::document::Root::new(source));
+    let mut document = Document::new(crate::document::Root::new());
     let ruleset = md.inline.rules();
     let mut state = InlineState::new(&mut document, source, 0, source.len(), &md, ruleset, 0, 0);
     state.push_text(0, "前".len());
@@ -384,8 +384,7 @@ fn contextual_and_literal_scans_agree_without_opaque_constructs() {
                             .nesting(nesting)
                             .allow_empty(allow_empty)
                             .allow_line_breaks(allow_line_breaks);
-                        let mut document =
-                            Document::new(source, crate::document::Root::new(source));
+                        let mut document = Document::new(crate::document::Root::new());
                         let mut state = InlineState::new(
                             &mut document,
                             source,
@@ -416,7 +415,7 @@ fn contextual_pair_closer_index_respects_child_window_ends() {
     let source = format!("@[{}]]", "雪".repeat(32));
     let source = source.as_str();
     let md = MarkdownIt::new();
-    let mut document = Document::new(source, crate::document::Root::new(source));
+    let mut document = Document::new(crate::document::Root::new());
     let ruleset = md.inline.rules();
     let mut state = InlineState::new(&mut document, source, 0, source.len(), &md, ruleset, 0, 0);
     let options = PairOptions::new("[", "]]");
@@ -435,7 +434,7 @@ fn cached_pair_failure_keeps_closers_visible_from_other_starts_and_windows() {
     let source = format!("«outer «second `{}«inner»` tail", "x".repeat(64));
     let source = source.as_str();
     let md = MarkdownIt::new();
-    let mut document = Document::new(source, crate::document::Root::new(source));
+    let mut document = Document::new(crate::document::Root::new());
     let ruleset = md.inline.rules();
     let mut state = InlineState::new(&mut document, source, 0, source.len(), &md, ruleset, 0, 0);
     let options = PairOptions::new("«", "»");
@@ -486,7 +485,7 @@ fn probe_token_until_shortens_only_literal_rules() {
     let md = MarkdownIt::new();
     for (literal, expected_len, expected_text) in [(false, 4, ""), (true, 2, "ab")] {
         let ruleset = ruleset(literal);
-        let mut document = Document::new("", crate::document::Root::new(""));
+        let mut document = Document::new(crate::document::Root::new());
         let mut state = check_state(&mut document, &md, &ruleset, "abcd");
         assert_eq!(
             state.probe_token_until(|_| 2),

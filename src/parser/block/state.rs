@@ -499,7 +499,7 @@ impl<'a> BlockState<'a> {
     /// `parent` are resolved normally during inline parsing.
     ///
     /// NUL bytes in `src` are normalized to U+FFFD. Because `src` does not
-    /// share byte coordinates with [`Document::source`], nodes produced by this
+    /// share byte coordinates with the outer document source, nodes produced by this
     /// call have no source maps even when the `sourcemap` feature is enabled.
     ///
     /// # Panics
@@ -837,7 +837,7 @@ impl<'a> BlockState<'a> {
         Some(self.pending_inline(content, mapping))
     }
 
-    /// Whether this block state records source maps against [`Document::source`].
+    /// Whether this block state records source maps against the outer document source.
     #[cfg(feature = "sourcemap")]
     pub(crate) fn records_sourcemap(&self) -> bool {
         self.record_sourcemap

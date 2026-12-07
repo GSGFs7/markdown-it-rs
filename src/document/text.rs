@@ -10,7 +10,7 @@ use crate::document::{Document, Node, NodeId};
 /// ```rust
 /// use markdown_it::document::{Document, Root, Text};
 ///
-/// let mut document = Document::new("", Root::new(""));
+/// let mut document = Document::new(Root::new());
 /// let id = document.create_node(Text::new("hello"));
 /// assert_eq!(document.value::<Text>(id).unwrap().as_str(), "hello");
 ///

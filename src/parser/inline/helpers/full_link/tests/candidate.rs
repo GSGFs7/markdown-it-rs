@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn candidate_combines_label_target_and_reference() {
-    let mut document = crate::document::Document::new("", crate::document::Root::new(""));
+    let mut document = crate::document::Document::new(crate::document::Root::new());
     let md = parser();
     let ruleset = md.inline.rules();
     let mut references = ReferenceMap::default();
@@ -60,7 +60,7 @@ fn candidate_combines_label_target_and_reference() {
 
 #[test]
 fn candidate_offsets_are_relative_to_current_window() {
-    let mut document = crate::document::Document::new("", crate::document::Root::new(""));
+    let mut document = crate::document::Document::new(crate::document::Root::new());
     let md = parser();
     let ruleset = md.inline.rules();
     let source = "前雪[x](/url)";
@@ -102,7 +102,7 @@ fn candidate_offsets_are_relative_to_current_window() {
 
 #[test]
 fn candidate_combines_opaque_labels_with_target() {
-    let mut document = crate::document::Document::new("", crate::document::Root::new(""));
+    let mut document = crate::document::Document::new(crate::document::Root::new());
     let md = parser();
     let ruleset = md.inline.rules();
     for label in LABELS {
@@ -131,7 +131,7 @@ fn candidate_combines_opaque_labels_with_target() {
 
 #[test]
 fn candidate_requires_reference_map_and_label_window() {
-    let mut document = crate::document::Document::new("", crate::document::Root::new(""));
+    let mut document = crate::document::Document::new(crate::document::Root::new());
     let md = parser();
     let ruleset = md.inline.rules();
 
@@ -191,7 +191,7 @@ fn candidate_requires_reference_map_and_label_window() {
 
 #[test]
 fn candidate_respects_window_edges_and_parent_cursor() {
-    let mut document = crate::document::Document::new("", crate::document::Root::new(""));
+    let mut document = crate::document::Document::new(crate::document::Root::new());
     let md = parser();
     let ruleset = md.inline.rules();
 
@@ -257,7 +257,7 @@ fn candidate_respects_window_edges_and_parent_cursor() {
 
 #[test]
 fn failed_inline_target_probes_reference_after_a_whole_utf8_character() {
-    let mut document = crate::document::Document::new("", crate::document::Root::new(""));
+    let mut document = crate::document::Document::new(crate::document::Root::new());
     let md = parser();
     let ruleset = md.inline.rules();
     let mut references = ReferenceMap::default();

@@ -38,7 +38,9 @@ fn text_fallback_maps_only_existing_source_bytes() {
     ];
 
     for &(source, expected_maps, expected_html) in cases {
+        let normalized = source.replace('\0', "\u{FFFD}");
         let mut document = md.parse(source);
+        assert_eq!(document.source_len(), normalized.len(), "source={source:?}");
         let maps: Vec<_> = document
             .children(document.root())
             .iter()
@@ -54,10 +56,7 @@ fn text_fallback_maps_only_existing_source_bytes() {
             let node = event.node();
             let map = node.srcmap().unwrap();
             let (start, end) = map.get_byte_offsets();
-            assert!(
-                document.source().get(start..end).is_some(),
-                "source={source:?}"
-            );
+            assert!(normalized.get(start..end).is_some(), "source={source:?}");
             edits.set_source_map(node.id(), Some(map));
         }
         edits.commit(&mut document);
@@ -619,7 +618,7 @@ fn sourcepos_skips_hints_that_are_not_inside_the_source() {
     doc.node_mut(paragraph)
         .set_srcmap(Some(SourcePos::new(3, 1)));
 
-    let edits = markdown_it::plugins::sourcepos::edits(&doc);
+    let edits = markdown_it::plugins::sourcepos::edits(&doc, "hello");
     edits.commit(&mut doc);
 
     let has_sourcepos = |id| {

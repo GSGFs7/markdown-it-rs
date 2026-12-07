@@ -45,7 +45,7 @@ fn recursive_block_rules_switch_current_node_and_nesting_level() {
 
     let md = MarkdownIt::empty();
     let source = "%%\nhello";
-    let mut document = Document::new(source, Root::new(source));
+    let mut document = Document::new(Root::new());
     let mut state = BlockState::new(
         source,
         &md,
@@ -126,7 +126,7 @@ fn run_contract_rejects_invalid_consumption() {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let md = MarkdownIt::empty();
             let source = "a\nb\nc";
-            let mut document = Document::new(source, crate::document::Root::new(source));
+            let mut document = Document::new(crate::document::Root::new());
             let rules = [((|_: &mut BlockState<'_>| None) as _, run)];
             let mut state = BlockState::new(source, &md, &rules, &mut document);
             state.line = 1;
@@ -148,7 +148,7 @@ fn run_contract_rejects_invalid_consumption() {
 fn run_rejects_zero_consumption_in_all_builds() {
     let md = MarkdownIt::empty();
     let source = "a\nb\nc";
-    let mut document = Document::new(source, crate::document::Root::new(source));
+    let mut document = Document::new(crate::document::Root::new());
     let rules: [super::super::BlockRuleFns; 1] = [(|_| None, |_| Some((None, 0)))];
     let mut state = BlockState::new(source, &md, &rules, &mut document);
     state.line = 1;
@@ -160,7 +160,7 @@ fn run_rejects_zero_consumption_in_all_builds() {
 fn run_contract_allows_rewind_with_progress_and_consume_only() {
     let md = MarkdownIt::empty();
     let source = "a\nb";
-    let mut document = Document::new(source, crate::document::Root::new(source));
+    let mut document = Document::new(crate::document::Root::new());
     let rules: [super::super::BlockRuleFns; 1] = [(
         |_| None,
         |s| {
@@ -180,7 +180,7 @@ fn run_contract_allows_rewind_with_progress_and_consume_only() {
 fn get_map_returns_none_instead_of_panicking_on_bad_lines() {
     let md = MarkdownIt::empty();
     let source = "a\nbbb\nc";
-    let mut document = Document::new(source, crate::document::Root::new(source));
+    let mut document = Document::new(crate::document::Root::new());
     let rules: [super::super::BlockRuleFns; 0] = [];
     let state = BlockState::new(source, &md, &rules, &mut document);
 
@@ -252,7 +252,7 @@ fn tokenize_nested_range_with_prefix_handles_hanging_indent_and_validation() {
 
     // Invalid UTF-8 boundary or out-of-bounds strip returns `None` without mutating state.
     let source = "雪\nnext";
-    let mut raw_doc = Document::new(source, Root::new(source));
+    let mut raw_doc = Document::new(Root::new());
     let rules = md.block.rules();
     let mut state = BlockState::new(source, &md, rules, &mut raw_doc);
     let parent = state.parent_node();
@@ -285,7 +285,7 @@ fn tokenize_nested_range_with_prefix_handles_hanging_indent_and_validation() {
     // and clean up cleanly after nested parsing finishes.
     for huge_indent in [1usize << 30, i32::MAX as usize] {
         let source = "!x";
-        let mut doc = Document::new(source, Root::new(source));
+        let mut doc = Document::new(Root::new());
         let mut state = BlockState::new(source, &md, rules, &mut doc);
         let parent = state.parent_node();
         assert_eq!(
@@ -301,7 +301,7 @@ fn tokenize_nested_range_with_prefix_handles_hanging_indent_and_validation() {
     // Overflowing `content_indent` is respected by `get_lines` inside nested rules
     // (including nested overrides) and restored on exit.
     let source = "!  x";
-    let mut doc = Document::new(source, Root::new(source));
+    let mut doc = Document::new(Root::new());
     let mut state = BlockState::new(source, &md, rules, &mut doc);
     let parent = state.parent_node();
     let indent = (1usize << 30) + 10;

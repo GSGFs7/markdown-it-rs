@@ -7,7 +7,7 @@ struct TestBlock;
 
 #[test]
 fn arena_construction_preserves_tree_and_payloads() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let paragraph = document.create_node(TestBlock);
     let text = document.create_node(Text::new("hello"));
@@ -17,7 +17,7 @@ fn arena_construction_preserves_tree_and_payloads() {
     let paragraph_id = document.children(root_id)[0];
     let text_id = document.children(paragraph_id)[0];
 
-    assert_eq!(document.source(), "hello");
+    assert_eq!(document.source_len(), 0);
     assert_eq!(document.len(), 3);
     assert_eq!(document.parent(root_id), None);
     assert_eq!(document.parent(text_id), Some(paragraph_id));
@@ -29,7 +29,7 @@ fn arena_construction_preserves_tree_and_payloads() {
 
 #[test]
 fn structural_events_are_ordered_and_balanced() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let paragraph = document.create_node(TestBlock);
     let text = document.create_node(Text::new("first"));
@@ -64,7 +64,7 @@ fn structural_events_are_ordered_and_balanced() {
 
 #[test]
 fn structural_events_can_start_at_a_subtree_or_leaf() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let paragraph = document.create_node(TestBlock);
     let text = document.create_node(Text::new("hello"));
@@ -89,7 +89,7 @@ fn invalid_node_access_panics_in_all_builds() {
         TextProjectionKind::Transparent
     }
 
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     for content in ["old", "kept"] {
         let text = document.create_node(Text::new(content));
@@ -160,7 +160,7 @@ fn node_data_is_preserved_when_attaching_children() {
     #[derive(Debug)]
     struct Metadata(String);
 
-    let mut document = Document::new("abc", Payload("payload".into()));
+    let mut document = Document::new(Payload("payload".into()));
     let root = document.root();
     #[cfg(feature = "sourcemap")]
     document
@@ -196,7 +196,7 @@ fn node_data_is_preserved_when_attaching_children() {
 
 #[test]
 fn arena_builder_moves_ids_and_metadata_without_recreating_nodes() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let left = document.create_node(TestBlock);
     let right = document.create_node(TestBlock);
     let text = document.create_node(Text::new("hello"));
@@ -233,7 +233,7 @@ fn arena_builder_moves_ids_and_metadata_without_recreating_nodes() {
 #[test]
 #[cfg(debug_assertions)]
 fn arena_builder_rejects_cycles_before_modifying_links() {
-    let mut document = Document::new("", Root::new(""));
+    let mut document = Document::new(Root::new());
     let outer = document.create_node(TestBlock);
     let inner = document.create_node(TestBlock);
     document.push_child(outer, inner);
@@ -249,7 +249,7 @@ fn arena_builder_rejects_cycles_before_modifying_links() {
 
 #[test]
 fn walk_visits_root_and_descendants_in_preorder() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let first = document.create_node(TestBlock);
     let second = document.create_node(TestBlock);
@@ -266,7 +266,7 @@ fn walk_visits_root_and_descendants_in_preorder() {
 
 #[test]
 fn wrap_children_preserves_order_and_updates_parents() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let first = document.create_node(Text::new("first"));
     let second = document.create_node(Text::new("second"));
@@ -287,7 +287,7 @@ fn wrap_children_preserves_order_and_updates_parents() {
 
 #[test]
 fn wrap_children_supports_an_empty_range() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let first = document.create_node(TestBlock);
     let second = document.create_node(TestBlock);
@@ -305,7 +305,7 @@ fn wrap_children_supports_an_empty_range() {
 #[should_panic(expected = "start must not exceed its end")]
 #[allow(clippy::reversed_empty_ranges)] // the invalid range is the test input
 fn wrap_children_rejects_a_reversed_range() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let wrapper = document.create_node(TestBlock);
     document.wrap_children(root, 2..1, wrapper);
@@ -314,7 +314,7 @@ fn wrap_children_rejects_a_reversed_range() {
 #[test]
 #[should_panic(expected = "exceeds")]
 fn wrap_children_rejects_an_out_of_bounds_range() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let wrapper = document.create_node(TestBlock);
     document.wrap_children(root, 0..1, wrapper);
@@ -323,7 +323,7 @@ fn wrap_children_rejects_an_out_of_bounds_range() {
 #[test]
 #[should_panic(expected = "child must be detached")]
 fn wrap_children_rejects_an_attached_wrapper() {
-    let mut document = Document::new("hello", Root::new("hello"));
+    let mut document = Document::new(Root::new());
     let root = document.root();
     let child = document.create_node(TestBlock);
     let wrapper = document.create_node(TestBlock);

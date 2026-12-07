@@ -63,7 +63,7 @@ fn run_minimal(input: &str, output: &str) {
 
 #[test]
 fn cleanup_preflight_detects_empty_and_adjacent_text_nodes() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let root = document.root();
     let text = document.create_node(Text::new("a"));
     let other_text = document.create_node(Text::new("b"));
@@ -181,7 +181,7 @@ fn failed_closer_at_cached_bound_can_open_later_emphasis() {
 #[test]
 #[cfg(feature = "sourcemap")]
 fn joining_text_preserves_first_node_metadata_and_source_maps() {
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let first = document.create_node(Text::new("🦀🦀"));
     document
         .node_mut(first)
@@ -232,7 +232,7 @@ fn joining_text_preserves_first_node_metadata_and_source_maps() {
 fn materializing_delimiters_merges_text_and_keeps_missing_source_maps() {
     use crate::common::sourcemap::SourcePos;
 
-    let mut document = Document::new("", crate::document::Root::new(""));
+    let mut document = Document::new(crate::document::Root::new());
     let prefix = document.create_node(Text::new("a"));
     let suffix = document.create_node(Text::new("b"));
     document
@@ -363,7 +363,7 @@ fn pair_source_maps_skip_invalid_hints() {
     use crate::common::sourcemap::SourcePos;
 
     let source = "***";
-    let mut document = Document::new(source, crate::document::Root::new(source));
+    let mut document = Document::with_source_len(source.len(), crate::document::Root::new());
     let root = document.root();
     let pair = document.create_node(Text::new("x"));
     document.push_child(root, pair);
@@ -401,7 +401,7 @@ fn dirty_parent_tracking_covers_empty_text_edits_and_parent_links() {
     let md = MarkdownIt::with_preset(Preset::CommonMark);
 
     // Exercise every mutation source before running EmphasisCleanup directly.
-    let mut doc = Document::new("", crate::document::Root::new(""));
+    let mut doc = Document::new(crate::document::Root::new());
     doc.start_cleanup_tracking();
     let root = doc.root();
 
@@ -585,7 +585,7 @@ fn cleanup_handles_a_document_replaced_by_a_core_rule() {
 
     impl CoreRule for ReplaceDocument {
         fn run(&self, state: &mut CoreState<'_>) {
-            let mut doc = Document::new("", crate::document::Root::new(""));
+            let mut doc = Document::new(crate::document::Root::new());
             let empty = doc.create_node(Text::new(""));
             doc.push_child(doc.root(), empty);
             *state.document = doc;

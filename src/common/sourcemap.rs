@@ -1,8 +1,8 @@
 //! Source byte ranges and `line:column` mapping (requires the `sourcemap` feature).
 //!
-//! Recorded [`SourcePos`] offsets refer to [`Document::source`](crate::document::Document::source)
+//! Recorded [`SourcePos`] offsets refer to the normalized input source
 //! (NUL replaced with U+FFFD) and are unvalidated hints that may go stale after edits;
-//! validate with `document.source().get(start..end)` before slicing. Out-of-range offsets
+//! validate with `source.get(start..end)` before slicing. Out-of-range offsets
 //! passed to [`SourcePos::get_positions`] clamp to the end of the source.
 //!
 //! To emit `data-sourcepos` HTML attributes, also add [`crate::plugins::sourcepos`].

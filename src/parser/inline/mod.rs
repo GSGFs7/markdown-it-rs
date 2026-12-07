@@ -353,7 +353,7 @@ mod scan_hook_tests {
         let mut md = crate::MarkdownIt::empty();
         let _ = md.inline.rules();
         add_scan_hook(&mut md, |_, _, _| true);
-        let mut document = Document::new("", Root::new(""));
+        let mut document = Document::new(Root::new());
         let state = InlineState::new(&mut document, "x", 0, 1, &md, md.inline.rules(), 0, 0);
         assert!(scan_hooks_require_scan(&state, 0, 1));
     }
@@ -365,7 +365,7 @@ mod scan_hook_tests {
         let mut md = crate::MarkdownIt::empty();
         add_scan_hook(&mut md, first);
         add_filtered_scan_hook(&mut md, second, source_filter);
-        let mut document = Document::new("", Root::new(""));
+        let mut document = Document::new(Root::new());
         let rules = md.inline.rules();
         let source = "ab<!x";
         let mut parent = InlineState::new(&mut document, source, 0, source.len(), &md, rules, 0, 0);

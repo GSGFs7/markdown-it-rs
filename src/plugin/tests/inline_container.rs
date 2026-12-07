@@ -218,29 +218,6 @@ fn inline_container_check_skips_child_source_during_link_scanning() {
 
 #[cfg(feature = "sourcemap")]
 #[test]
-fn container_html_exposes_original_source() {
-    let plugin = PluginSpec::new("source-text")
-        .inline_container::<Span>("source-text")
-        .marker('{')
-        .parse(|cx| {
-            let source = cx.source();
-            let end = source.find('}')?;
-            cx.part(1..end);
-            cx.advance_bytes(end + 1);
-            Some(Span)
-        })
-        .render_html(|_, html| {
-            let source = html.source_text().unwrap().to_owned();
-            assert_eq!(source, "{雪}");
-            html.text(source);
-        })
-        .finish();
-    let md = MarkdownIt::builder().plugin(plugin).build();
-    assert_eq!(md.render("前{雪}后"), "<p>前{雪}后</p>\n");
-}
-
-#[cfg(feature = "sourcemap")]
-#[test]
 fn inline_container_keeps_source_maps_of_container_and_children() {
     let document = MarkdownIt::builder()
         .plugin(span())

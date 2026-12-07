@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::sync::Arc;
 
 use crate::common::RuleMark;
 use crate::common::extset::MarkdownItExtSet;
@@ -153,8 +152,8 @@ impl MarkdownIt {
 
     /// Parse Markdown into a document by executing core rules in ruler order.
     ///
-    /// NUL is replaced with U+FFFD first, so [`Document::source`] and byte source
-    /// maps refer to the normalized text.
+    /// NUL is replaced with U+FFFD first, so byte source maps refer to the
+    /// normalized text.
     /// Reference links and images share a budget for expanded destination and
     /// title bytes. The limit is the normalized source length or 100,000 bytes,
     /// whichever is greater. A reference that would exceed it is left unresolved.
@@ -168,8 +167,9 @@ impl MarkdownIt {
     /// line's tab-expanded indentation exceeds `i32::MAX` columns, or if the
     /// resulting document exceeds `u32::MAX` nodes.
     pub fn parse(&self, src: &str) -> Document {
-        let source: Arc<str> = Arc::from(normalize_input(src).as_ref());
-        let mut document = Document::new(Arc::clone(&source), Root::new(Arc::clone(&source)));
+        let normalized = normalize_input(src);
+        let source = normalized.as_ref();
+        let mut document = Document::with_source_len(source.len(), Root::new());
         if self.has_rule::<EmphasisCleanup>() {
             document.start_cleanup_tracking();
         }
@@ -179,7 +179,7 @@ impl MarkdownIt {
             crate::common::sourcemap::SourcePos::new(0, source.len()),
         ));
 
-        let mut state = CoreState::new(&source, self, &mut document);
+        let mut state = CoreState::new(source, self, &mut document);
         for rule in self.ruler.iter() {
             rule.run(&mut state);
         }
@@ -203,8 +203,9 @@ impl MarkdownIt {
     /// assert_eq!(md.render_document(&doc, "html"), "Hello <strong>world</strong>!");
     /// ```
     pub fn parse_inline(&self, src: &str) -> Document {
-        let source: Arc<str> = Arc::from(normalize_input(src).as_ref());
-        let mut document = Document::new(Arc::clone(&source), Root::new(Arc::clone(&source)));
+        let normalized = normalize_input(src);
+        let source = normalized.as_ref();
+        let mut document = Document::with_source_len(source.len(), Root::new());
         if self.has_rule::<EmphasisCleanup>() {
             document.start_cleanup_tracking();
         }
@@ -215,17 +216,17 @@ impl MarkdownIt {
         ));
 
         if self.has_rule::<crate::parser::inline::InlineParserRule>() {
-            let (content, mapping) = normalize_inline_line_endings(&source);
+            let (content, mapping) = normalize_inline_line_endings(source);
 
             let pending =
                 document.create_node(crate::parser::pipeline::PendingInline { content, mapping });
             document.push_child(document.root(), pending);
         } else if !source.is_empty() {
-            let text = document.create_node(Text::new(source.to_string()));
+            let text = document.create_node(Text::new(source.to_owned()));
             document.push_child(document.root(), text);
         }
 
-        let mut state = CoreState::new(&source, self, &mut document);
+        let mut state = CoreState::new(source, self, &mut document);
         for rule in self.ruler.iter() {
             if !rule.is_block_parser() {
                 rule.run(&mut state);
@@ -541,7 +542,8 @@ mod tests {
 
         #[cfg(feature = "sourcemap")]
         {
-            let doc = md.parse_inline("a  \r\n**b**");
+            let source = "a  \r\n**b**";
+            let doc = md.parse_inline(source);
             let children = doc.children(doc.root());
             let strong = children
                 .iter()
@@ -552,7 +554,7 @@ mod tests {
                 })
                 .expect("expected Strong node");
             let (start, end) = doc.node(strong).srcmap().unwrap().get_byte_offsets();
-            assert_eq!(&doc.source()[start..end], "**b**");
+            assert_eq!(&source[start..end], "**b**");
         }
     }
 }

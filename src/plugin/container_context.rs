@@ -47,17 +47,6 @@ impl<'a, 'b> ContainerHtml<'a, 'b> {
         self.node
     }
 
-    /// Best-effort original Markdown source covered by this node (`sourcemap` feature).
-    ///
-    /// Returns `None` if no source map is present or the range is not a valid slice of
-    /// [`Document::source`]. This is a hint and may not match the rendered content.
-    #[cfg(feature = "sourcemap")]
-    pub fn source_text(&self) -> Option<&'b str> {
-        let document = self.context.document();
-        let (start, end) = document.node(self.node).srcmap()?.get_byte_offsets();
-        document.source().get(start..end)
-    }
-
     /// Add a child element.
     pub fn element(&mut self, tag: impl AsRef<str>) -> HtmlElement<'_> {
         self.html.element(tag)
@@ -142,14 +131,6 @@ impl<'a, 'b> ContainerText<'a, 'b> {
     /// ID of the container or pair node currently being rendered.
     pub fn node_id(&self) -> NodeId {
         self.node
-    }
-
-    /// Best-effort original Markdown source for this node (see [`ContainerHtml::source_text`]).
-    #[cfg(feature = "sourcemap")]
-    pub fn source_text(&self) -> Option<&'b str> {
-        let document = self.context.document();
-        let (start, end) = document.node(self.node).srcmap()?.get_byte_offsets();
-        document.source().get(start..end)
     }
 
     /// Append a string to the output buffer.
