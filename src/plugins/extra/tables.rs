@@ -494,7 +494,7 @@ impl BlockRule for TableScanner {
             let cell_node = state.document.create_node(TableCell);
 
             #[cfg(feature = "sourcemap")]
-            let start = state.line_offsets[state.line].first_nonspace;
+            let start = state.line_offsets[state.line].first_nonspace();
             #[cfg(feature = "sourcemap")]
             if state.records_sourcemap() {
                 state.document.node_mut(cell_node).set_srcmap(Some(

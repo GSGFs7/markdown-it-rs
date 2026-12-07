@@ -116,13 +116,12 @@ impl BlockRule for CodeScanner {
             break;
         }
 
-        let (mut content, _mapping) = state.get_lines(
+        let (content, _mapping) = state.get_lines(
             state.line,
             last,
             CODE_INDENT as usize + state.blk_indent,
-            false,
+            true,
         );
-        content += "\n";
 
         let node = state.document.create_node(CodeBlock::new(content));
 

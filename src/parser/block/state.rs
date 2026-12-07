@@ -86,6 +86,11 @@ pub struct BlockState<'a> {
     #[cfg(feature = "sourcemap")]
     record_sourcemap: bool,
 
+    /// Exact `content_indent` values for lines stripped with an indent above
+    /// `LineOffset::MAX_INLINE_CONTENT_INDENT` (up to `i32::MAX`). Always `None`
+    /// for ordinary documents.
+    overflow_content_indents: Option<Vec<(usize, usize)>>,
+
     rules: &'a [BlockRuleFns],
 }
 
@@ -115,6 +120,7 @@ impl<'a> BlockState<'a> {
             root_ext: RootExtSet::new(),
             #[cfg(feature = "sourcemap")]
             record_sourcemap: true,
+            overflow_content_indents: None,
             rules,
         }
     }
@@ -196,8 +202,10 @@ impl<'a> BlockState<'a> {
                 }
             } else {
                 #[cfg(feature = "sourcemap")]
-                let start = self.line_offsets[self.line].first_nonspace;
-                let mut content = self.get_line(self.line).to_owned();
+                let start = self.line_offsets[self.line].first_nonspace();
+                let line = self.get_line(self.line);
+                let mut content = String::with_capacity(line.len() + 1);
+                content.push_str(line);
                 content.push('\n');
 
                 #[cfg(feature = "sourcemap")]
@@ -387,6 +395,7 @@ impl<'a> BlockState<'a> {
         }
 
         let mut updates: Vec<(usize, LineOffset)> = Vec::new();
+        let mut overflow_updates: Vec<(usize, usize)> = Vec::new();
         for line in lines.clone() {
             let text = self.get_line(line);
             let Some(strip_bytes) = strip_prefix(line, text) else {
@@ -395,22 +404,24 @@ impl<'a> BlockState<'a> {
 
             let _ = text.get(..strip_bytes)?;
             let offsets = &self.line_offsets[line];
-            let new_content_start = offsets.first_nonspace + strip_bytes;
+            let new_content_start = offsets.first_nonspace() + strip_bytes;
 
-            let line_slice = &self.src[offsets.line_start..offsets.line_end];
+            let line_slice = &self.src[offsets.line_start()..offsets.line_end()];
             let (extra_indent, rel_first_nonspace) = super::find_indent_of_from_column(
                 line_slice,
-                new_content_start - offsets.line_start,
+                new_content_start - offsets.line_start(),
                 indent,
             );
             let new_indent_nonspace = i32::try_from(indent.checked_add(extra_indent)?).ok()?;
 
-            let mut updated = offsets.clone();
-            updated.content_start = new_content_start;
-            updated.content_indent = indent;
-            updated.first_nonspace = offsets.line_start + rel_first_nonspace;
+            let mut updated = *offsets;
+            updated.set_content_start(new_content_start);
+            if !updated.set_content_indent_inline(indent) {
+                overflow_updates.push((line, indent));
+            }
+            updated.set_first_nonspace(offsets.line_start() + rel_first_nonspace);
             updated.indent_nonspace = new_indent_nonspace;
-            updated.tab_offset = 0;
+            updated.set_tab_offset(0);
             updates.push((line, updated));
         }
 
@@ -424,11 +435,17 @@ impl<'a> BlockState<'a> {
             old_level: u32,
             old_tight: bool,
             saved_lines: Vec<(usize, LineOffset)>,
+            saved_overflow_len: usize,
         }
         impl Drop for NestedPrefixGuard<'_, '_> {
             fn drop(&mut self) {
                 for (line, old_offset) in self.saved_lines.drain(..).rev() {
                     self.state.line_offsets[line] = old_offset;
+                }
+                if self.saved_overflow_len == 0 {
+                    self.state.overflow_content_indents = None;
+                } else if let Some(entries) = self.state.overflow_content_indents.as_mut() {
+                    entries.truncate(self.saved_overflow_len);
                 }
                 self.state.node = self.old_node;
                 self.state.line = self.old_line;
@@ -438,6 +455,13 @@ impl<'a> BlockState<'a> {
                 self.state.level = self.old_level;
                 self.state.tight = self.old_tight;
             }
+        }
+
+        let saved_overflow_len = self.overflow_content_indents.as_ref().map_or(0, Vec::len);
+        if !overflow_updates.is_empty() {
+            self.overflow_content_indents
+                .get_or_insert_with(Vec::new)
+                .extend(overflow_updates);
         }
 
         let mut saved_lines = Vec::with_capacity(updates.len());
@@ -455,6 +479,7 @@ impl<'a> BlockState<'a> {
             old_level: self.level,
             old_tight: self.tight,
             saved_lines,
+            saved_overflow_len,
             state: self,
         };
         guard.state.node = parent;
@@ -476,6 +501,11 @@ impl<'a> BlockState<'a> {
     /// NUL bytes in `src` are normalized to U+FFFD. Because `src` does not
     /// share byte coordinates with [`Document::source`], nodes produced by this
     /// call have no source maps even when the `sourcemap` feature is enabled.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the normalized `src` exceeds `u32::MAX` bytes (4 GiB) or if a
+    /// line's tab-expanded indentation exceeds `i32::MAX` columns.
     pub fn tokenize_nested_str(&mut self, parent: NodeId, src: &str) -> NestedBlockStop {
         let normalized = crate::markdown_it::normalize_input(src);
         let line_offsets = build_line_offsets(normalized.as_ref());
@@ -509,6 +539,7 @@ impl<'a> BlockState<'a> {
             root_ext: moved_root_ext,
             #[cfg(feature = "sourcemap")]
             record_sourcemap: false,
+            overflow_content_indents: None,
             rules: self.rules,
         };
         let mut restore = RootExtRestore {
@@ -593,7 +624,7 @@ impl<'a> BlockState<'a> {
     pub fn is_empty(&self, line: usize) -> bool {
         self.line_offsets
             .get(line)
-            .is_some_and(|offsets| offsets.first_nonspace >= offsets.line_end)
+            .is_some_and(|offsets| offsets.first_nonspace() >= offsets.line_end())
     }
 
     fn skip_empty_lines(&self, from: usize) -> usize {
@@ -619,7 +650,7 @@ impl<'a> BlockState<'a> {
         let Some(offsets) = self.line_offsets.get(line) else {
             return "";
         };
-        &self.src[offsets.first_nonspace..offsets.line_end]
+        &self.src[offsets.first_nonspace()..offsets.line_end()]
     }
 
     /// Return the starting byte offset of [`get_line`](Self::get_line)`(line)`
@@ -627,7 +658,25 @@ impl<'a> BlockState<'a> {
     pub fn line_byte_offset(&self, line: usize) -> Option<usize> {
         self.line_offsets
             .get(line)
-            .map(|offsets| offsets.first_nonspace)
+            .map(|offsets| offsets.first_nonspace())
+    }
+
+    #[inline]
+    fn line_content_indent(&self, line: usize, offsets: &LineOffset) -> usize {
+        if let Some(indent) = offsets.inline_content_indent() {
+            indent
+        } else {
+            self.overflow_content_indent_cold(line)
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn overflow_content_indent_cold(&self, line: usize) -> usize {
+        self.overflow_content_indents
+            .as_deref()
+            .and_then(|entries| entries.iter().rev().find(|&&(idx, _)| idx == line))
+            .map_or(0, |&(_, indent)| indent)
     }
 
     /// Cut the absolute line range `begin..end` (excluding `end`) from the
@@ -648,31 +697,90 @@ impl<'a> BlockState<'a> {
         keep_last_lf: bool,
     ) -> (String, crate::parser::inline::InlineMapping) {
         #[cfg(feature = "sourcemap")]
-        let mut mapping = crate::parser::inline::InlineMapping::default();
+        let mut mapping = if begin < end && self.record_sourcemap {
+            crate::parser::inline::InlineMapping::with_capacity(end - begin)
+        } else {
+            crate::parser::inline::InlineMapping::default()
+        };
         #[cfg(not(feature = "sourcemap"))]
         let mapping = crate::parser::inline::InlineMapping;
 
-        let mut result = String::new();
+        if begin >= end {
+            return (String::new(), mapping);
+        }
+
+        let initial_cap = if begin + 1 == end {
+            let offsets = &self.line_offsets[begin];
+            let mut line_indent = self.line_content_indent(begin, offsets);
+            let mut first = offsets.content_start();
+            let line_end = offsets.line_end();
+            let first_nonspace = offsets.first_nonspace();
+            let tab_offset = offsets.tab_offset() as usize;
+            let stripped = line_indent < indent;
+
+            while first < line_end && line_indent < indent {
+                match self.src.as_bytes()[first] {
+                    b' ' => line_indent += 1,
+                    b'\t' => {
+                        let column = (line_indent + tab_offset) & 3;
+                        line_indent += 4 - column;
+                    }
+                    // Consumed list markers count as whitespace.
+                    _ if first < first_nonspace => line_indent += 1,
+                    _ => break,
+                }
+                first += 1;
+            }
+
+            let pad = if stripped && line_indent > indent {
+                line_indent - indent
+            } else {
+                0
+            };
+            let slice = &self.src[first..line_end];
+            let mut result = String::with_capacity(pad + slice.len() + usize::from(keep_last_lf));
+
+            #[cfg(feature = "sourcemap")]
+            if self.record_sourcemap {
+                mapping.push((0, first));
+            }
+
+            push_spaces(&mut result, pad);
+            result.push_str(slice);
+            if keep_last_lf {
+                result.push('\n');
+            }
+            return (result, mapping);
+        } else {
+            self.line_offsets[end - 1]
+                .line_end()
+                .saturating_sub(self.line_offsets[begin].content_start())
+                .saturating_add(usize::from(keep_last_lf))
+        };
+
+        let mut result = String::with_capacity(initial_cap);
         for line in begin..end {
             let offsets = &self.line_offsets[line];
             let add_last_lf = line + 1 < end || keep_last_lf;
 
             // Strip the indent, expanding tabs with the container's tab stops;
             // a cut inside a tab is re-added as spaces.
-            let mut line_indent = offsets.content_indent;
-            let mut first = offsets.content_start;
+            let mut line_indent = self.line_content_indent(line, offsets);
+            let mut first = offsets.content_start();
+            let line_end = offsets.line_end();
+            let first_nonspace = offsets.first_nonspace();
+            let tab_offset = offsets.tab_offset() as usize;
             let stripped = line_indent < indent;
 
-            while first < offsets.line_end && line_indent < indent {
+            while first < line_end && line_indent < indent {
                 match self.src.as_bytes()[first] {
                     b' ' => line_indent += 1,
                     b'\t' => {
-                        let column =
-                            (line_indent as i128 + i128::from(offsets.tab_offset)).rem_euclid(4);
-                        line_indent += 4 - column as usize;
+                        let column = (line_indent + tab_offset) & 3;
+                        line_indent += 4 - column;
                     }
                     // Consumed list markers count as whitespace.
-                    _ if first < offsets.first_nonspace => line_indent += 1,
+                    _ if first < first_nonspace => line_indent += 1,
                     _ => break,
                 }
                 first += 1;
@@ -684,9 +792,9 @@ impl<'a> BlockState<'a> {
             }
 
             if stripped && line_indent > indent {
-                result += &" ".repeat(line_indent - indent);
+                push_spaces(&mut result, line_indent - indent);
             }
-            result += &self.src[first..offsets.line_end];
+            result.push_str(&self.src[first..line_end]);
             if add_last_lf {
                 result.push('\n');
             }
@@ -716,11 +824,11 @@ impl<'a> BlockState<'a> {
     /// Returns `None` if `line` is out of bounds or `range` is invalid.
     pub fn pending_inline_slice(&mut self, line: usize, range: Range<usize>) -> Option<NodeId> {
         let offsets = self.line_offsets.get(line)?;
-        let slice = self.src[offsets.first_nonspace..offsets.line_end].get(range.clone())?;
+        let slice = self.src[offsets.first_nonspace()..offsets.line_end()].get(range.clone())?;
         let content = slice.to_owned();
         #[cfg(feature = "sourcemap")]
         let mapping = if self.record_sourcemap {
-            vec![(0, offsets.first_nonspace + range.start)]
+            vec![(0, offsets.first_nonspace() + range.start)]
         } else {
             Vec::new()
         };
@@ -751,14 +859,24 @@ impl<'a> BlockState<'a> {
 
         let start = self.line_offsets.get(start_line)?;
         let end = self.line_offsets.get(end_line)?;
-        if start.first_nonspace > end.line_end {
+        if start.first_nonspace() > end.line_end() {
             return None;
         }
 
         Some(crate::common::sourcemap::SourcePos::new(
-            start.first_nonspace,
-            end.line_end,
+            start.first_nonspace(),
+            end.line_end(),
         ))
+    }
+}
+
+#[inline]
+fn push_spaces(output: &mut String, mut count: usize) {
+    const SPACES: &str = "        ";
+    while count > 0 {
+        let chunk = count.min(SPACES.len());
+        output.push_str(&SPACES[..chunk]);
+        count -= chunk;
     }
 }
 

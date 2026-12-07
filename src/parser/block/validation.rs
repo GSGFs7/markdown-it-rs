@@ -77,9 +77,9 @@ impl BlockCheckSnapshot {
             ),
             current_line: state.line_offsets.get(state.line).map(|line| {
                 (
-                    line.line_start,
-                    line.line_end,
-                    line.first_nonspace,
+                    line.line_start(),
+                    line.line_end(),
+                    line.first_nonspace(),
                     line.indent_nonspace,
                 )
             }),

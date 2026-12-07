@@ -15,6 +15,7 @@ use crate::render::{
     NodeRenderer,
     PlainTextBlockRenderer,
     RenderContext,
+    write_html_attrs_with,
     write_html_close,
     write_html_open,
 };
@@ -35,12 +36,43 @@ impl NodeRenderer<OrderedList> for OrderedListRenderer {
         context: &mut RenderContext<'_>,
         output: &mut crate::render::Writer,
     ) {
-        let mut attrs = node.attrs().clone();
-        if list.start != 1 {
-            attrs.push(("start".into(), list.start.to_string()));
+        if list.start == 1 {
+            render_list_container(node, context, output, "ol", node.attrs());
+            return;
         }
-        render_list_container(node, context, output, "ol", &attrs);
+
+        let mut buf = [0u8; 10];
+        let start_str = format_u32_stack(list.start, &mut buf);
+        context.cr(output);
+        let attrs = node.attrs();
+        if attrs.is_empty() {
+            output.write_str("<ol start=\"");
+            output.write_str(start_str);
+            output.write_str("\">");
+        } else {
+            output.write_str("<ol");
+            write_html_attrs_with(output, attrs, &[("start", start_str)]);
+            output.write_char('>');
+        }
+        context.cr(output);
+        context.render_children(node.id(), output);
+        context.cr(output);
+        write_html_close(output, "ol");
+        context.cr(output);
     }
+}
+
+fn format_u32_stack(mut value: u32, buf: &mut [u8; 10]) -> &str {
+    let mut pos = buf.len();
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    std::str::from_utf8(&buf[pos..]).expect("ASCII decimal digits are valid UTF-8")
 }
 
 #[derive(Debug)]
@@ -384,20 +416,21 @@ impl BlockRule for ListScanner {
         let mut next_line = start_line;
         let mut prev_empty_end = false;
         let mut tight = true;
-        let mut current_line;
 
         while next_line < state.line_max {
-            let offsets = &state.line_offsets[next_line];
+            let offsets = state.line_offsets[next_line];
+            let line_start = offsets.line_start();
+            let line_end = offsets.line_end();
             let initial = offsets.indent_nonspace as usize + pos_after_marker;
 
-            let column = (initial as i32 + offsets.tab_offset).max(0) as usize;
+            let column = (initial as i32 + offsets.tab_offset()).max(0) as usize;
             let (mut indent_after_marker, first_nonspace) = find_indent_of_from_column(
-                &state.src[offsets.line_start..offsets.line_end],
-                pos_after_marker + offsets.first_nonspace - offsets.line_start,
+                &state.src[line_start..line_end],
+                pos_after_marker + offsets.first_nonspace() - line_start,
                 column,
             );
 
-            let reached_end_of_line = first_nonspace == offsets.line_end - offsets.line_start;
+            let reached_end_of_line = first_nonspace == line_end - line_start;
             let indent_nonspace = initial + indent_after_marker;
 
             #[allow(clippy::if_same_then_else)]
@@ -443,7 +476,7 @@ impl BlockRule for ListScanner {
             let item_node = state.document.create_node(ListItem);
             let old_node = std::mem::replace(&mut state.node, item_node);
             let old_tight = state.tight;
-            let old_lineoffset = offsets.clone();
+            let old_lineoffset = offsets;
             let old_list_indent = state.list_indent;
             let old_blk_indent = state.blk_indent;
             let old_line_min = state.line_min;
@@ -471,8 +504,8 @@ impl BlockRule for ListScanner {
             item_state.line_min = next_line;
 
             item_state.tight = true;
-            item_state.line_offsets[next_line].first_nonspace =
-                first_nonspace + item_state.line_offsets[next_line].line_start;
+            let line_start = item_state.line_offsets[next_line].line_start();
+            item_state.line_offsets[next_line].set_first_nonspace(first_nonspace + line_start);
             item_state.line_offsets[next_line].indent_nonspace = indent_nonspace as i32;
 
             if reached_end_of_line && item_state.is_empty(next_line + 1) {
@@ -535,18 +568,18 @@ impl BlockRule for ListScanner {
                 break;
             }
 
-            current_line = state.get_line(state.line).to_owned();
+            let current_line = state.get_line(state.line);
 
             // fail if list has another type
             #[allow(clippy::collapsible_else_if)]
             if marker_value.is_some() {
-                if let Some(p) = Self::skip_ordered_list_marker(&current_line) {
+                if let Some(p) = Self::skip_ordered_list_marker(current_line) {
                     pos_after_marker = p;
                 } else {
                     break;
                 }
             } else {
-                if let Some(p) = Self::skip_bullet_list_marker(&current_line) {
+                if let Some(p) = Self::skip_bullet_list_marker(current_line) {
                     pos_after_marker = p;
                 } else {
                     break;
@@ -724,6 +757,35 @@ mod tests {
         assert_eq!(
             md.render("1. one\n2. two\n\nafter\n\n> quote"),
             "<ol>\n<li>one</li>\n<li>two</li>\n</ol>\n<p>after</p>\n<blockquote>\n<p>quote</p>\n</blockquote>\n"
+        );
+    }
+
+    #[test]
+    fn ordered_list_renderer_formats_start_with_and_without_attrs() {
+        let md = crate::MarkdownIt::new();
+        for (start, expected_open) in [
+            (0u32, "<ol start=\"0\">"),
+            (1, "<ol>"),
+            (42, "<ol start=\"42\">"),
+            (u32::MAX, "<ol start=\"4294967295\">"),
+        ] {
+            let mut doc = md.parse("1. item\n");
+            let list_id = doc.children(doc.root())[0];
+            doc.value_mut::<super::OrderedList>(list_id).unwrap().start = start;
+            assert_eq!(
+                md.render_document(&doc, "html"),
+                format!("{expected_open}\n<li>item</li>\n</ol>\n")
+            );
+        }
+
+        let mut doc = md.parse("5. item\n");
+        let list_id = doc.children(doc.root())[0];
+        doc.node_mut(list_id)
+            .attrs_mut()
+            .extend([("class".into(), "steps".into()), ("id".into(), "s1".into())]);
+        assert_eq!(
+            md.render_document(&doc, "html"),
+            "<ol class=\"steps\" id=\"s1\" start=\"5\">\n<li>item</li>\n</ol>\n"
         );
     }
 }

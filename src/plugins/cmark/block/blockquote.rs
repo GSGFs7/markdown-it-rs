@@ -156,32 +156,30 @@ impl BlockRule for BlockquoteScanner {
             // 2. checking this line
             // ```
             let is_outdented = guard.state.line_indent(next_line) < 0;
-            let line = guard.state.get_line(next_line).to_owned();
-            let mut chars = line.chars();
 
-            match chars.next() {
+            match guard.state.get_line(next_line).as_bytes().first().copied() {
                 None => {
                     // Case 1: line is not inside the blockquote, and this line is empty.
                     break;
                 }
-                Some('>') if !is_outdented => {
+                Some(b'>') if !is_outdented => {
                     // This line is inside the blockquote.
 
                     // set offset past spaces and ">"
-                    let offsets = &guard.state.line_offsets[next_line];
-                    let marker_pos = offsets.first_nonspace;
-                    let line_slice = &guard.state.src[offsets.line_start..offsets.line_end];
-                    let line_end_relative = offsets.line_end - offsets.line_start;
+                    let offsets = guard.state.line_offsets[next_line];
+                    let line_start = offsets.line_start();
+                    let line_end = offsets.line_end();
+                    let marker_pos = offsets.first_nonspace();
+                    let line_slice = &guard.state.src[line_start..line_end];
+                    let line_end_relative = line_end - line_start;
                     let marker_indent = offsets.indent_nonspace;
 
-                    guard
-                        .old_line_offsets
-                        .push(guard.state.line_offsets[next_line].clone());
+                    guard.old_line_offsets.push(offsets);
 
                     // Consume the optional space after '>'; a tab is consumed
                     // only when it is exactly one column wide.
                     let mut pos = marker_pos + 1;
-                    let mut column = marker_indent + 1 + offsets.tab_offset;
+                    let mut column = marker_indent + 1 + offsets.tab_offset();
                     let mut space_after_marker = false;
                     match guard.state.src.as_bytes().get(pos) {
                         Some(b' ') => {
@@ -202,19 +200,17 @@ impl BlockRule for BlockquoteScanner {
 
                     let (indent_after_marker, first_nonspace) = find_indent_of_from_column(
                         line_slice,
-                        pos - offsets.line_start,
+                        pos - line_start,
                         column.max(0) as usize,
                     );
 
                     last_line_empty = first_nonspace == line_end_relative;
 
-                    guard.state.line_offsets[next_line].tab_offset =
-                        marker_indent + 1 + i32::from(space_after_marker);
-                    guard.state.line_offsets[next_line].content_start = pos;
-                    guard.state.line_offsets[next_line].indent_nonspace =
-                        indent_after_marker as i32;
-                    guard.state.line_offsets[next_line].first_nonspace =
-                        first_nonspace + guard.state.line_offsets[next_line].line_start;
+                    let line_offset = &mut guard.state.line_offsets[next_line];
+                    line_offset.set_tab_offset(marker_indent + 1 + i32::from(space_after_marker));
+                    line_offset.set_content_start(pos);
+                    line_offset.indent_nonspace = indent_after_marker as i32;
+                    line_offset.set_first_nonspace(first_nonspace + line_start);
                     next_line += 1;
                     continue;
                 }
@@ -243,7 +239,7 @@ impl BlockRule for BlockquoteScanner {
                     // if indent wasn't changed
                     guard
                         .old_line_offsets
-                        .push(guard.state.line_offsets[next_line].clone());
+                        .push(guard.state.line_offsets[next_line]);
                     guard.state.line_offsets[next_line].indent_nonspace -=
                         guard.state.blk_indent as i32;
                 }
@@ -253,7 +249,7 @@ impl BlockRule for BlockquoteScanner {
 
             guard
                 .old_line_offsets
-                .push(guard.state.line_offsets[next_line].clone());
+                .push(guard.state.line_offsets[next_line]);
 
             // A negative indentation means that this is a paragraph continuation
             //

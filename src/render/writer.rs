@@ -16,8 +16,10 @@ pub struct Writer {
 }
 
 impl Writer {
-    pub(crate) fn new() -> Self {
-        Self::default()
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self {
+            output: String::with_capacity(capacity),
+        }
     }
 
     #[inline]
@@ -88,6 +90,12 @@ mod tests {
 
     use super::Writer;
     use crate::render::tests::{FailingDisplay, panic_message};
+
+    impl Writer {
+        pub(crate) fn new() -> Self {
+            Self::default()
+        }
+    }
 
     #[test]
     fn escaped_writes_match_legacy_encoding_across_fast_path_boundary() {

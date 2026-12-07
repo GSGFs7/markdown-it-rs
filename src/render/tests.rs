@@ -386,3 +386,21 @@ fn render_options_builders_and_parse_root_ext_cleanliness() {
     let doc = md.parse("hello");
     assert!(doc.node(doc.root()).ext().get::<RenderOptions>().is_none());
 }
+
+#[test]
+fn short_html_from_large_edited_document_does_not_retain_preallocated_capacity() {
+    let md = MarkdownIt::new();
+    let large = format!("hi\n\n{}\n", "a".repeat(1024 * 1024));
+    let mut doc = md.parse(&large);
+    let children = doc.children(doc.root()).to_vec();
+    assert_eq!(children.len(), 2);
+    doc.remove_node(children[1]);
+
+    let html = md.render_document(&doc, "html");
+    assert_eq!(html, "<p>hi</p>\n");
+    assert!(
+        html.capacity() <= 64,
+        "short HTML retained excessive capacity: {}",
+        html.capacity()
+    );
+}

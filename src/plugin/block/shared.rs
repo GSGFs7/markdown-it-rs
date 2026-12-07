@@ -59,7 +59,7 @@ impl<'a> BlockPluginState<'a> {
     pub fn line(&self, offset: usize) -> Option<&'a str> {
         let index = self.index(offset)?;
         let offsets = self.line_offsets.get(index)?;
-        Some(&self.source[offsets.first_nonspace..offsets.line_end])
+        Some(&self.source[offsets.first_nonspace()..offsets.line_end()])
     }
 
     /// Return a line's indentation relative to the active block container.
@@ -75,7 +75,7 @@ impl<'a> BlockPluginState<'a> {
     /// Return whether a line is empty, or `None` past the block window.
     pub fn is_empty(&self, offset: usize) -> Option<bool> {
         let index = self.index(offset)?;
-        Some(self.line_offsets[index].first_nonspace >= self.line_offsets[index].line_end)
+        Some(self.line_offsets[index].first_nonspace() >= self.line_offsets[index].line_end())
     }
 
     /// The complete Markdown source visible to the block parser.
@@ -163,7 +163,7 @@ impl<'a> BlockContainerState<'a> {
     pub fn line(&self, offset: usize) -> Option<&'a str> {
         let index = self.index(offset)?;
         let offsets = self.line_offsets.get(index)?;
-        Some(&self.source[offsets.first_nonspace..offsets.line_end])
+        Some(&self.source[offsets.first_nonspace()..offsets.line_end()])
     }
 
     /// Line indentation relative to the active container (may be negative), or `None` past the window.
@@ -176,7 +176,7 @@ impl<'a> BlockContainerState<'a> {
     /// Whether the line at `offset` is empty, or `None` past the window.
     pub fn is_empty(&self, offset: usize) -> Option<bool> {
         let index = self.index(offset)?;
-        Some(self.line_offsets[index].first_nonspace >= self.line_offsets[index].line_end)
+        Some(self.line_offsets[index].first_nonspace() >= self.line_offsets[index].line_end())
     }
 
     /// Complete Markdown source visible to the block parser.

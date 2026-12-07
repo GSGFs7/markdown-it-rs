@@ -161,6 +161,12 @@ impl MarkdownIt {
     ///
     /// At low `max_nesting` values links and images may remain literal; a zero
     /// limit stops block parsing.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the normalized input exceeds `u32::MAX` bytes (4 GiB), if a
+    /// line's tab-expanded indentation exceeds `i32::MAX` columns, or if the
+    /// resulting document exceeds `u32::MAX` nodes.
     pub fn parse(&self, src: &str) -> Document {
         let source: Arc<str> = Arc::from(normalize_input(src).as_ref());
         let mut document = Document::new(Arc::clone(&source), Root::new(Arc::clone(&source)));
@@ -261,7 +267,8 @@ impl MarkdownIt {
     ///
     /// # Panics
     ///
-    /// Panics if a leaf node has no `"html"` renderer.
+    /// Panics under the same conditions as [`Self::parse`] or if a leaf node
+    /// has no `"html"` renderer.
     pub fn render(&self, src: &str) -> String {
         self.render_document(&self.parse(src), "html")
     }

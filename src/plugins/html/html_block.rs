@@ -214,7 +214,7 @@ impl BlockRule for HtmlBlockScanner {
         });
 
         // Preserve a final line break only when it exists in the source.
-        let keep_last_lf = state.line_offsets[next_line - 1].line_end < state.src.len();
+        let keep_last_lf = state.line_offsets[next_line - 1].line_end() < state.src.len();
         let (content, _) = state.get_lines(start_line, next_line, state.blk_indent, keep_last_lf);
         // The block tokenizer assigns the source map for the consumed lines.
         Some((

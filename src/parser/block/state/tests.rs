@@ -273,12 +273,50 @@ fn tokenize_nested_range_with_prefix_handles_hanging_indent_and_validation() {
         state
             .line_offsets
             .iter()
-            .map(|o| (o.content_start, o.first_nonspace, o.indent_nonspace))
+            .map(|o| (o.content_start(), o.first_nonspace(), o.indent_nonspace))
             .collect::<Vec<_>>(),
         before
             .iter()
-            .map(|o| (o.content_start, o.first_nonspace, o.indent_nonspace))
+            .map(|o| (o.content_start(), o.first_nonspace(), o.indent_nonspace))
             .collect::<Vec<_>>()
+    );
+
+    // Virtual indents up to `i32::MAX` remain supported via the overflow path
+    // and clean up cleanly after nested parsing finishes.
+    for huge_indent in [1usize << 30, i32::MAX as usize] {
+        let source = "!x";
+        let mut doc = Document::new(source, Root::new(source));
+        let mut state = BlockState::new(source, &md, rules, &mut doc);
+        let parent = state.parent_node();
+        assert_eq!(
+            state.tokenize_nested_range_with_prefix(parent, 0..1, huge_indent, |_, _| Some(1)),
+            Some(NestedBlockStop::Completed),
+            "indent={huge_indent}"
+        );
+        assert!(state.overflow_content_indents.is_none());
+        let (lines, _) = state.get_lines(0, 1, 0, false);
+        assert_eq!(lines, "!x");
+    }
+
+    // Overflowing `content_indent` is respected by `get_lines` inside nested rules
+    // (including nested overrides) and restored on exit.
+    let source = "!  x";
+    let mut doc = Document::new(source, Root::new(source));
+    let mut state = BlockState::new(source, &md, rules, &mut doc);
+    let parent = state.parent_node();
+    let indent = (1usize << 30) + 10;
+    assert_eq!(
+        state.tokenize_nested_range_with_prefix(parent, 0..1, indent, |_, _| Some(1)),
+        Some(NestedBlockStop::Completed)
+    );
+    assert!(state.overflow_content_indents.is_none());
+    let para = doc.children(parent)[0];
+    let pending = doc.children(para)[0];
+    assert_eq!(
+        doc.value::<crate::parser::pipeline::PendingInline>(pending)
+            .unwrap()
+            .content,
+        "  x"
     );
 }
 
