@@ -10,6 +10,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::shared::{
+    BlockContainerLayout,
     BlockContainerState,
     ErasedBlockPlugin,
     block_window_end,
@@ -58,95 +59,7 @@ impl<T: NodeValue> NodeRenderer<T> for BlockContainerTagRenderer<T> {
 }
 
 type ContainerParseFn<T> =
-    Arc<dyn Fn(&BlockContainerState<'_>) -> Option<BlockContainerParse<T>> + Send + Sync + 'static>;
-
-/// Layout returned by a block container parser (line counts relative to the opening line).
-///
-/// `open_lines` must be `>= 1`. The builder parses `body_lines` as nested blocks
-/// and skips `close_lines` (`0` for an unclosed container). Use
-/// [`closed_at`](Self::closed_at) for a one-line closing marker, or
-/// [`body_until`](Self::body_until) with [`close_lines`](Self::close_lines) for
-/// multi-line closings.
-#[derive(Debug)]
-pub struct BlockContainerParse<T> {
-    /// Payload stored on the container node.
-    pub value: T,
-    /// Lines forming the opening fence or header. Must be greater than zero.
-    pub open_lines: usize,
-    /// Lines between the opening and closing markers, parsed as markup.
-    pub body_lines: usize,
-    /// Lines forming the closing marker.
-    pub close_lines: usize,
-    /// Additional indentation reserved for the body (added to the active block
-    /// indent while parsing nested blocks).
-    pub content_indent: usize,
-}
-
-impl<T> BlockContainerParse<T> {
-    /// Create a layout with `open_lines = 1` and `body_lines = close_lines = content_indent = 0`.
-    pub fn new(value: T) -> Self {
-        Self {
-            value,
-            open_lines: 1,
-            body_lines: 0,
-            close_lines: 0,
-            content_indent: 0,
-        }
-    }
-
-    /// Set the number of opening lines (default `1`, must be `>= 1`).
-    #[must_use]
-    pub fn open_lines(mut self, lines: usize) -> Self {
-        self.open_lines = lines;
-        self
-    }
-
-    /// Set the number of body lines.
-    #[must_use]
-    pub fn body_lines(mut self, lines: usize) -> Self {
-        self.body_lines = lines;
-        self
-    }
-
-    /// Set `body_lines` to `close_line - open_lines` (call after [`open_lines`](Self::open_lines)).
-    ///
-    /// # Panics
-    ///
-    /// Panics if `close_line < self.open_lines`.
-    #[must_use]
-    pub fn body_until(mut self, close_line: usize) -> Self {
-        assert!(
-            close_line >= self.open_lines,
-            "block container body cannot end before its opening lines"
-        );
-        self.body_lines = close_line - self.open_lines;
-        self
-    }
-
-    /// Shorthand for `self.body_until(close_line).close_lines(1)`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `close_line < self.open_lines`.
-    #[must_use]
-    pub fn closed_at(self, close_line: usize) -> Self {
-        self.body_until(close_line).close_lines(1)
-    }
-
-    /// Set the number of closing lines to skip (default `0`).
-    #[must_use]
-    pub fn close_lines(mut self, lines: usize) -> Self {
-        self.close_lines = lines;
-        self
-    }
-
-    /// Set the additional indentation reserved for the body (default `0`).
-    #[must_use]
-    pub fn content_indent(mut self, indent: usize) -> Self {
-        self.content_indent = indent;
-        self
-    }
-}
+    Arc<dyn Fn(&mut BlockContainerState<'_>) -> Option<T> + Send + Sync + 'static>;
 
 /// Builds one block container inside a [`PluginSpec`].
 ///
@@ -193,17 +106,18 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
 
     /// Set the parser for the container layout.
     ///
-    /// Read lines with [`BlockContainerState::line`] and inspect indentation
-    /// with [`BlockContainerState::line_indent`]. Return the payload and line
-    /// counts; the builder creates the node and parses the body after a
-    /// successful match. The counts are always relative to the callback's
-    /// initial line and are the only source of consumption.
+    /// Read lines with [`BlockContainerState::line`], inspect indentation with
+    /// [`BlockContainerState::line_indent`], and record the container's line
+    /// layout on [`BlockContainerState`] (for example via
+    /// [`BlockContainerState::closed_at`] or [`BlockContainerState::body_until`]).
+    /// Returning `None` rolls back any layout changes; returning `Some` creates
+    /// the node and parses its body as nested block markup.
     ///
     /// The callback must be free of side effects because it may also run while
     /// probing paragraph interruption.
     pub fn parse<F>(self, parse: F) -> BlockContainerBuilder<T, F, R>
     where
-        F: Fn(&BlockContainerState<'_>) -> Option<BlockContainerParse<T>> + Send + Sync + 'static,
+        F: Fn(&mut BlockContainerState<'_>) -> Option<T> + Send + Sync + 'static,
     {
         BlockContainerBuilder {
             plugin: self.plugin,
@@ -269,7 +183,7 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
 
 impl<T: NodeValue, P> BlockContainerBuilder<T, P, WithRenderer>
 where
-    P: Fn(&BlockContainerState<'_>) -> Option<BlockContainerParse<T>> + Send + Sync + 'static,
+    P: Fn(&mut BlockContainerState<'_>) -> Option<T> + Send + Sync + 'static,
 {
     /// Add the container to its plugin and continue building that plugin.
     pub fn finish(self) -> PluginSpec {
@@ -302,7 +216,7 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
         self.rule.as_deref().unwrap_or("<unnamed>")
     }
 
-    fn parse(&self, state: &BlockState<'_>) -> Option<(BlockContainerParse<T>, usize)> {
+    fn parse(&self, state: &BlockState<'_>) -> Option<(T, BlockContainerLayout, usize)> {
         // Like built-in block rules, an indented code line cannot start a
         // construct.
         if state.line_indent(state.line) >= state.md.max_indent {
@@ -310,7 +224,7 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
         }
 
         let window_end = block_window_end(state);
-        let cx = BlockContainerState::new(
+        let mut cx = BlockContainerState::new(
             state.src,
             &state.line_offsets,
             state.line,
@@ -318,26 +232,27 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
             state.blk_indent,
             state.md,
         );
-        let parsed = (self.parse)(&cx)?;
-        let total = self.validate(state, window_end, &parsed);
-        Some((parsed, total))
+        let value = (self.parse)(&mut cx)?;
+        let layout = cx.layout();
+        let total = self.validate(state, window_end, layout);
+        Some((value, layout, total))
     }
 
     fn validate(
         &self,
         state: &BlockState<'_>,
         window_end: usize,
-        parsed: &BlockContainerParse<T>,
+        layout: BlockContainerLayout,
     ) -> usize {
         assert!(
-            parsed.open_lines > 0,
+            layout.open_lines > 0,
             "block container rule {:?} must consume at least one opening line",
             self.rule_label()
         );
-        let total = parsed
+        let total = layout
             .open_lines
-            .checked_add(parsed.body_lines)
-            .and_then(|total| total.checked_add(parsed.close_lines))
+            .checked_add(layout.body_lines)
+            .and_then(|total| total.checked_add(layout.close_lines))
             .expect("block container line counts overflowed");
         assert!(
             state
@@ -358,14 +273,13 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
     }
 
     fn run(&self, state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
-        let (parsed, total) = self.parse(state)?;
-        let BlockContainerParse {
-            value,
+        let (value, layout, total) = self.parse(state)?;
+        let BlockContainerLayout {
             open_lines,
             body_lines,
             content_indent,
             ..
-        } = parsed;
+        } = layout;
 
         let start = state.line;
         let body_start = start

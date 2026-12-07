@@ -117,6 +117,30 @@ impl PluginSpec {
         InlineContainerBuilder::new(self)
     }
 
+    /// Start an emphasis-style inline pair rule reusing the emphasis delimiter
+    /// scanner and matching algorithm.
+    ///
+    /// ```
+    /// use markdown_it::MarkdownIt;
+    /// use markdown_it::plugin::PluginSpec;
+    ///
+    /// #[derive(Debug)]
+    /// struct Mark;
+    ///
+    /// let highlight = PluginSpec::new("highlight")
+    ///     .inline_pair::<Mark>()
+    ///     .delimiter::<'=', 2, true>()
+    ///     .value(|| Mark)
+    ///     .html_tag("mark")
+    ///     .finish();
+    ///
+    /// let md = MarkdownIt::builder().plugin(highlight).build();
+    /// assert_eq!(md.render("a ==marked== b"), "<p>a <mark>marked</mark> b</p>\n");
+    /// ```
+    pub fn inline_pair<T: NodeValue>(self) -> InlinePairBuilder<T> {
+        InlinePairBuilder::new(self)
+    }
+
     /// Start a block leaf rule that consumes source lines and emits one node.
     ///
     /// Use [`BlockLeafBuilder::interrupts_paragraph`] if it may start without a
@@ -162,7 +186,7 @@ impl PluginSpec {
     ///
     /// ```
     /// use markdown_it::MarkdownIt;
-    /// use markdown_it::plugin::{BlockContainerParse, PluginSpec};
+    /// use markdown_it::plugin::PluginSpec;
     ///
     /// #[derive(Debug)]
     /// struct Spoiler;
@@ -176,7 +200,8 @@ impl PluginSpec {
     ///
     ///         let close = (1..cx.remaining_lines())
     ///             .find(|&line| cx.line(line) == Some("%%%"))?;
-    ///         Some(BlockContainerParse::new(Spoiler).closed_at(close))
+    ///         cx.closed_at(close);
+    ///         Some(Spoiler)
     ///     })
     ///     .html_tag("details")
     ///     .finish();
@@ -189,30 +214,6 @@ impl PluginSpec {
     /// ```
     pub fn block_container<T: NodeValue>(self) -> BlockContainerBuilder<T> {
         BlockContainerBuilder::new(self)
-    }
-
-    /// Start an emphasis-style inline pair rule reusing the emphasis delimiter
-    /// scanner and matching algorithm.
-    ///
-    /// ```
-    /// use markdown_it::MarkdownIt;
-    /// use markdown_it::plugin::PluginSpec;
-    ///
-    /// #[derive(Debug)]
-    /// struct Mark;
-    ///
-    /// let highlight = PluginSpec::new("highlight")
-    ///     .inline_pair::<Mark>()
-    ///     .delimiter::<'=', 2, true>()
-    ///     .value(|| Mark)
-    ///     .html_tag("mark")
-    ///     .finish();
-    ///
-    /// let md = MarkdownIt::builder().plugin(highlight).build();
-    /// assert_eq!(md.render("a ==marked== b"), "<p>a <mark>marked</mark> b</p>\n");
-    /// ```
-    pub fn inline_pair<T: NodeValue>(self) -> InlinePairBuilder<T> {
-        InlinePairBuilder::new(self)
     }
 
     /// Register a document rewrite that runs after inline parsing.
@@ -327,6 +328,21 @@ impl PluginSpec {
         self
     }
 
+    /// Validate and install this plugin into an existing parser.
+    ///
+    /// Validation happens before anything is installed; rule chains are
+    /// compiled before this method returns.
+    ///
+    /// # Panics
+    ///
+    /// Panics before registration on an invalid specification, missing or
+    /// cyclic dependency, or duplicate plugin. A custom installer with an
+    /// invalid low-level rule chain panics after installation, leaving the
+    /// parser partially modified; discard it in that case.
+    pub fn install(self, md: &mut MarkdownIt) {
+        install_plugins(md, self.expand());
+    }
+
     pub(super) fn with_installer(mut self, installer: Box<dyn PluginInstaller>) -> Self {
         self.installers.push(installer);
         self
@@ -389,21 +405,6 @@ impl PluginSpec {
                 );
             }
         }
-    }
-
-    /// Validate and install this plugin into an existing parser.
-    ///
-    /// Validation happens before anything is installed; rule chains are
-    /// compiled before this method returns.
-    ///
-    /// # Panics
-    ///
-    /// Panics before registration on an invalid specification, missing or
-    /// cyclic dependency, or duplicate plugin. A custom installer with an
-    /// invalid low-level rule chain panics after installation, leaving the
-    /// parser partially modified; discard it in that case.
-    pub fn install(self, md: &mut MarkdownIt) {
-        install_plugins(md, self.expand());
     }
 
     fn install_validated(self, md: &mut MarkdownIt) {

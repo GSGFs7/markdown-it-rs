@@ -11,7 +11,7 @@
 //! - An unclosed fence consuming the rest of the visible block window.
 //! - Rendering children from a high-level block callback.
 
-use markdown_it::plugin::{BlockContainerParse, PluginSpec};
+use markdown_it::plugin::PluginSpec;
 
 #[derive(Debug)]
 pub struct Admonition {
@@ -23,13 +23,14 @@ pub fn admonition_plugin() -> PluginSpec {
         .block_container::<Admonition>()
         .parse(|cx| {
             let title = cx.line(0)?.strip_prefix(":::")?.trim().to_owned();
-            let close = (1..cx.remaining_lines()).find(|&line| cx.line(line) == Some(":::"));
-            let body_end = close.unwrap_or(cx.remaining_lines());
-            Some(
-                BlockContainerParse::new(Admonition { title })
-                    .body_until(body_end)
-                    .close_lines(usize::from(close.is_some())),
-            )
+            if let Some(close) =
+                (1..cx.remaining_lines()).find(|&line| cx.line(line) == Some(":::"))
+            {
+                cx.closed_at(close);
+            } else {
+                cx.body_until(cx.remaining_lines());
+            }
+            Some(Admonition { title })
         })
         .render_html(|admonition, html| {
             let children = html.render_children();

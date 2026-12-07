@@ -154,13 +154,14 @@ fn admonition(interrupts_paragraph: bool) -> PluginSpec {
         .interrupts_paragraph(interrupts_paragraph)
         .parse(|cx| {
             let title = cx.line(0)?.strip_prefix(":::")?.trim().to_owned();
-            let close = (1..cx.remaining_lines()).find(|&line| cx.line(line) == Some(":::"));
-            let body_end = close.unwrap_or(cx.remaining_lines());
-            Some(
-                BlockContainerParse::new(Admonition(title))
-                    .body_until(body_end)
-                    .close_lines(usize::from(close.is_some())),
-            )
+            if let Some(close) =
+                (1..cx.remaining_lines()).find(|&line| cx.line(line) == Some(":::"))
+            {
+                cx.closed_at(close);
+            } else {
+                cx.body_until(cx.remaining_lines());
+            }
+            Some(Admonition(title))
         })
         .html_tag("div")
         .finish()
@@ -233,11 +234,8 @@ fn configured_block_container_strips_content_indent() {
                 return None;
             }
             let close = (1..cx.remaining_lines()).find(|&line| cx.line(line) == Some("%%%"))?;
-            Some(
-                BlockContainerParse::new(Indented)
-                    .closed_at(close)
-                    .content_indent(2),
-            )
+            cx.closed_at(close).content_indent(2);
+            Some(Indented)
         })
         .html_tag("div")
         .finish();
@@ -261,11 +259,7 @@ fn block_container_and_leaf_share_installation_order() {
 
     let first = PluginSpec::new("first")
         .block_container::<First>()
-        .parse(|cx| {
-            cx.line(0)?
-                .starts_with("!!")
-                .then_some(BlockContainerParse::new(First))
-        })
+        .parse(|cx| cx.line(0)?.starts_with("!!").then_some(First))
         .render_html(|_, html| {
             html.element("p").class("first").text("first");
         })
@@ -273,11 +267,7 @@ fn block_container_and_leaf_share_installation_order() {
 
     let second = PluginSpec::new("second")
         .block_container::<Second>()
-        .parse(|cx| {
-            cx.line(0)?
-                .starts_with("!!")
-                .then_some(BlockContainerParse::new(Second))
-        })
+        .parse(|cx| cx.line(0)?.starts_with("!!").then_some(Second))
         .render_html(|_, html| {
             html.element("p").class("second").text("second");
         })
@@ -302,7 +292,8 @@ fn configured_block_container_rejects_layout_past_outdent_window() {
             // The block window inside the list item ends before `outside`.
             // These line counts would pass against state.line_max but cross the
             // outdent and swallow the following blocks.
-            Some(BlockContainerParse::new(CrossOutdent).body_lines(3))
+            cx.body_lines(3);
+            Some(CrossOutdent)
         })
         .html_tag("div")
         .finish();
@@ -321,7 +312,10 @@ fn configured_block_container_rejects_zero_opening_lines() {
 
     let container = PluginSpec::new("empty")
         .block_container::<Empty>()
-        .parse(|_| Some(BlockContainerParse::new(Empty).body_lines(1).open_lines(0)))
+        .parse(|cx| {
+            cx.body_lines(1).open_lines(0);
+            Some(Empty)
+        })
         .html_tag("div")
         .finish();
 
@@ -329,4 +323,25 @@ fn configured_block_container_rejects_zero_opening_lines() {
         .plugin(container)
         .build()
         .render("anything");
+}
+
+#[test]
+fn failed_block_container_match_discards_recorded_layout() {
+    #[derive(Debug)]
+    struct Reject;
+
+    let container = PluginSpec::new("reject")
+        .block_container::<Reject>()
+        .parse(|cx| {
+            if cx.line(0)? != "%%%" {
+                return None;
+            }
+            cx.body_lines(1).close_lines(1);
+            None
+        })
+        .html_tag("div")
+        .finish();
+
+    let md = MarkdownIt::builder().plugin(container).build();
+    assert_eq!(md.render("%%%\nbody\n%%%"), "<p>%%%\nbody\n%%%</p>\n");
 }

@@ -65,7 +65,6 @@ mod transform;
 
 pub use self::block::{
     BlockContainerBuilder,
-    BlockContainerParse,
     BlockContainerState,
     BlockLeafBuilder,
     BlockPluginState,

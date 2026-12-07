@@ -15,8 +15,8 @@ use crate::parser::block::{BlockRule, BlockState, LineOffset};
 ///
 /// A leaf commits consumption only when its callback returns `Some`, so a
 /// failed match rolls back automatically. Line offsets are relative to the
-/// current cursor, starting at the rule's first line. Block containers use the
-/// read-only [`BlockContainerState`] instead.
+/// current cursor, starting at the rule's first line. Block containers use
+/// [`BlockContainerState`] instead.
 #[derive(Debug)]
 pub struct BlockPluginState<'a> {
     source: &'a str,
@@ -120,12 +120,25 @@ impl<'a> BlockPluginState<'a> {
     }
 }
 
-/// Read-only line view passed to block container parsers.
-///
-/// Consumption is defined solely by the returned
-/// [`BlockContainerParse`](crate::plugin::BlockContainerParse) line counts;
-/// offsets are relative to the container's first line.
+/// Layout recorded on [`BlockContainerState`] during parsing.
 #[derive(Debug, Clone, Copy)]
+pub(super) struct BlockContainerLayout {
+    pub(super) open_lines: usize,
+    pub(super) body_lines: usize,
+    pub(super) close_lines: usize,
+    pub(super) content_indent: usize,
+}
+
+/// Line view and layout state passed to block container parsers.
+///
+/// Offsets are relative to the container's first line. Configure the container
+/// layout with [`open_lines`](Self::open_lines), [`body_lines`](Self::body_lines),
+/// [`body_until`](Self::body_until), [`closed_at`](Self::closed_at),
+/// [`close_lines`](Self::close_lines), and [`content_indent`](Self::content_indent).
+/// By default `open_lines = 1` and `body_lines = close_lines = content_indent = 0`.
+/// Consumption is committed only when the callback returns `Some`, so a failed
+/// match rolls back automatically.
+#[derive(Debug)]
 pub struct BlockContainerState<'a> {
     source: &'a str,
     line_offsets: &'a [LineOffset],
@@ -133,6 +146,7 @@ pub struct BlockContainerState<'a> {
     line_max: usize,
     blk_indent: usize,
     markdown_it: &'a MarkdownIt,
+    layout: BlockContainerLayout,
 }
 
 impl<'a> BlockContainerState<'a> {
@@ -151,7 +165,17 @@ impl<'a> BlockContainerState<'a> {
             line_max,
             blk_indent,
             markdown_it,
+            layout: BlockContainerLayout {
+                open_lines: 1,
+                body_lines: 0,
+                close_lines: 0,
+                content_indent: 0,
+            },
         }
+    }
+
+    pub(super) fn layout(&self) -> BlockContainerLayout {
+        self.layout
     }
 
     fn index(&self, offset: usize) -> Option<usize> {
@@ -192,6 +216,53 @@ impl<'a> BlockContainerState<'a> {
     /// Number of lines visible from the container's first line.
     pub fn remaining_lines(&self) -> usize {
         self.line_max.saturating_sub(self.start)
+    }
+
+    /// Set the number of opening lines (default `1`, must be `>= 1`).
+    pub fn open_lines(&mut self, lines: usize) -> &mut Self {
+        self.layout.open_lines = lines;
+        self
+    }
+
+    /// Set the number of body lines parsed as nested block markup (default `0`).
+    pub fn body_lines(&mut self, lines: usize) -> &mut Self {
+        self.layout.body_lines = lines;
+        self
+    }
+
+    /// Set `body_lines` to `close_line - open_lines` (call after [`open_lines`](Self::open_lines)).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `close_line < open_lines`.
+    pub fn body_until(&mut self, close_line: usize) -> &mut Self {
+        assert!(
+            close_line >= self.layout.open_lines,
+            "block container body cannot end before its opening lines"
+        );
+        self.layout.body_lines = close_line - self.layout.open_lines;
+        self
+    }
+
+    /// Shorthand for `self.body_until(close_line).close_lines(1)`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `close_line < open_lines`.
+    pub fn closed_at(&mut self, close_line: usize) -> &mut Self {
+        self.body_until(close_line).close_lines(1)
+    }
+
+    /// Set the number of closing lines to skip (default `0`).
+    pub fn close_lines(&mut self, lines: usize) -> &mut Self {
+        self.layout.close_lines = lines;
+        self
+    }
+
+    /// Set the additional indentation reserved for the body (default `0`).
+    pub fn content_indent(&mut self, indent: usize) -> &mut Self {
+        self.layout.content_indent = indent;
+        self
     }
 }
 

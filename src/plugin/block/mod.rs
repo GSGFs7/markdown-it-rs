@@ -4,6 +4,6 @@ mod container;
 mod leaf;
 mod shared;
 
-pub use self::container::{BlockContainerBuilder, BlockContainerParse};
+pub use self::container::BlockContainerBuilder;
 pub use self::leaf::BlockLeafBuilder;
 pub use self::shared::{BlockContainerState, BlockPluginState};
