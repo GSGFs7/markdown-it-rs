@@ -1,0 +1,7 @@
+[advisories]
+ignore = [
+    # `basic-toml` is pulled in transitively by `uniffi -> askama_derive` (compile-time proc-macro in `bindings/kotlin`).
+    "RUSTSEC-2026-0374",
+    # `bincode` 1.x is a required dependency of `syntect` 5.x (behind the optional `syntect` feature).
+    "RUSTSEC-2025-0141",
+]
