@@ -471,11 +471,9 @@ impl<'a> InlineState<'a> {
 
         let marker = self.remaining().chars().next().unwrap();
         let mut reusable = true;
-        for (rule_index, entry) in self.ruleset.checks.iter().enumerate() {
-            if !entry.matches_marker(marker) {
-                continue;
-            }
-
+        let ruleset = self.ruleset;
+        for &rule_index in ruleset.rules.candidates(marker) {
+            let entry = &ruleset.rules.entries[rule_index];
             reusable &= entry.pair_probe_reusable;
             let saved_pos_max = self.pos_max;
             if entry.literal
@@ -528,8 +526,10 @@ impl<'a> InlineState<'a> {
         }
 
         let marker = self.remaining().chars().next().unwrap();
-        for (rule_index, entry) in self.ruleset.checks.iter().enumerate() {
-            if entry.literal || !entry.matches_marker(marker) {
+        let ruleset = self.ruleset;
+        for &rule_index in ruleset.rules.candidates(marker) {
+            let entry = &ruleset.rules.entries[rule_index];
+            if entry.literal {
                 continue;
             }
 
@@ -713,13 +713,12 @@ impl<'a> InlineState<'a> {
             return;
         }
 
-        let (text_scanner, runs) = match self.ruleset.runs.split_first() {
-            // Bypass the rule call only when TextScanner is first in the
-            // compiled order. It never emits a node or changes the cursor.
-            Some((first, rest)) if first.literal => (Some(self.md.inline.text_scanner()), rest),
-            _ => (None, self.ruleset.runs.as_slice()),
-        };
-        let rule_offset = usize::from(text_scanner.is_some());
+        let ruleset = self.ruleset;
+        let rules = &ruleset.rules;
+        let text_scanner = ruleset
+            .leading_text_scanner()
+            .then(|| ruleset.text_scanner());
+        let skip_text = usize::from(text_scanner.is_some());
         while self.pos < self.pos_max {
             let remaining = self.remaining();
             if let Some(scanner) = text_scanner {
@@ -732,12 +731,8 @@ impl<'a> InlineState<'a> {
             }
             let marker = remaining.chars().next().unwrap();
             let mut matched = None;
-            for (index, rule) in runs.iter().enumerate() {
-                if !rule.matches_marker(marker) {
-                    continue;
-                }
-
-                let index = index + rule_offset;
+            for &index in &rules.candidates(marker)[skip_text..] {
+                let rule = &rules.entries[index];
                 let run = |state: &mut InlineState<'_>| match &rule.run {
                     InlineRunRunner::Static(run) => run(state),
                     InlineRunRunner::Dynamic(run) => run(state),
@@ -808,12 +803,9 @@ impl<'a> InlineState<'a> {
         }
 
         let marker = self.remaining().chars().next().unwrap();
-        let checks = self.ruleset.checks.as_slice();
-        for (rule_index, entry) in checks.iter().enumerate() {
-            if !entry.matches_marker(marker) {
-                continue;
-            }
-
+        let ruleset = self.ruleset;
+        for &rule_index in ruleset.rules.candidates(marker) {
+            let entry = &ruleset.rules.entries[rule_index];
             let check = |state: &mut InlineState<'_>| entry.check.call(state);
 
             #[cfg(debug_assertions)]

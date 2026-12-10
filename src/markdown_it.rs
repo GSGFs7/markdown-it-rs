@@ -357,12 +357,11 @@ impl MarkdownIt {
         RuleBuilder::new(item)
     }
 
-    /// Force every lazy rule chain and text scanner to compile. (for plugin API)
+    /// Force every lazy rule chain, including the inline text scanner, to compile. (for plugin API)
     pub(crate) fn compile_rules(&self) {
         let _ = self.ruler.iter();
         let _ = self.block.rules();
         let _ = self.inline.rules();
-        let _ = self.inline.text_scanner();
     }
 }
 

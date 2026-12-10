@@ -10,6 +10,7 @@ mod text_scanner;
 mod validation;
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 pub(crate) use self::document::parse_document;
@@ -185,16 +186,163 @@ pub(crate) struct RuleEntry {
 
 #[derive(Debug)]
 pub(crate) struct RuleSet {
-    pub(crate) runs: Vec<InlineRuleFns>,
-    pub(crate) checks: Vec<InlineRuleFns>,
+    rules: RuleDispatch,
+    text_scanner: TextScannerImpl,
+    /// Whether a `TextScanner` wildcard is the first compiled rule.
+    leading_text_scanner: bool,
+}
+
+impl RuleSet {
+    fn new(entries: Vec<InlineRuleFns>) -> Self {
+        let leading_text_scanner = entries
+            .first()
+            .is_some_and(|rule| rule.literal && rule.marker == '\0');
+        debug_assert!(
+            !entries.first().is_some_and(|rule| rule.literal) || leading_text_scanner,
+            "a literal rule must be the TextScanner wildcard"
+        );
+
+        // `TextScanner` itself is not a stop marker for its own scan.
+        let text_scanner = TextScannerImpl::compile(
+            entries
+                .iter()
+                .filter(|rule| !rule.literal)
+                .map(|rule| rule.marker)
+                .collect(),
+        );
+        Self {
+            rules: RuleDispatch::new(entries),
+            text_scanner,
+            leading_text_scanner,
+        }
+    }
+
+    pub(crate) fn text_scanner(&self) -> &TextScannerImpl {
+        &self.text_scanner
+    }
+
+    pub(crate) fn leading_text_scanner(&self) -> bool {
+        self.leading_text_scanner
+    }
+
+    /// Whether a rule is registered for `marker` specifically.
+    pub(crate) fn has_marker(&self, marker: char) -> bool {
+        self.rules.has_marker(marker)
+    }
+
+    /// Whether a wildcard rule other than `TextScanner` must see every character.
+    pub(crate) fn has_opaque_wildcard(&self) -> bool {
+        self.rules.opaque_wildcard
+    }
+
+    pub(crate) fn wildcard_count(&self) -> usize {
+        self.rules.wildcard_count
+    }
+}
+
+/// Candidate lists contain rule indices in compiled order, including any
+/// intervening wildcard rules. Registered markers have their own range;
+/// unregistered markers share the `wildcard` prefix.
+#[derive(Debug)]
+struct RuleDispatch {
+    entries: Vec<InlineRuleFns>,
+    indices: Vec<usize>,
+    /// Candidate range for markers without a registered rule.
+    wildcard: Range<usize>,
+    ascii: Box<[Range<usize>; 128]>,
+    unicode: HashMap<char, Range<usize>>,
+    wildcard_count: usize,
+    opaque_wildcard: bool,
+}
+
+impl RuleDispatch {
+    fn new(entries: Vec<InlineRuleFns>) -> Self {
+        let mut indices = Vec::new();
+        let mut wildcard_count = 0;
+        let mut opaque_wildcard = false;
+        let mut ascii_markers = [false; 128];
+        let mut unicode = HashMap::new();
+        for (index, entry) in entries.iter().enumerate() {
+            match entry.marker {
+                '\0' => {
+                    indices.push(index);
+                    wildcard_count += 1;
+                    opaque_wildcard |= !entry.literal;
+                }
+                marker if marker.is_ascii() => ascii_markers[marker as usize] = true,
+                marker => {
+                    unicode.entry(marker).or_insert(0..0);
+                }
+            }
+        }
+
+        let candidates = |marker| {
+            entries
+                .iter()
+                .enumerate()
+                .filter(move |(_, entry)| entry.matches_marker(marker))
+                .map(|(index, _)| index)
+        };
+        let wildcard = 0..indices.len();
+        let mut ascii = Box::new(std::array::from_fn(|_| wildcard.clone()));
+        for (marker, registered) in ascii_markers.into_iter().enumerate() {
+            if registered {
+                let start = indices.len();
+                indices.extend(candidates(char::from(marker as u8)));
+                ascii[marker] = start..indices.len();
+            }
+        }
+        for (&marker, range) in &mut unicode {
+            let start = indices.len();
+            indices.extend(candidates(marker));
+            *range = start..indices.len();
+        }
+
+        Self {
+            entries,
+            indices,
+            wildcard,
+            ascii,
+            unicode,
+            wildcard_count,
+            opaque_wildcard,
+        }
+    }
+
+    /// Candidate rule indices for the current character, in compiled order.
+    #[inline]
+    fn candidates(&self, marker: char) -> &[usize] {
+        let range = if marker.is_ascii() {
+            &self.ascii[marker as usize]
+        } else if self.unicode.is_empty() {
+            &self.wildcard
+        } else {
+            self.unicode_range(marker)
+        };
+        &self.indices[range.clone()]
+    }
+
+    #[inline]
+    fn has_marker(&self, marker: char) -> bool {
+        if marker.is_ascii() {
+            // Registered markers have a dedicated range; unregistered markers
+            // share the wildcard range.
+            self.ascii[marker as usize] != self.wildcard
+        } else {
+            self.unicode.contains_key(&marker)
+        }
+    }
+
+    #[inline(never)]
+    fn unicode_range(&self, marker: char) -> &Range<usize> {
+        self.unicode.get(&marker).unwrap_or(&self.wildcard)
+    }
 }
 
 /// Inline-level tokenizer.
 #[derive(Debug, Default)]
 pub struct InlineParser {
     ruler: Ruler<RuleMark, RuleEntry>,
-    text_charmap: HashMap<char, Vec<RuleMark>>,
-    text_impl: OnceLock<TextScannerImpl>,
     rules: OnceLock<RuleSet>,
 }
 
@@ -206,11 +354,7 @@ impl InlineParser {
 
     pub(crate) fn rules(&self) -> &RuleSet {
         self.rules.get_or_init(|| {
-            let entries: Vec<_> = self.ruler.iter().map(|entry| entry.fns.clone()).collect();
-            RuleSet {
-                runs: entries.clone(),
-                checks: entries,
-            }
+            RuleSet::new(self.ruler.iter().map(|entry| entry.fns.clone()).collect())
         })
     }
 
@@ -223,13 +367,6 @@ impl InlineParser {
         pair_probe_reusable: bool,
     ) -> &mut crate::common::ruler::RuleItem<RuleMark, RuleEntry> {
         self.rules.take();
-        if std::any::TypeId::of::<T>() != std::any::TypeId::of::<TextScanner>() {
-            self.text_impl = OnceLock::new();
-            self.text_charmap
-                .entry(T::MARKER)
-                .or_default()
-                .push(RuleMark::of::<T>());
-        }
         let item = self.ruler.add(
             RuleMark::of::<T>(),
             RuleEntry {
@@ -261,14 +398,6 @@ impl InlineParser {
     /// Remove the rule of type `T`, if present.
     pub fn remove_rule<T: InlineRule>(&mut self) {
         self.rules.take();
-        if std::any::TypeId::of::<T>() != std::any::TypeId::of::<TextScanner>() {
-            self.text_impl = OnceLock::new();
-            let mut marks = self.text_charmap.remove(&T::MARKER).unwrap_or_default();
-            marks.retain(|mark| *mark != RuleMark::of::<T>());
-            if !marks.is_empty() {
-                self.text_charmap.insert(T::MARKER, marks);
-            }
-        }
         self.ruler.remove(RuleMark::of::<T>());
     }
 
@@ -281,13 +410,6 @@ impl InlineParser {
         check: Arc<DynamicCheckFn>,
     ) -> RuleBuilder<'_> {
         self.rules.take();
-        self.text_impl = OnceLock::new();
-
-        self.text_charmap
-            .entry(marker)
-            .or_default()
-            .push(mark.clone());
-
         let item = self.ruler.add(
             mark,
             RuleEntry {
@@ -303,12 +425,6 @@ impl InlineParser {
             },
         );
         RuleBuilder::new(item)
-    }
-
-    #[inline]
-    pub(crate) fn text_scanner(&self) -> &TextScannerImpl {
-        self.text_impl
-            .get_or_init(|| TextScannerImpl::compile(self.text_charmap.keys().copied().collect()))
     }
 }
 

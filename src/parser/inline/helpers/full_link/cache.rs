@@ -323,12 +323,7 @@ fn build_plain_brackets(source: &str, rules: &RuleSet) -> PlainBrackets {
     }
     // Save the positions only where avoiding probe sessions can
     // offset building another index.
-    let leading_openers = if source.len() >= 512
-        && rules
-            .checks
-            .iter()
-            .all(|rule| rule.marker != '\0' || rule.literal)
-    {
+    let leading_openers = if source.len() >= 512 && !rules.has_opaque_wildcard() {
         source
             .bytes()
             .enumerate()
@@ -359,18 +354,16 @@ pub(super) fn plain_source_supported(source: &str, rules: &RuleSet) -> bool {
     if !bytes.iter().all(|&byte| is_plain(byte)) {
         return false;
     }
-
-    let mut wildcard_rules = 0usize;
-    for rule in &rules.checks {
-        if rule.marker == '\0' {
-            wildcard_rules += 1;
-            continue;
-        }
-        if !matches!(rule.marker, '[' | ']' | '!') && source.contains(rule.marker) {
-            return false;
-        }
+    if rules.wildcard_count() > 1 {
+        return false;
     }
-    if wildcard_rules > 1 {
+
+    // `is_plain` already restricts the source to ASCII, so non-ASCII markers
+    // cannot occur here. Only `[`, `]` and `!` may have registered rules.
+    if bytes.iter().any(|&byte| {
+        let marker = char::from(byte);
+        !matches!(marker, '[' | ']' | '!') && rules.has_marker(marker)
+    }) {
         return false;
     }
 

@@ -4,10 +4,7 @@ use super::*;
 fn child_state_validates_ranges_and_empty_output() {
     let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
-    let ruleset = RuleSet {
-        runs: vec![],
-        checks: vec![],
-    };
+    let ruleset = RuleSet::new(vec![]);
     let mut state = check_state(&mut document, &md, &ruleset, "éx");
 
     for range in [0..0, 0..2, 0..3] {
@@ -30,10 +27,7 @@ fn child_state_validates_ranges_and_empty_output() {
 fn child_state_keeps_parent_state() {
     let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
-    let ruleset = RuleSet {
-        runs: vec![],
-        checks: vec![],
-    };
+    let ruleset = RuleSet::new(vec![]);
     let mut state = parent_state(&mut document, &md, &ruleset);
     let before = check_parent_snapshot(&state);
     let mut context = scan(&mut state, 0..11).unwrap();
@@ -78,10 +72,7 @@ fn check_matches_and_no_matches_keep_scratch_and_effects_private() {
     }
 
     let md = MarkdownIt::empty();
-    let ruleset = RuleSet {
-        runs: vec![run_rule(panic_run)],
-        checks: vec![check_rule(check)],
-    };
+    let ruleset = RuleSet::new(vec![check_rule(check)]);
     let mut root_ext = RootExtSet::new();
     root_ext.insert(73u16);
     let mut state = parent_state(&mut document, &md, &ruleset);
@@ -145,10 +136,7 @@ fn check_matches_and_no_matches_keep_scratch_and_effects_private() {
 fn recursive_check_validates_ranges_and_empty_suffixes() {
     let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
-    let ruleset = RuleSet {
-        runs: vec![],
-        checks: vec![],
-    };
+    let ruleset = RuleSet::new(vec![]);
     let mut state = check_state(&mut document, &md, &ruleset, "éx");
     let mut context = scan(&mut state, 0..3).unwrap();
 
@@ -170,16 +158,13 @@ fn recursive_check_validates_ranges_and_empty_suffixes() {
     assert_eq!(full.skip_token(), None);
 
     // A rule reporting no match does not poison later child sessions.
-    let no_match = RuleSet {
-        runs: vec![],
-        checks: vec![InlineRuleFns {
-            run: InlineRunRunner::Static(panic_run),
-            check: InlineCheckRunner::Static(|_| None),
-            marker: 'x',
-            literal: false,
-            pair_probe_reusable: false,
-        }],
-    };
+    let no_match = RuleSet::new(vec![InlineRuleFns {
+        run: InlineRunRunner::Static(panic_run),
+        check: InlineCheckRunner::Static(|_| None),
+        marker: 'x',
+        literal: false,
+        pair_probe_reusable: false,
+    }]);
     let mut state = check_state(&mut document, &md, &no_match, "x");
     let mut context = scan(&mut state, 0..1).unwrap();
     assert!(context.skip_token().is_some());
@@ -193,10 +178,7 @@ fn recursive_check_depth_limit_is_exact() {
     let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     md.max_nesting = 3;
-    let ruleset = RuleSet {
-        runs: vec![],
-        checks: vec![],
-    };
+    let ruleset = RuleSet::new(vec![]);
     let mut state = check_state(&mut document, &md, &ruleset, "xy");
 
     let mut first = scan(&mut state, 0..2).unwrap();
@@ -221,10 +203,7 @@ fn recursive_check_depth_limit_is_exact() {
 fn recursive_check_relative_ranges_keep_child_state_isolated() {
     let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
-    let ruleset = RuleSet {
-        runs: vec![],
-        checks: vec![],
-    };
+    let ruleset = RuleSet::new(vec![]);
     let mut state = check_state(&mut document, &md, &ruleset, "abcdef");
     let mut parent = scan(&mut state, 0..6).unwrap();
 
@@ -315,16 +294,13 @@ fn recursive_check_same_range_terminates_at_depth_limit() {
 
     let mut md = MarkdownIt::empty();
     md.max_nesting = 5;
-    let ruleset = RuleSet {
-        runs: vec![],
-        checks: vec![InlineRuleFns {
-            run: InlineRunRunner::Static(panic_run),
-            check: InlineCheckRunner::Static(same_range),
-            marker: '#',
-            literal: false,
-            pair_probe_reusable: false,
-        }],
-    };
+    let ruleset = RuleSet::new(vec![InlineRuleFns {
+        run: InlineRunRunner::Static(panic_run),
+        check: InlineCheckRunner::Static(same_range),
+        marker: '#',
+        literal: false,
+        pair_probe_reusable: false,
+    }]);
     let mut state = check_state(&mut document, &md, &ruleset, "#");
     let mut context = scan(&mut state, 0..1).unwrap();
     CALLS.with(|calls| calls.set(0));
@@ -358,16 +334,13 @@ fn recursive_check_long_chain_is_linear_and_stack_safe() {
     const CHAIN: usize = 10_000;
     let mut md = MarkdownIt::empty();
     md.max_nesting = 65_536;
-    let ruleset = RuleSet {
-        runs: vec![],
-        checks: vec![InlineRuleFns {
-            run: InlineRunRunner::Static(panic_run),
-            check: InlineCheckRunner::Static(nested),
-            marker: '^',
-            literal: false,
-            pair_probe_reusable: false,
-        }],
-    };
+    let ruleset = RuleSet::new(vec![InlineRuleFns {
+        run: InlineRunRunner::Static(panic_run),
+        check: InlineCheckRunner::Static(nested),
+        marker: '^',
+        literal: false,
+        pair_probe_reusable: false,
+    }]);
     let source = "^".repeat(CHAIN) + "x";
     let mut state = check_state(&mut document, &md, &ruleset, &source);
     let mut context = scan(&mut state, 0..source.len()).unwrap();
@@ -400,10 +373,7 @@ fn child_link_level_override_is_isolated() {
     }
 
     let md = MarkdownIt::empty();
-    let ruleset = RuleSet {
-        runs: vec![run_rule(emit)],
-        checks: vec![],
-    };
+    let ruleset = RuleSet::new(vec![run_rule(emit)]);
     let mut state = parent_state(&mut document, &md, &ruleset);
     // This fixture's parent link level is 2; range 1..10 excludes braces.
     let inherited = state.parse_subrange(1..10).unwrap();
@@ -458,10 +428,7 @@ fn child_link_level_override_keeps_range_and_depth_rules() {
     let mut document = Document::new(crate::document::Root::new());
     let mut md = MarkdownIt::empty();
     md.max_nesting = 1;
-    let ruleset = RuleSet {
-        runs: vec![run_rule(|_| panic!("depth limit must skip rules"))],
-        checks: vec![],
-    };
+    let ruleset = RuleSet::new(vec![run_rule(|_| panic!("depth limit must skip rules"))]);
     let mut state = parent_state(&mut document, &md, &ruleset);
     assert!(
         state
@@ -514,16 +481,13 @@ fn recursive_skip_token_grows_stack_on_small_thread_stack() {
             let mut document = Document::new(crate::document::Root::new());
             let mut md = MarkdownIt::empty();
             md.max_nesting = CHAIN as u32 + 16;
-            let ruleset = RuleSet {
-                runs: vec![],
-                checks: vec![InlineRuleFns {
-                    run: InlineRunRunner::Static(panic_run),
-                    check: InlineCheckRunner::Static(nested),
-                    marker: '^',
-                    literal: false,
-                    pair_probe_reusable: false,
-                }],
-            };
+            let ruleset = RuleSet::new(vec![InlineRuleFns {
+                run: InlineRunRunner::Static(panic_run),
+                check: InlineCheckRunner::Static(nested),
+                marker: '^',
+                literal: false,
+                pair_probe_reusable: false,
+            }]);
             let source = "^".repeat(CHAIN) + "x";
             let mut state = check_state(&mut document, &md, &ruleset, &source);
             let mut context = scan(&mut state, 0..source.len()).unwrap();

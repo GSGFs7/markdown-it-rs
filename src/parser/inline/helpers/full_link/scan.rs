@@ -62,8 +62,7 @@ struct LinkRuleFlags {
 impl LinkRuleFlags {
     fn from_state(state: &InlineState<'_>) -> Self {
         let md = state.markdown_it();
-        let has_bracket_markers = state.ruleset.checks.iter().any(|rule| rule.marker == '[')
-            && state.ruleset.checks.iter().any(|rule| rule.marker == ']');
+        let has_bracket_markers = state.ruleset.has_marker('[') && state.ruleset.has_marker(']');
         let has_bare_link = md.inline.has_rule::<super::LinkScanner<false>>()
             || md.inline.has_rule::<super::LinkScanner<true>>();
         let has_bang_link = md.inline.has_rule::<super::LinkPrefixScanner<'!', true>>()

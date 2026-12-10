@@ -367,23 +367,22 @@ fn child_initialized_shared_ext_is_visible_to_parent() {
 fn pure_builtin_inline_rules_are_pair_probe_reusable() {
     let md = MarkdownIt::new();
     let rules = md.inline.rules();
+    let registered = |marker: char| {
+        rules
+            .rules
+            .candidates(marker)
+            .iter()
+            .map(|&index| &rules.rules.entries[index])
+            .filter(move |rule| rule.marker == marker)
+    };
     for marker in ['*', '_', '~', '\n', '&', ']', '\\', '`'] {
         assert!(
-            rules
-                .checks
-                .iter()
-                .any(|rule| rule.marker == marker && rule.pair_probe_reusable),
+            registered(marker).any(|rule| rule.pair_probe_reusable),
             "expected a reusable rule for marker {marker:?}",
         );
     }
     // AutolinkScanner invokes LinkFormatter, which may be stateful, so it must stay non-reusable.
-    assert!(
-        rules
-            .checks
-            .iter()
-            .filter(|rule| rule.marker == '<')
-            .all(|rule| !rule.pair_probe_reusable)
-    );
+    assert!(registered('<').all(|rule| !rule.pair_probe_reusable));
 }
 
 #[test]

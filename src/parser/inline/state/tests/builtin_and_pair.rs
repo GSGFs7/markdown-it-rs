@@ -466,20 +466,17 @@ fn cached_pair_failure_keeps_closers_visible_from_other_starts_and_windows() {
 #[test]
 fn probe_token_until_shortens_only_literal_rules() {
     fn ruleset(literal: bool) -> RuleSet {
-        RuleSet {
-            runs: vec![],
-            checks: vec![InlineRuleFns {
-                run: InlineRunRunner::Static(panic_run),
-                check: InlineCheckRunner::Static(|state| {
-                    let len = state.remaining().len();
-                    state.push_text(state.pos, state.pos + len);
-                    Some(len)
-                }),
-                marker: '\0',
-                literal,
-                pair_probe_reusable: literal,
-            }],
-        }
+        RuleSet::new(vec![InlineRuleFns {
+            run: InlineRunRunner::Static(panic_run),
+            check: InlineCheckRunner::Static(|state| {
+                let len = state.remaining().len();
+                state.push_text(state.pos, state.pos + len);
+                Some(len)
+            }),
+            marker: '\0',
+            literal,
+            pair_probe_reusable: literal,
+        }])
     }
 
     let md = MarkdownIt::new();

@@ -84,6 +84,11 @@ path = "benches/memchr_scans.rs"
 harness = false
 
 [[bench]]
+name = "text_scanner"
+path = "benches/text_scanner.rs"
+harness = false
+
+[[bench]]
 name = "link_preflight"
 path = "benches/link_preflight.rs"
 harness = false

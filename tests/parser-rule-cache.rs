@@ -89,6 +89,16 @@ fn warmed_text_scanner_handles_utf8_and_rule_reordering() {
         .add_rule::<TextScanner>()
         .after::<Replace<'%', false>>();
     assert_eq!(md.render("日%本"), "日first本\n");
+
+    // Exercise each position in a four-byte group and in the final partial group.
+    for padding in 0..8 {
+        let prefix = format!("{}{}", "日".repeat(12), "a".repeat(padding));
+        assert_eq!(md.render(&format!("{prefix}%")), format!("{prefix}first\n"));
+        assert_eq!(
+            md.render(&format!("{prefix}%本")),
+            format!("{prefix}first本\n"),
+        );
+    }
 }
 
 #[test]
