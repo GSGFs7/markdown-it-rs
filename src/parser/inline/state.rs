@@ -650,21 +650,15 @@ impl<'a> InlineState<'a> {
     }
 
     /// Whether a source-wide special scan has been abandoned.
+    #[inline]
     pub(crate) fn special_scan_disabled(&self) -> bool {
-        self.scan_limit_cache_if_init().is_some_and(|cache| {
-            cache
-                .borrow()
-                .ext
-                .get::<SpecialScanState>()
-                .is_some_and(|state| state.disabled)
-        })
+        self.scan_limit_cache_if_init()
+            .is_some_and(|cache| cache.borrow().special_scan_disabled)
     }
 
     /// Mark source-wide special scans as abandoned.
     pub(crate) fn disable_special_scan(&self) {
-        self.shared_ext()
-            .get_or_insert_default::<SpecialScanState>()
-            .disabled = true;
+        self.scan_limit_cache().borrow_mut().special_scan_disabled = true;
     }
 
     pub(super) fn scan_hooks(&self) -> &[ScanHook] {
@@ -878,14 +872,6 @@ impl<'a> InlineState<'a> {
 #[derive(Debug, Default)]
 struct FinishCallbacks(Vec<fn(&mut InlineState<'_>)>);
 
-/// Set when a scanner gives up on an unterminated construct (for example an
-/// HTML comment without `-->`). Shared so nested sessions stop retrying the
-/// same scan; the construct itself is owned by the registering plugin.
-#[derive(Debug, Default)]
-struct SpecialScanState {
-    disabled: bool,
-}
-
 /// Per-inline state shared by nested boundary scans.
 ///
 /// Holds the link recognizer's pure result cache, source-wide raw-marker
@@ -896,6 +882,8 @@ struct SpecialScanState {
 pub(in crate::parser::inline) struct ScanLimitCache {
     /// Recognition context for probes with containers disabled.
     container_probe: Option<Rc<RefCell<ScanLimitCache>>>,
+    /// Whether an unterminated construct disabled source-wide scans.
+    special_scan_disabled: bool,
     pub(in crate::parser::inline) link_scan: super::helpers::full_link::LinkScanCache,
     pub(in crate::parser::inline) pair_scan: super::helpers::paired_span::PairScanCache,
     link_close_positions: Option<Vec<usize>>,
