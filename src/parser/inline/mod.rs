@@ -154,6 +154,7 @@ pub(crate) struct InlineRuleFns {
     pub(crate) run: InlineRunRunner,
     pub(crate) check: InlineCheckRunner,
     pub(crate) marker: char,
+    /// Identifies the built-in `TextScanner` for literal scans and dispatch.
     pub(crate) literal: bool,
     pub(crate) pair_probe_reusable: bool,
 }
@@ -304,12 +305,10 @@ impl InlineParser {
         RuleBuilder::new(item)
     }
 
-    // Keep short text scans inside the calling rule's hot path.
     #[inline]
-    pub(crate) fn text_length(&self, source: &str, pos: usize, pos_max: usize) -> usize {
+    pub(crate) fn text_scanner(&self) -> &TextScannerImpl {
         self.text_impl
             .get_or_init(|| TextScannerImpl::compile(self.text_charmap.keys().copied().collect()))
-            .find(&source[pos..pos_max])
     }
 }
 

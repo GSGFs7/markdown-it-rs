@@ -362,7 +362,7 @@ impl MarkdownIt {
         let _ = self.ruler.iter();
         let _ = self.block.rules();
         let _ = self.inline.rules();
-        let _ = self.inline.text_length("", 0, 0);
+        let _ = self.inline.text_scanner();
     }
 }
 

@@ -2,7 +2,7 @@ use markdown_it::MarkdownIt;
 use markdown_it::document::{NodeId, Text};
 use markdown_it::parser::block::{BlockRule, BlockState};
 use markdown_it::parser::core::{CoreRule, CoreState};
-use markdown_it::parser::inline::{InlineParserRule, InlineRule, InlineState};
+use markdown_it::parser::inline::{InlineParserRule, InlineRule, InlineState, TextScanner};
 
 struct ConsumeBlock;
 impl BlockRule for ConsumeBlock {
@@ -73,6 +73,22 @@ fn warmed_inline_rules_update_markers_and_order() {
     let document = md.parse("a%雪");
     assert_eq!(md.render_document(&document, "html"), "a%雪\n");
     assert!(document.node(document.root()).attrs().is_empty());
+}
+
+#[test]
+fn warmed_text_scanner_handles_utf8_and_rule_reordering() {
+    let mut md = MarkdownIt::empty();
+    md.inline.add_rule::<Replace<'%', false>>();
+    // 日 contains 0xA5, whose lower seven bits equal the '%' marker.
+    assert_eq!(md.render("日%本"), "日first本\n");
+
+    md.inline.remove_rule::<TextScanner>();
+    assert_eq!(md.render("日%本"), "日first本\n");
+
+    md.inline
+        .add_rule::<TextScanner>()
+        .after::<Replace<'%', false>>();
+    assert_eq!(md.render("日%本"), "日first本\n");
 }
 
 #[test]

@@ -713,15 +713,31 @@ impl<'a> InlineState<'a> {
             return;
         }
 
-        let runs = self.ruleset.runs.as_slice();
+        let (text_scanner, runs) = match self.ruleset.runs.split_first() {
+            // Bypass the rule call only when TextScanner is first in the
+            // compiled order. It never emits a node or changes the cursor.
+            Some((first, rest)) if first.literal => (Some(self.md.inline.text_scanner()), rest),
+            _ => (None, self.ruleset.runs.as_slice()),
+        };
+        let rule_offset = usize::from(text_scanner.is_some());
         while self.pos < self.pos_max {
-            let marker = self.src[self.pos..self.pos_max].chars().next().unwrap();
+            let remaining = self.remaining();
+            if let Some(scanner) = text_scanner {
+                let len = scanner.find(remaining);
+                if len != 0 {
+                    self.push_text(self.pos, self.pos + len);
+                    self.pos += len;
+                    continue;
+                }
+            }
+            let marker = remaining.chars().next().unwrap();
             let mut matched = None;
             for (index, rule) in runs.iter().enumerate() {
                 if !rule.matches_marker(marker) {
                     continue;
                 }
 
+                let index = index + rule_offset;
                 let run = |state: &mut InlineState<'_>| match &rule.run {
                     InlineRunRunner::Static(run) => run(state),
                     InlineRunRunner::Dynamic(run) => run(state),
