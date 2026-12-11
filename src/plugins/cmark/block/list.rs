@@ -389,25 +389,12 @@ impl BlockRule for ListScanner {
         };
 
         let start_line = state.line;
-        struct ListGuard<'s, 'a> {
-            state: &'s mut BlockState<'a>,
-            old_node: NodeId,
-            start_line: usize,
-        }
-        impl Drop for ListGuard<'_, '_> {
-            fn drop(&mut self) {
-                self.state.line = self.start_line;
-                self.state.node = self.old_node;
-            }
-        }
-
         let old_node = std::mem::replace(&mut state.node, new_node);
-        let list_guard = ListGuard {
-            state,
-            old_node,
-            start_line,
-        };
-        let state = &mut *list_guard.state;
+        let mut list_guard = crate::common::ScopeGuard::new(state, move |state| {
+            state.line = start_line;
+            state.node = old_node;
+        });
+        let state = &mut **list_guard;
 
         //
         // Iterate list items
@@ -448,31 +435,6 @@ impl BlockRule for ListScanner {
             let indent = initial + indent_after_marker;
 
             // Run subparser & write tokens with unwind-safe restoration.
-            struct ListItemGuard<'s, 'a> {
-                state: &'s mut BlockState<'a>,
-                item_line: usize,
-                old_node: NodeId,
-                old_tight: bool,
-                old_list_indent: Option<u32>,
-                old_blk_indent: usize,
-                old_line_min: usize,
-                old_level: u32,
-                old_lineoffset: Option<crate::parser::block::LineOffset>,
-            }
-            impl Drop for ListItemGuard<'_, '_> {
-                fn drop(&mut self) {
-                    self.state.blk_indent = self.old_blk_indent;
-                    self.state.list_indent = self.old_list_indent;
-                    self.state.line_min = self.old_line_min;
-                    self.state.level = self.old_level;
-                    if let Some(offset) = self.old_lineoffset.take() {
-                        self.state.line_offsets[self.item_line] = offset;
-                    }
-                    self.state.tight = self.old_tight;
-                    self.state.node = self.old_node;
-                }
-            }
-
             let item_node = state.document.create_node(ListItem);
             let old_node = std::mem::replace(&mut state.node, item_node);
             let old_tight = state.tight;
@@ -482,18 +444,16 @@ impl BlockRule for ListScanner {
             let old_line_min = state.line_min;
             let old_level = state.level;
 
-            let item_guard = ListItemGuard {
-                state,
-                item_line: next_line,
-                old_node,
-                old_tight,
-                old_list_indent,
-                old_blk_indent,
-                old_line_min,
-                old_level,
-                old_lineoffset: Some(old_lineoffset),
-            };
-            let item_state = &mut *item_guard.state;
+            let mut item_guard = crate::common::ScopeGuard::new(&mut *state, move |state| {
+                state.blk_indent = old_blk_indent;
+                state.list_indent = old_list_indent;
+                state.line_min = old_line_min;
+                state.level = old_level;
+                state.line_offsets[next_line] = old_lineoffset;
+                state.tight = old_tight;
+                state.node = old_node;
+            });
+            let item_state = &mut **item_guard;
 
             //  - example list
             // ^ listIndent position will be here

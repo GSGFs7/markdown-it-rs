@@ -170,23 +170,6 @@ struct FootnoteScanState {
     content_depth: u32,
 }
 
-struct FootnoteDepthGuard {
-    scans: FootnoteScans,
-    parent_budget: Option<FootnoteScanBudget>,
-}
-
-impl Drop for FootnoteDepthGuard {
-    fn drop(&mut self) {
-        let mut state = self.scans.0.lock().unwrap();
-        if let Some(parent_budget) = self.parent_budget.take() {
-            state.budget = parent_budget;
-            state.content_depth -= 1;
-        } else {
-            state.scan_depth -= 1;
-        }
-    }
-}
-
 /// Scan state for one inline source, shared by nested sessions.
 #[derive(Debug, Clone)]
 struct FootnoteScans(Arc<Mutex<FootnoteScanState>>);
@@ -204,7 +187,7 @@ impl FootnoteScans {
         })))
     }
 
-    fn enter_content(&self, content_len: usize, max_nesting: u32) -> Option<FootnoteDepthGuard> {
+    fn enter_content(&self, content_len: usize, max_nesting: u32) -> Option<impl Drop> {
         let mut state = self.0.lock().unwrap();
         if state.content_depth >= max_nesting.min(Self::MAX_DEPTH) {
             return None;
@@ -214,10 +197,12 @@ impl FootnoteScans {
         // bodies are disjoint, and the number of body levels is bounded.
         let parent_budget =
             std::mem::replace(&mut state.budget, FootnoteScanBudget::new(content_len));
-        Some(FootnoteDepthGuard {
-            scans: self.clone(),
-            parent_budget: Some(parent_budget),
-        })
+        let scans = self.clone();
+        Some(crate::common::ScopeGuard::new((), move |()| {
+            let mut state = scans.0.lock().unwrap();
+            state.budget = parent_budget;
+            state.content_depth -= 1;
+        }))
     }
 
     fn memoized_end(
@@ -243,10 +228,10 @@ impl FootnoteScans {
             state.scan_depth += 1;
             key
         };
-        let _depth = FootnoteDepthGuard {
-            scans: self.clone(),
-            parent_budget: None,
-        };
+        let scans = self.clone();
+        let _depth = crate::common::ScopeGuard::new((), move |()| {
+            scans.0.lock().unwrap().scan_depth -= 1;
+        });
         // Nested scans use the same cache, so release the lock before scanning.
         let end = scan();
         self.0.lock().unwrap().budget.ends.insert(key, end);

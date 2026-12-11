@@ -65,36 +65,17 @@ pub(super) fn render_html_fragment(
         xhtml_out,
         pending_child: None,
     };
-    let mut guard = HtmlOutputGuard {
-        target: output,
-        html,
-        fragment_start,
-        complete: false,
-    };
-    render(&mut guard.html);
-    discard_pending_child(&mut guard.html.output, &mut guard.html.pending_child);
-    guard.complete = true;
-}
-
-/// Restores the writer to its original owner and rolls back an aborted callback.
-struct HtmlOutputGuard<'a> {
-    target: &'a mut Writer,
-    html: Html,
-    fragment_start: usize,
-    complete: bool,
-}
-
-impl Drop for HtmlOutputGuard<'_> {
-    #[inline]
-    fn drop(&mut self) {
-        if !self.complete {
-            self.html
-                .output
-                .as_mut_string()
-                .truncate(self.fragment_start);
-        }
-        *self.target = std::mem::take(&mut self.html.output);
-    }
+    let mut guard =
+        crate::common::ScopeGuard::new((output, html, false), move |(target, html, complete)| {
+            if !*complete {
+                html.output.as_mut_string().truncate(fragment_start);
+            }
+            **target = std::mem::take(&mut html.output);
+        });
+    render(&mut guard.1);
+    let html = &mut guard.1;
+    discard_pending_child(&mut html.output, &mut html.pending_child);
+    guard.2 = true;
 }
 
 /// An element clears its parent's checkpoint when it closes. A checkpoint

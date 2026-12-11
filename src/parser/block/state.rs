@@ -330,45 +330,31 @@ impl<'a> BlockState<'a> {
         {
             return None;
         }
-        struct NestedRangeGuard<'s, 'a> {
-            state: &'s mut BlockState<'a>,
-            old_node: NodeId,
-            old_line: usize,
-            old_line_min: usize,
-            old_line_max: usize,
-            old_blk_indent: usize,
-            old_level: u32,
-            old_tight: bool,
-        }
-        impl Drop for NestedRangeGuard<'_, '_> {
-            fn drop(&mut self) {
-                self.state.node = self.old_node;
-                self.state.line = self.old_line;
-                self.state.line_min = self.old_line_min;
-                self.state.line_max = self.old_line_max;
-                self.state.blk_indent = self.old_blk_indent;
-                self.state.level = self.old_level;
-                self.state.tight = self.old_tight;
-            }
-        }
 
-        let guard = NestedRangeGuard {
-            old_node: self.node,
-            old_line: self.line,
-            old_line_min: self.line_min,
-            old_line_max: self.line_max,
-            old_blk_indent: self.blk_indent,
-            old_level: self.level,
-            old_tight: self.tight,
-            state: self,
-        };
-        guard.state.node = parent;
-        guard.state.line = lines.start;
-        guard.state.line_min = lines.start;
-        guard.state.line_max = lines.end;
-        guard.state.blk_indent = indent;
-        guard.state.level = guard.old_level.saturating_add(1);
-        Some(guard.state.tokenize())
+        let old_node = self.node;
+        let old_line = self.line;
+        let old_line_min = self.line_min;
+        let old_line_max = self.line_max;
+        let old_blk_indent = self.blk_indent;
+        let old_level = self.level;
+        let old_tight = self.tight;
+
+        let mut guard = crate::common::ScopeGuard::new(self, move |state| {
+            state.node = old_node;
+            state.line = old_line;
+            state.line_min = old_line_min;
+            state.line_max = old_line_max;
+            state.blk_indent = old_blk_indent;
+            state.level = old_level;
+            state.tight = old_tight;
+        });
+        guard.node = parent;
+        guard.line = lines.start;
+        guard.line_min = lines.start;
+        guard.line_max = lines.end;
+        guard.blk_indent = indent;
+        guard.level = old_level.saturating_add(1);
+        Some(guard.tokenize())
     }
 
     /// Like [`tokenize_nested_range_with_indent`](Self::tokenize_nested_range_with_indent),
@@ -425,38 +411,6 @@ impl<'a> BlockState<'a> {
             updates.push((line, updated));
         }
 
-        struct NestedPrefixGuard<'s, 'a> {
-            state: &'s mut BlockState<'a>,
-            old_node: NodeId,
-            old_line: usize,
-            old_line_min: usize,
-            old_line_max: usize,
-            old_blk_indent: usize,
-            old_level: u32,
-            old_tight: bool,
-            saved_lines: Vec<(usize, LineOffset)>,
-            saved_overflow_len: usize,
-        }
-        impl Drop for NestedPrefixGuard<'_, '_> {
-            fn drop(&mut self) {
-                for (line, old_offset) in self.saved_lines.drain(..).rev() {
-                    self.state.line_offsets[line] = old_offset;
-                }
-                if self.saved_overflow_len == 0 {
-                    self.state.overflow_content_indents = None;
-                } else if let Some(entries) = self.state.overflow_content_indents.as_mut() {
-                    entries.truncate(self.saved_overflow_len);
-                }
-                self.state.node = self.old_node;
-                self.state.line = self.old_line;
-                self.state.line_min = self.old_line_min;
-                self.state.line_max = self.old_line_max;
-                self.state.blk_indent = self.old_blk_indent;
-                self.state.level = self.old_level;
-                self.state.tight = self.old_tight;
-            }
-        }
-
         let saved_overflow_len = self.overflow_content_indents.as_ref().map_or(0, Vec::len);
         if !overflow_updates.is_empty() {
             self.overflow_content_indents
@@ -470,25 +424,38 @@ impl<'a> BlockState<'a> {
             saved_lines.push((line, old));
         }
 
-        let guard = NestedPrefixGuard {
-            old_node: self.node,
-            old_line: self.line,
-            old_line_min: self.line_min,
-            old_line_max: self.line_max,
-            old_blk_indent: self.blk_indent,
-            old_level: self.level,
-            old_tight: self.tight,
-            saved_lines,
-            saved_overflow_len,
-            state: self,
-        };
-        guard.state.node = parent;
-        guard.state.line = lines.start;
-        guard.state.line_min = lines.start;
-        guard.state.line_max = lines.end;
-        guard.state.blk_indent = indent;
-        guard.state.level = guard.old_level.saturating_add(1);
-        Some(guard.state.tokenize())
+        let old_node = self.node;
+        let old_line = self.line;
+        let old_line_min = self.line_min;
+        let old_line_max = self.line_max;
+        let old_blk_indent = self.blk_indent;
+        let old_level = self.level;
+        let old_tight = self.tight;
+
+        let mut guard = crate::common::ScopeGuard::new(self, move |state| {
+            for (line, old_offset) in saved_lines.into_iter().rev() {
+                state.line_offsets[line] = old_offset;
+            }
+            if saved_overflow_len == 0 {
+                state.overflow_content_indents = None;
+            } else if let Some(entries) = state.overflow_content_indents.as_mut() {
+                entries.truncate(saved_overflow_len);
+            }
+            state.node = old_node;
+            state.line = old_line;
+            state.line_min = old_line_min;
+            state.line_max = old_line_max;
+            state.blk_indent = old_blk_indent;
+            state.level = old_level;
+            state.tight = old_tight;
+        });
+        guard.node = parent;
+        guard.line = lines.start;
+        guard.line_min = lines.start;
+        guard.line_max = lines.end;
+        guard.blk_indent = indent;
+        guard.level = old_level.saturating_add(1);
+        Some(guard.tokenize())
     }
 
     /// Parse synthesized block source `src` as nested block children of `parent`.
@@ -511,16 +478,6 @@ impl<'a> BlockState<'a> {
         let line_offsets = build_line_offsets(normalized.as_ref());
         let line_max = line_offsets.len();
 
-        struct RootExtRestore<'s, 'a> {
-            parent_root_ext: &'s mut RootExtSet,
-            child: BlockState<'a>,
-        }
-        impl Drop for RootExtRestore<'_, '_> {
-            fn drop(&mut self) {
-                *self.parent_root_ext = std::mem::take(&mut self.child.root_ext);
-            }
-        }
-
         let moved_root_ext = std::mem::take(&mut self.root_ext);
         let child = BlockState {
             src: normalized.as_ref(),
@@ -542,11 +499,13 @@ impl<'a> BlockState<'a> {
             overflow_content_indents: None,
             rules: self.rules,
         };
-        let mut restore = RootExtRestore {
-            parent_root_ext: &mut self.root_ext,
-            child,
-        };
-        restore.child.tokenize()
+        let mut restore = crate::common::ScopeGuard::new(
+            (&mut self.root_ext, child),
+            |(parent_root_ext, child)| {
+                **parent_root_ext = std::mem::take(&mut child.root_ext);
+            },
+        );
+        restore.1.tokenize()
     }
 
     /// Run every block rule's check at the current line without consuming it;
@@ -587,26 +546,15 @@ impl<'a> BlockState<'a> {
             return false;
         }
 
-        struct InterruptGuard<'s, 'a> {
-            state: &'s mut BlockState<'a>,
-            old_line: usize,
-            old_interrupt: BlockInterrupt,
-        }
-        impl Drop for InterruptGuard<'_, '_> {
-            fn drop(&mut self) {
-                self.state.line = self.old_line;
-                self.state.interrupt = self.old_interrupt;
-            }
-        }
-
-        let guard = InterruptGuard {
-            old_line: self.line,
-            old_interrupt: self.interrupt,
-            state: self,
-        };
-        guard.state.line = line;
-        guard.state.interrupt = interrupt;
-        guard.state.test_rules_at_line()
+        let old_line = self.line;
+        let old_interrupt = self.interrupt;
+        let mut guard = crate::common::ScopeGuard::new(self, move |state| {
+            state.line = old_line;
+            state.interrupt = old_interrupt;
+        });
+        guard.line = line;
+        guard.interrupt = interrupt;
+        guard.test_rules_at_line()
     }
 
     /// Run every block rule's check at absolute line index `line` without

@@ -47,11 +47,14 @@ impl<'a> CoreState<'a> {
     /// The extensions are moved out of `Root.ext` during the callback and restored afterward.
     pub fn with_root_ext<R>(&mut self, run: impl FnOnce(&mut Document, &mut RootExtSet) -> R) -> R {
         let ext = std::mem::take(self.root_ext_mut());
-        let mut guard = RootExtGuard {
-            document: self.document,
-            ext,
-        };
-        run(guard.document, &mut guard.ext)
+        let mut guard =
+            crate::common::ScopeGuard::new((&mut *self.document, ext), |(document, ext)| {
+                if let Some(root) = document.node_mut(document.root()).cast_mut::<Root>() {
+                    root.ext = std::mem::take(ext);
+                }
+            });
+        let (document, ext) = &mut *guard;
+        run(document, ext)
     }
 
     /// Parse `src` using the active inline rule chain and shared document
@@ -90,23 +93,6 @@ impl<'a> CoreState<'a> {
         let nodes = self.parse_inline(src);
         for node in nodes {
             self.document.push_child(parent, node);
-        }
-    }
-}
-
-struct RootExtGuard<'a> {
-    document: &'a mut Document,
-    ext: RootExtSet,
-}
-
-impl Drop for RootExtGuard<'_> {
-    fn drop(&mut self) {
-        if let Some(root) = self
-            .document
-            .node_mut(self.document.root())
-            .cast_mut::<Root>()
-        {
-            root.ext = std::mem::take(&mut self.ext);
         }
     }
 }
