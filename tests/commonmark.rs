@@ -12,8 +12,8 @@ fn run(input: &str, output: &str) {
 
     // make sure we have sourcemaps for everything
     #[cfg(feature = "sourcemap")]
-    for event in node.events(node.root()) {
-        assert!(event.node().srcmap().is_some());
+    for node in node.subtree(node.root()) {
+        assert!(node.srcmap().is_some());
     }
 
     let result = md.render_document(&node, "html");

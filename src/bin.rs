@@ -110,13 +110,7 @@ fn main() {
     let ast = md.parse(&source);
 
     if show_tree {
-        let mut depth = 0usize;
-        for event in ast.events(ast.root()) {
-            if matches!(event, markdown_it::document::StructuralEvent::Exit(_)) {
-                depth -= 1;
-                continue;
-            }
-            let node = event.node();
+        for (node, depth) in ast.subtree_with_depth(ast.root()) {
             let name = node.name().rsplit("::").next().unwrap();
             print!("{}", "    ".repeat(depth));
             if let Some(text) = node.cast::<Text>() {
@@ -125,9 +119,6 @@ fn main() {
                 println!("{name}: {:?}", text.content());
             } else {
                 println!("{name}");
-            }
-            if matches!(event, markdown_it::document::StructuralEvent::Enter(_)) {
-                depth += 1;
             }
         }
         return;

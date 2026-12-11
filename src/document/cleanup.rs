@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use super::{Document, NodeId, StructuralEvent};
+use super::{Document, NodeId};
 
 /// Lightweight classification stored in `NodeData`'s padding bytes to avoid
 /// `TypeId` and vtable downcasts when attaching ordinary nodes.
@@ -100,13 +100,12 @@ impl Document {
     pub(crate) fn finish_cleanup_tracking(&mut self, mut visit: impl FnMut(&mut Self, NodeId)) {
         let Some(dirty) = self.dirty_cleanup_parents.take() else {
             // A core rule can replace the document before cleanup runs.
-            let parents: Vec<_> = self
-                .events(self.root)
-                .filter_map(|event| match event {
-                    StructuralEvent::Exit(node) => Some(node.id()),
-                    _ => None,
-                })
-                .collect();
+            let mut parents = Vec::new();
+            self.walk_postorder(self.root, |node| {
+                if !node.children().is_empty() {
+                    parents.push(node.id());
+                }
+            });
             for parent in parents {
                 visit(self, parent);
             }

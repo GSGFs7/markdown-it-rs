@@ -58,7 +58,7 @@ impl InlineCheckSnapshot {
             nodes: state
                 .nodes()
                 .iter()
-                .map(|&id| format!("{:?}", state.document.events(id).collect::<Vec<_>>()))
+                .map(|&id| format!("{:?}", state.document.subtree(id).collect::<Vec<_>>()))
                 .collect(),
             arena_len: state.document.len(),
         }

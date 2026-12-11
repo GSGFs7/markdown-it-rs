@@ -6,7 +6,6 @@ use markdown_it::document::{Document, Node};
 #[test]
 fn text_fallback_maps_only_existing_source_bytes() {
     use markdown_it::MarkdownIt;
-    use markdown_it::document::StructuralEvent;
     use markdown_it::document::edit::EditBatch;
 
     let md = MarkdownIt::empty();
@@ -49,11 +48,7 @@ fn text_fallback_maps_only_existing_source_bytes() {
         assert_eq!(maps, expected_maps, "source={source:?}");
 
         let mut edits = EditBatch::new();
-        for event in document.events(document.root()) {
-            if matches!(event, StructuralEvent::Exit(_)) {
-                continue;
-            }
-            let node = event.node();
+        for node in document.subtree(document.root()) {
             let map = node.srcmap().unwrap();
             let (start, end) = map.get_byte_offsets();
             assert!(normalized.get(start..end).is_some(), "source={source:?}");
@@ -73,8 +68,8 @@ fn run(input: &str, f: fn(&Document, SourceWithLineStarts)) {
     markdown_it::plugins::cmark::add(&mut md);
     markdown_it::plugins::html::add(&mut md);
     let document = md.parse(input);
-    for event in document.events(document.root()) {
-        assert!(event.node().srcmap().is_some());
+    for node in document.subtree(document.root()) {
+        assert!(node.srcmap().is_some());
     }
     f(&document, SourceWithLineStarts::new(input));
 }

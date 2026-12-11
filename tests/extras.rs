@@ -66,8 +66,8 @@ fn run(input: &str, output: &str) {
     markdown_it::plugins::extra::beautify_links::add(md);
     let node = md.parse(&(input.to_owned() + "\n"));
     #[cfg(feature = "sourcemap")]
-    for event in node.events(node.root()) {
-        assert!(event.node().srcmap().is_some());
+    for node in node.subtree(node.root()) {
+        assert!(node.srcmap().is_some());
     }
     let result = md.render_document(&node, "html");
     assert_eq!(result, output);
@@ -204,11 +204,7 @@ mod markdown_it_rs_extras {
         let ast = md.parse(text1);
         let mut collected: Vec<&str> = vec![];
 
-        for event in ast.events(ast.root()) {
-            if matches!(event, markdown_it::document::StructuralEvent::Exit(_)) {
-                continue;
-            }
-            let node = event.node();
+        for node in ast.subtree(ast.root()) {
             if let Some(errors) = node.ext().get::<NodeErrors>() {
                 collected.extend(errors.0.iter());
             }
@@ -220,8 +216,8 @@ mod markdown_it_rs_extras {
         direct_md.inline.add_rule::<MyInlineRule>();
         let document = direct_md.parse("@");
         let collected: Vec<_> = document
-            .events(document.root())
-            .filter_map(|event| event.node().ext().get::<NodeErrors>())
+            .subtree(document.root())
+            .filter_map(|node| node.ext().get::<NodeErrors>())
             .flat_map(|errors| errors.0.iter().copied())
             .collect();
         assert_eq!(collected, vec!["inline"]);

@@ -2,7 +2,7 @@
 //! `.. role::`, internal `TargetAnchor`, and `InlineTarget` registration.
 
 use markdown_it::MarkdownIt;
-use markdown_it::document::{NodeId, StructuralEvent};
+use markdown_it::document::NodeId;
 use markdown_it::parser::core::{CoreRule, CoreState};
 
 use super::references::ReferenceResolver;
@@ -125,23 +125,21 @@ impl CoreRule for DirectivePostProcessor {
         let mut inline_targets: Vec<(String, String)> = Vec::new();
         let mut role_updates: Vec<(NodeId, String)> = Vec::new();
 
-        for event in state.document.events(root) {
-            if let StructuralEvent::Leaf(node) | StructuralEvent::Enter(node) = event {
-                if let Some(sw) = node.cast::<DefaultRoleSwitch>() {
-                    active_default = sw.role.clone().unwrap_or_else(|| base_default_role.clone());
-                    switches_to_remove.push(node.id());
-                } else if let Some(target) = node.cast::<InlineTarget>() {
-                    if !target.id.is_empty() {
-                        inline_targets.push((target.text.clone(), format!("#{}", target.id)));
-                    }
-                } else if let Some(role) = node.cast::<RstRole>() {
-                    let resolved_name = if role.is_default {
-                        active_default.clone()
-                    } else {
-                        role.role.clone()
-                    };
-                    role_updates.push((node.id(), resolved_name));
+        for node in state.document.subtree(root) {
+            if let Some(sw) = node.cast::<DefaultRoleSwitch>() {
+                active_default = sw.role.clone().unwrap_or_else(|| base_default_role.clone());
+                switches_to_remove.push(node.id());
+            } else if let Some(target) = node.cast::<InlineTarget>() {
+                if !target.id.is_empty() {
+                    inline_targets.push((target.text.clone(), format!("#{}", target.id)));
                 }
+            } else if let Some(role) = node.cast::<RstRole>() {
+                let resolved_name = if role.is_default {
+                    active_default.clone()
+                } else {
+                    role.role.clone()
+                };
+                role_updates.push((node.id(), resolved_name));
             }
         }
 

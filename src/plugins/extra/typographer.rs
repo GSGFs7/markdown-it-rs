@@ -19,8 +19,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::MarkdownIt;
+use crate::document::Document;
 use crate::document::edit::EditBatch;
-use crate::document::{Document, StructuralEvent};
 use crate::parser::core::{CoreRule, CoreState};
 use crate::plugins::cmark::inline::backticks::CodeInline;
 use crate::plugins::cmark::inline::image::Image;
@@ -83,34 +83,32 @@ pub fn add(md: &mut MarkdownIt) {
 #[derive(Default)]
 pub struct TypographerRule;
 
-impl CoreRule for TypographerRule {
-    const NAMES: &'static [&'static str] = &["extra::typographer"];
-
-    fn run(&self, state: &mut CoreState<'_>) {
-        let document = &mut *state.document;
+impl TypographerRule {
+    /// Apply typographic replacements to a document in place.
+    pub fn process(&self, document: &mut Document) {
         let edits = edits(document);
         edits.commit(document);
     }
 }
 
+impl CoreRule for TypographerRule {
+    const NAMES: &'static [&'static str] = &["extra::typographer"];
+
+    fn run(&self, state: &mut CoreState<'_>) {
+        self.process(state.document);
+    }
+}
+
 fn edits(document: &Document) -> EditBatch {
     let mut edits = EditBatch::new();
-    let mut protected_depth = 0;
-    for event in document.events(document.root()) {
-        let node = match event {
-            StructuralEvent::Enter(node) if node.is::<CodeInline>() || node.is::<Image>() => {
-                protected_depth += 1;
-                continue;
-            }
-            StructuralEvent::Exit(node) if node.is::<CodeInline>() || node.is::<Image>() => {
-                protected_depth -= 1;
-                continue;
-            }
-            StructuralEvent::Enter(node) | StructuralEvent::Leaf(node) => node,
-            StructuralEvent::Exit(_) => continue,
-        };
-
-        if protected_depth > 0 {
+    let mut protected_depth = None;
+    for (node, depth) in document.subtree_with_depth(document.root()) {
+        if protected_depth.is_some_and(|protected| depth > protected) {
+            continue;
+        }
+        protected_depth = None;
+        if !node.children().is_empty() && (node.is::<CodeInline>() || node.is::<Image>()) {
+            protected_depth = Some(depth);
             continue;
         }
         let Some(text) = document.text(node.id()) else {

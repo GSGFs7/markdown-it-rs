@@ -55,12 +55,8 @@ fn partially_matched_strikethrough_keeps_source_offsets() {
     let source = "雪 -~~~~;~~ 尾";
     let document = md.parse(source);
     let strike = document
-        .events(document.root())
-        .find_map(|event| {
-            let node = event.node();
-            node.is::<markdown_it::plugins::extra::strikethrough::Strikethrough>()
-                .then_some(node)
-        })
+        .subtree(document.root())
+        .find(|node| node.is::<markdown_it::plugins::extra::strikethrough::Strikethrough>())
         .unwrap();
     #[cfg(feature = "sourcemap")]
     let content_start = source.find(';').unwrap();

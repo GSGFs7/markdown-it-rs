@@ -1,5 +1,5 @@
 use markdown_it::MarkdownIt;
-use markdown_it::document::{Root, StructuralEvent};
+use markdown_it::document::Root;
 use markdown_it::plugins::html::html_block::HtmlBlock;
 
 // Normalize map ordering and the known KaTeX 0.18 class renames for the
@@ -65,9 +65,8 @@ fn snapshot_outputs(
     // Restore that payload only for baseline comparison; the HTML block unit
     // tests independently verify the corrected source-preserving output.
     let html_without_newline: Vec<_> = document
-        .events(document.root())
-        .filter_map(|event| {
-            let node = event.node();
+        .subtree(document.root())
+        .filter_map(|node| {
             node.cast::<HtmlBlock>()
                 .filter(|value| !value.as_str().ends_with('\n'))
                 .map(|_| node.id())
@@ -88,8 +87,7 @@ fn snapshot_outputs(
         .map(|value| (value.kind, value.raw(), value.start_line, value.end_line));
     let mut html = normalize_math_html(&md.render_document(document, "html"));
     // Preserve legacy whitespace in snapshots; unit tests check compact output.
-    if document.events(document.root()).any(|event| {
-        let node = event.node();
+    if document.subtree(document.root()).any(|node| {
         node.is::<markdown_it::plugins::cmark::block::blockquote::Blockquote>()
             && node.children().is_empty()
     }) {
@@ -201,24 +199,13 @@ fn assert_document_structure(md: &MarkdownIt, source: &str) -> markdown_it::docu
     assert!(document.node(document.root()).cast::<Root>().is_some());
     let mut stack = Vec::new();
     let mut visited = std::collections::HashSet::new();
-    for event in document.events(document.root()) {
-        let node = event.node();
-        match event {
-            StructuralEvent::Enter(_) => {
-                assert_eq!(node.parent(), stack.last().copied());
-                assert!(visited.insert(node.id()));
-                stack.push(node.id());
-            }
-            StructuralEvent::Leaf(_) => {
-                assert_eq!(node.parent(), stack.last().copied());
-                assert!(visited.insert(node.id()));
-            }
-            StructuralEvent::Exit(_) => {
-                assert_eq!(stack.pop(), Some(node.id()));
-            }
-        }
+    for (node, depth) in document.subtree_with_depth(document.root()) {
+        assert!(depth <= stack.len());
+        stack.truncate(depth);
+        assert_eq!(node.parent(), stack.last().copied());
+        assert!(visited.insert(node.id()));
+        stack.push(node.id());
     }
-    assert!(stack.is_empty());
     assert_eq!(visited.len(), document.len());
     document
 }
@@ -638,11 +625,7 @@ fn direct_code_spans_preserve_output_structure_and_source_maps() {
     #[cfg(feature = "sourcemap")]
     {
         let document = md.parse("foo ```bar``` baz");
-        let mut spans = document.events(document.root()).filter_map(|event| {
-            if matches!(event, StructuralEvent::Exit(_)) {
-                return None;
-            }
-            let node = event.node();
+        let mut spans = document.subtree(document.root()).filter_map(|node| {
             if node.is::<markdown_it::plugins::cmark::inline::backticks::CodeInline>()
                 || node.is::<markdown_it::document::Text>()
             {
@@ -676,9 +659,8 @@ fn trailing_space_removal_maps_inline_offsets_once() {
     let source = "雪\r\n次  \r\n行";
     for document in [md.parse(source), md.parse(source)] {
         let spans: Vec<_> = document
-            .events(document.root())
-            .filter_map(|event| {
-                let node = event.node();
+            .subtree(document.root())
+            .filter_map(|node| {
                 node.cast::<Text>().map(|text| {
                     (
                         text.as_str().to_owned(),
@@ -828,11 +810,8 @@ fn direct_nested_emphasis_preserves_source_maps() {
     let document = md.parse("***foo***");
 
     let spans: Vec<_> = document
-        .events(document.root())
-        .filter(|event| !matches!(event, StructuralEvent::Exit(_)))
-        .filter_map(|event| {
-            let node = event.node();
-
+        .subtree(document.root())
+        .filter_map(|node| {
             if node.is::<Em>() {
                 Some(("em", node.srcmap()?.get_byte_offsets()))
             } else if node.is::<Strong>() {
@@ -1694,8 +1673,8 @@ fn direct_linkify_matches_snapshots() {
                 let document = assert_document_structure(&md, source);
                 assert_eq!(md.render_document(&document, "html"), expected);
                 #[cfg(feature = "sourcemap")]
-                for event in document.events(document.root()) {
-                    let Some(map) = event.node().srcmap() else {
+                for node in document.subtree(document.root()) {
+                    let Some(map) = node.srcmap() else {
                         continue;
                     };
                     let (start, end) = map.get_byte_offsets();
@@ -1728,12 +1707,8 @@ fn direct_linkify_configuration_and_source_maps() {
     #[cfg(feature = "sourcemap")]
     {
         let ranges: Vec<_> = direct
-            .events(direct.root())
-            .filter_map(|event| {
-                if matches!(event, StructuralEvent::Exit(_)) {
-                    return None;
-                }
-                let node = event.node();
+            .subtree(direct.root())
+            .filter_map(|node| {
                 node.is::<Linkified>()
                     .then(|| node.srcmap().map(|map| map.get_byte_offsets()))
                     .flatten()

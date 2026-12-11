@@ -21,15 +21,16 @@ impl CoreRule for EmphasisCleanup {
 
         #[cfg(debug_assertions)]
         {
-            for event in document.events(document.root()) {
-                if let crate::document::StructuralEvent::Enter(node) = event {
-                    debug_assert!(
-                        !needs_cleanup(document, node.id()),
-                        "dirty-parent tracking missed node {:?} ({})",
-                        node.id(),
-                        node.name()
-                    );
-                }
+            for node in document
+                .subtree(document.root())
+                .filter(|node| !node.children().is_empty())
+            {
+                debug_assert!(
+                    !needs_cleanup(document, node.id()),
+                    "dirty-parent tracking missed node {:?} ({})",
+                    node.id(),
+                    node.name(),
+                );
             }
         }
     }

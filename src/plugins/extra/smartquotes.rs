@@ -77,6 +77,25 @@ impl<
     const CLOSE_SINGLE_QUOTE: char,
     const OPEN_DOUBLE_QUOTE: char,
     const CLOSE_DOUBLE_QUOTE: char,
+> SmartQuotesRule<OPEN_SINGLE_QUOTE, CLOSE_SINGLE_QUOTE, OPEN_DOUBLE_QUOTE, CLOSE_DOUBLE_QUOTE>
+{
+    /// Apply this rule's quote set to a document in place.
+    pub fn process(&self, document: &mut Document) {
+        let edits = edits_with::<
+            OPEN_SINGLE_QUOTE,
+            CLOSE_SINGLE_QUOTE,
+            OPEN_DOUBLE_QUOTE,
+            CLOSE_DOUBLE_QUOTE,
+        >(document);
+        edits.commit(document);
+    }
+}
+
+impl<
+    const OPEN_SINGLE_QUOTE: char,
+    const CLOSE_SINGLE_QUOTE: char,
+    const OPEN_DOUBLE_QUOTE: char,
+    const CLOSE_DOUBLE_QUOTE: char,
 > CoreRule
     for SmartQuotesRule<
         OPEN_SINGLE_QUOTE,
@@ -88,14 +107,7 @@ impl<
     const NAMES: &'static [&'static str] = &["extra::smartquotes", "smartquotes"];
 
     fn run(&self, state: &mut CoreState<'_>) {
-        let document = &mut *state.document;
-        let edits = edits_with::<
-            OPEN_SINGLE_QUOTE,
-            CLOSE_SINGLE_QUOTE,
-            OPEN_DOUBLE_QUOTE,
-            CLOSE_DOUBLE_QUOTE,
-        >(document);
-        edits.commit(document);
+        self.process(state.document);
     }
 }
 

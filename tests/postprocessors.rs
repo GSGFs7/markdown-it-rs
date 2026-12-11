@@ -2,7 +2,7 @@ use markdown_it::MarkdownIt;
 #[cfg(feature = "sourcemap")]
 use markdown_it::document::Root;
 use markdown_it::document::edit::EditBatch;
-use markdown_it::document::{Document, StructuralEvent, Text};
+use markdown_it::document::{Document, Text};
 use markdown_it::parser::core::{CoreRule, CoreState};
 #[cfg(feature = "sourcemap")]
 use markdown_it::plugins::sourcepos;
@@ -27,15 +27,12 @@ fn sourcepos_runs_after_tasklist_in_reverse_registration_order() {
     let doc = md.parse("- [x] 雪");
 
     let text = doc
-        .events(doc.root())
-        .find_map(|event| {
-            if let StructuralEvent::Leaf(node) = event {
-                node.cast::<Text>()
-                    .filter(|text| text.as_str() == "雪")
-                    .map(|_| node)
-            } else {
-                None
-            }
+        .subtree(doc.root())
+        .find(|node| {
+            node.children().is_empty()
+                && node
+                    .cast::<Text>()
+                    .is_some_and(|text| text.as_str() == "雪")
         })
         .unwrap();
 
@@ -109,8 +106,8 @@ fn arena_construction_traversal_and_drop_handle_deep_generated_trees() {
 
     assert_eq!(doc.len(), 50_001);
     assert_eq!(
-        doc.events(doc.root())
-            .filter(|event| matches!(event, StructuralEvent::Leaf(_)))
+        doc.subtree(doc.root())
+            .filter(|node| node.children().is_empty())
             .count(),
         1
     );

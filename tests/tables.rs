@@ -14,8 +14,8 @@ fn run(input: &str, output: &str) {
 
     // make sure we have sourcemaps for everything
     #[cfg(feature = "sourcemap")]
-    for event in node.events(node.root()) {
-        assert!(event.node().srcmap().is_some());
+    for node in node.subtree(node.root()) {
+        assert!(node.srcmap().is_some());
     }
 
     let result = md.render_document(&node, "html");
@@ -66,9 +66,8 @@ fn escaped_pipe_does_not_escape_the_next_cell_separator() {
     #[cfg(feature = "sourcemap")]
     {
         let spans: Vec<_> = document
-            .events(document.root())
-            .filter_map(|event| {
-                let node = event.node();
+            .subtree(document.root())
+            .filter_map(|node| {
                 let text = node.cast::<markdown_it::document::Text>()?;
                 text.as_str()
                     .starts_with("`x")

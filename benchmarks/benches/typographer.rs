@@ -1,7 +1,6 @@
 use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
-use markdown_it::parser::core::{CoreRule, CoreState};
 use markdown_it::plugins::extra::typographer::TypographerRule;
 use markdown_it::MarkdownIt;
 use markdown_it_benchmarks::corpus;
@@ -25,11 +24,7 @@ fn benchmark(c: &mut Criterion) {
             b.iter_batched(
                 || parser.parse(source),
                 |mut document| {
-                    rule.run(&mut CoreState {
-                        source,
-                        md: &parser,
-                        document: black_box(&mut document),
-                    });
+                    rule.process(black_box(&mut document));
                     black_box(document);
                 },
                 BatchSize::SmallInput,

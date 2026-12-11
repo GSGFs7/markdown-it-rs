@@ -378,8 +378,8 @@ mod tests {
 
         let node = md.parse(&(input.to_owned() + "\n"));
         #[cfg(feature = "sourcemap")]
-        for event in node.events(node.root()) {
-            assert!(event.node().srcmap().is_some());
+        for node in node.subtree(node.root()) {
+            assert!(node.srcmap().is_some());
         }
 
         let actual = normalize_katex_attrs(&md.render_document(&node, "html"));
@@ -534,7 +534,7 @@ $$"#;
 
     #[test]
     fn math_inline_subrange_closing_before_digit_reuses_shared_index() {
-        use crate::document::{NodeId, StructuralEvent};
+        use crate::document::NodeId;
         use crate::parser::inline::{InlineRule, InlineState};
         use crate::render::TransparentRenderer;
 
@@ -580,13 +580,8 @@ $$"#;
         let doc = md.parse(&input);
 
         let math_nodes: Vec<&str> = doc
-            .events(doc.root())
-            .filter_map(|event| match event {
-                StructuralEvent::Enter(node) | StructuralEvent::Leaf(node) => {
-                    node.cast::<super::MathInline>().map(AsRef::as_ref)
-                }
-                StructuralEvent::Exit(_) => None,
-            })
+            .subtree(doc.root())
+            .filter_map(|node| node.cast::<super::MathInline>().map(AsRef::as_ref))
             .collect();
         assert_eq!(math_nodes, vec![body.as_str()]);
 

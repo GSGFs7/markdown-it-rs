@@ -37,8 +37,8 @@ fn run(input: &str, output: &str) {
     let node = md.parse(input);
 
     #[cfg(feature = "sourcemap")]
-    for event in node.events(node.root()) {
-        assert!(event.node().srcmap().is_some());
+    for node in node.subtree(node.root()) {
+        assert!(node.srcmap().is_some());
     }
     assert_eq!(md.render_document(&node, "html"), output);
 }
@@ -51,8 +51,8 @@ fn run_minimal(input: &str, output: &str) {
 
     let node = md.parse(input);
     #[cfg(feature = "sourcemap")]
-    for event in node.events(node.root()) {
-        assert!(event.node().srcmap().is_some());
+    for node in node.subtree(node.root()) {
+        assert!(node.srcmap().is_some());
     }
     assert_eq!(
         md.render_document(&node, "html"),

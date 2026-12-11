@@ -14,7 +14,7 @@
 //! ```
 
 use crate::MarkdownIt;
-use crate::document::{Document, HtmlAttributes, NodeId, StructuralEvent, Text};
+use crate::document::{Document, HtmlAttributes, NodeId, Text};
 use crate::parser::core::{CoreRule, CoreState};
 use crate::plugins::cmark::block::list::{BulletList, ListItem, OrderedList};
 use crate::plugins::cmark::block::paragraph::Paragraph;
@@ -89,14 +89,12 @@ impl CoreRule for TaskListRule {
 /// Transform task-list markers in place.
 pub fn process(document: &mut Document) {
     let mut plans = Vec::new();
-    for event in document.events(document.root()) {
-        let list = match event {
-            StructuralEvent::Enter(node) if node.is::<BulletList>() || node.is::<OrderedList>() => {
-                node
-            }
-            _ => continue,
-        };
-        for &item in list.children() {
+    for list in document.subtree(document.root()) {
+        let items = list.children();
+        if items.is_empty() || !(list.is::<BulletList>() || list.is::<OrderedList>()) {
+            continue;
+        }
+        for &item in items {
             if let Some(plan) = task_item_plan(document, list.id(), item) {
                 plans.push(plan);
             }
@@ -402,10 +400,8 @@ mod tests {
         let text = md.render_document(&document, "text");
         let snapshot = format!("{document:?}");
         let markers = document
-            .events(document.root())
-            .filter(
-                |event| matches!(event, StructuralEvent::Leaf(node) if node.is::<TaskListMarker>()),
-            )
+            .subtree(document.root())
+            .filter(|node| node.children().is_empty() && node.is::<TaskListMarker>())
             .count();
         assert_eq!(markers, 3);
         assert_eq!(html.matches("type=\"checkbox\"").count(), 3);

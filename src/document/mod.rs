@@ -15,6 +15,7 @@ mod node;
 mod root;
 mod structure;
 pub mod text;
+mod traversal;
 mod value;
 
 use self::arena::Arena;
@@ -34,6 +35,20 @@ pub use self::value::{HtmlAttribute, HtmlAttributes, NodeValue};
 /// `insert_before`, `insert_after`, `replace_node`, `wrap_children`,
 /// `replace_children`) also forbid ancestor cycles, which are checked when
 /// debug assertions are enabled.
+///
+/// ## Choosing a traversal method
+///
+/// - [`Document::subtree`] — default lazy depth-first preorder iterator
+///   yielding `&Node`.
+/// - [`Document::subtree_with_depth`] — preorder iterator yielding
+///   `(&Node, usize)` with nesting depth relative to `root` (`0`).
+/// - [`Document::walk`] — callback shorthand over [`Document::subtree`]
+///   yielding [`NodeId`]s (convenient when collecting IDs for later edits).
+/// - [`Document::events`] — balanced [`StructuralEvent::Enter`] /
+///   [`StructuralEvent::Leaf`] / [`StructuralEvent::Exit`] stream for
+///   scope tracking or postorder work.
+/// - [`Document::text_events`] / [`Document::text_events_from`] — lazy
+///   character-level text projection across the document or a subtree.
 #[derive(Debug)]
 pub struct Document {
     source_len: usize,
@@ -227,10 +242,13 @@ impl Document {
         self.node(id).children()
     }
 
-    /// Visit `root` and its descendants in preorder.
+    /// Visit `root` and its descendants in preorder, passing each [`NodeId`] to `visit`.
     ///
-    /// Reuses [`Document::events`] (memory scales with nesting depth). Collect
-    /// IDs during the walk and apply structural edits afterward.
+    /// This is a callback shorthand over [`Document::subtree`] (memory scales
+    /// with nesting depth). Prefer [`Document::subtree`] when you want `&Node`,
+    /// iterator adapters, or early `break`; use [`Document::events`] when you
+    /// need balanced enter/exit notifications. Collect IDs during the walk and
+    /// apply structural edits afterward.
     ///
     /// ```
     /// use markdown_it::MarkdownIt;
@@ -248,11 +266,8 @@ impl Document {
     /// Panics if `root` is invalid or stale.
     #[track_caller]
     pub fn walk(&self, root: NodeId, mut visit: impl FnMut(NodeId)) {
-        for event in self.events(root) {
-            match event {
-                StructuralEvent::Enter(node) | StructuralEvent::Leaf(node) => visit(node.id()),
-                StructuralEvent::Exit(_) => {}
-            }
+        for node in self.subtree(root) {
+            visit(node.id());
         }
     }
 

@@ -16,8 +16,8 @@
 //! ```
 use crate::MarkdownIt;
 use crate::common::sourcemap::{SourcePos, SourceWithLineStarts};
+use crate::document::Document;
 use crate::document::edit::EditBatch;
-use crate::document::{Document, StructuralEvent};
 use crate::parser::core::{CoreRule, CoreState};
 
 /// Register the core rule that copies recorded [`SourcePos`] ranges to `data-sourcepos` attributes.
@@ -55,11 +55,7 @@ pub fn edits(document: &Document, source: &str) -> EditBatch {
     let mapping = SourceWithLineStarts::new(source);
     let mut edits = EditBatch::new();
 
-    for event in document.events(document.root()) {
-        let node = match event {
-            StructuralEvent::Enter(node) | StructuralEvent::Leaf(node) => node,
-            StructuralEvent::Exit(_) => continue,
-        };
+    for node in document.subtree(document.root()) {
         if let Some(map) = node.srcmap()
             && let (start, end) = map.get_byte_offsets()
             && source.get(start..end).is_some()

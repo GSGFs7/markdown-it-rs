@@ -273,8 +273,7 @@ fn parse_text_attrs(source: &str) -> Attrs {
 
     let ast = md.parse(source);
     let mut result = None;
-    for event in ast.events(ast.root()) {
-        let node = event.node();
+    for node in ast.subtree(ast.root()) {
         if result.is_none()
             && let Some(directives) = node.cast::<TextDirective>()
         {

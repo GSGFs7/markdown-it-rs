@@ -2,7 +2,7 @@ use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
 use markdown_it::document::edit::EditBatch;
-use markdown_it::document::{Document, StructuralEvent};
+use markdown_it::document::Document;
 use markdown_it::plugins::sourcepos;
 use markdown_it::MarkdownIt;
 use markdown_it_benchmarks::corpus;
@@ -86,11 +86,8 @@ fn attribute_commit_input(
 ) -> (Document, EditBatch) {
     let document = parser.parse(source);
     let mut nodes: Vec<_> = document
-        .events(document.root())
-        .filter_map(|event| match event {
-            StructuralEvent::Enter(node) | StructuralEvent::Leaf(node) => Some(node.id()),
-            StructuralEvent::Exit(_) => None,
-        })
+        .subtree(document.root())
+        .map(|node| node.id())
         .collect();
     if reversed {
         nodes.reverse();

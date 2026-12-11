@@ -173,8 +173,8 @@ mod tests {
             "<blockquote>\n<p>雪 <img src=\"/img\" alt=\"a\nb\"></p>\n</blockquote>\n",
         );
         let emphasis = document
-            .events(document.root())
-            .find_map(|event| event.node().is::<Em>().then_some(event.node()))
+            .subtree(document.root())
+            .find(|node| node.is::<Em>())
             .unwrap();
         assert_eq!(
             emphasis.srcmap().unwrap().get_byte_offsets(),

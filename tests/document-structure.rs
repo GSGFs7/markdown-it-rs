@@ -394,10 +394,8 @@ fn parser_facade_preserves_rendering_and_source() {
 }
 
 #[test]
-fn parsed_document_events_visit_every_node_once() {
+fn parsed_document_subtree_visits_every_node_once() {
     use std::collections::HashSet;
-
-    use markdown_it::document::StructuralEvent;
 
     let mut md = markdown_it::MarkdownIt::empty();
     markdown_it::plugins::cmark::add(&mut md);
@@ -406,24 +404,12 @@ fn parsed_document_events_visit_every_node_once() {
     let mut stack = Vec::new();
     let mut visited = HashSet::new();
 
-    for event in document.events(document.root()) {
-        let node = event.node();
-        match event {
-            StructuralEvent::Enter(_) => {
-                assert_eq!(node.parent(), stack.last().copied());
-                assert!(visited.insert(node.id()));
-                stack.push(node.id());
-            }
-            StructuralEvent::Leaf(_) => {
-                assert_eq!(node.parent(), stack.last().copied());
-                assert!(visited.insert(node.id()));
-            }
-            StructuralEvent::Exit(_) => {
-                assert_eq!(stack.pop(), Some(node.id()));
-            }
-        }
+    for (node, depth) in document.subtree_with_depth(document.root()) {
+        assert!(depth <= stack.len());
+        stack.truncate(depth);
+        assert_eq!(node.parent(), stack.last().copied());
+        assert!(visited.insert(node.id()));
+        stack.push(node.id());
     }
-
-    assert!(stack.is_empty());
     assert_eq!(visited.len(), document.len());
 }

@@ -251,8 +251,7 @@ mod tests {
         let start = normalized.find('<').unwrap();
         let end = normalized.find('>').unwrap();
         let mut found = false;
-        for event in document.events(document.root()) {
-            let node = event.node();
+        for node in document.subtree(document.root()) {
             if node.is::<super::Autolink>() {
                 found = true;
                 assert_eq!(node.srcmap().unwrap().get_byte_offsets(), (start, end + 1));
@@ -267,20 +266,14 @@ mod tests {
     #[test]
     #[cfg(feature = "sourcemap")]
     fn direct_autolink_source_maps() {
-        use crate::document::{StructuralEvent, TextSpecial};
+        use crate::document::TextSpecial;
 
         let md = parser();
         let document = md.parse("x <https://example.test> y");
 
         let spans: Vec<_> = document
-            .events(document.root())
-            .filter_map(|event| {
-                if matches!(event, StructuralEvent::Exit(_)) {
-                    return None;
-                }
-
-                let node = event.node();
-
+            .subtree(document.root())
+            .filter_map(|node| {
                 if node.is::<super::Autolink>() {
                     Some(("autolink", node.srcmap()?.get_byte_offsets()))
                 } else if node

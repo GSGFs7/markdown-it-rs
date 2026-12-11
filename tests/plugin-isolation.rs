@@ -39,8 +39,8 @@ fn cmark_without_html_escapes_raw_html_and_preserves_block_shell_semantics() {
     );
     let doc = md.parse("![a <b>bold</b> c](/img)\n");
     let has_html_inline = doc
-        .events(doc.root())
-        .any(|event| event.node().is::<html::html_inline::HtmlInline>());
+        .subtree(doc.root())
+        .any(|node| node.is::<html::html_inline::HtmlInline>());
     assert!(
         has_html_inline,
         "expected HtmlInline nodes inside image alt"

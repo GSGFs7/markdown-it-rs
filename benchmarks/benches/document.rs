@@ -3,7 +3,7 @@ use std::hint::black_box;
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
 use markdown_it::document::edit::EditBatch;
 use markdown_it::document::text::{TextBoundary, TextEvent, TextProjectionKind};
-use markdown_it::document::{Document, Node, StructuralEvent, Text};
+use markdown_it::document::{Document, Node, Text};
 use markdown_it::parser::core::{CoreRule, CoreState};
 use markdown_it::plugins::cmark::block::paragraph::Paragraph;
 use markdown_it::plugins::cmark::inline::newline::{Hardbreak, Softbreak};
@@ -65,13 +65,8 @@ fn one_edit_per_text_node(document: &markdown_it::document::Document) -> EditBat
 
 fn one_attribute_per_node(document: &markdown_it::document::Document) -> EditBatch {
     let mut batch = EditBatch::new();
-    for event in document.events(document.root()) {
-        match event {
-            StructuralEvent::Enter(node) | StructuralEvent::Leaf(node) => {
-                batch.set_attribute(node.id(), "data-benchmark", "edited");
-            }
-            StructuralEvent::Exit(_) => {}
-        }
+    for node in document.subtree(document.root()) {
+        batch.set_attribute(node.id(), "data-benchmark", "edited");
     }
     batch
 }
@@ -169,8 +164,15 @@ fn benchmark(c: &mut Criterion) {
         });
         group.finish();
         let document = md.parse(source);
-        let mut group = c.benchmark_group(format!("document-events/{}", corpus.name));
+        let mut group = c.benchmark_group(format!("document-traversal/{}", corpus.name));
         group.throughput(Throughput::Elements(document.len() as u64));
+        group.bench_function("arena-preorder", |b| {
+            b.iter(|| {
+                for node in document.subtree(document.root()) {
+                    black_box(node.name());
+                }
+            })
+        });
         group.bench_function("arena-structural-events", |b| {
             b.iter(|| {
                 for event in document.events(document.root()) {
@@ -215,13 +217,11 @@ fn benchmark(c: &mut Criterion) {
         let attribute_count = document.len();
         let mut edited = md.parse(source);
         one_attribute_per_node(&edited).commit(&mut edited);
-        for event in edited.events(edited.root()) {
-            if let StructuralEvent::Enter(node) | StructuralEvent::Leaf(node) = event {
-                assert!(node
-                    .attrs()
-                    .iter()
-                    .any(|(name, value)| name == "data-benchmark" && value == "edited"));
-            }
+        for node in edited.subtree(edited.root()) {
+            assert!(node
+                .attrs()
+                .iter()
+                .any(|(name, value)| name == "data-benchmark" && value == "edited"));
         }
         let mut group = c.benchmark_group(format!("document-attribute-commit/{}", corpus.name));
         group.throughput(Throughput::Elements(attribute_count as u64));

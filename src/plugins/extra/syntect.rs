@@ -36,8 +36,8 @@ use two_face::theme::LazyThemeSet;
 
 use crate::MarkdownIt;
 use crate::common::utils::{is_js_whitespace, unescape_all};
+use crate::document::Node;
 use crate::document::edit::EditBatch;
-use crate::document::{Node, StructuralEvent};
 use crate::parser::core::{CoreRule, CoreState};
 use crate::plugins::cmark::block::code::CodeBlock;
 use crate::plugins::cmark::block::fence::{CodeFence, DEFAULT_LANG_PREFIX};
@@ -300,11 +300,7 @@ impl CoreRule for SyntectRule {
         let document = &mut *state.document;
         let settings = self.settings.0.read().unwrap().clone();
         let mut edits = EditBatch::new();
-        for event in document.events(document.root()) {
-            let node = match event {
-                StructuralEvent::Enter(node) | StructuralEvent::Leaf(node) => node,
-                StructuralEvent::Exit(_) => continue,
-            };
+        for node in document.subtree(document.root()) {
             if let Some(snippet) = highlight_node(
                 node.cast::<CodeBlock>(),
                 node.cast::<CodeFence>(),

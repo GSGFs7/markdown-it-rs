@@ -90,12 +90,8 @@ fn nul_link_destination_uses_normalized_source_offsets() {
     let document = md.parse(source);
     assert_eq!(document.source_len(), normalized.len());
     let link = document
-        .events(document.root())
-        .find_map(|event| {
-            let node = event.node();
-            node.is::<markdown_it::plugins::cmark::inline::link::Link>()
-                .then_some(node)
-        })
+        .subtree(document.root())
+        .find(|node| node.is::<markdown_it::plugins::cmark::inline::link::Link>())
         .unwrap();
     #[cfg(feature = "sourcemap")]
     assert_eq!(
@@ -174,12 +170,8 @@ fn emphasis_next_to_nul_uses_normalized_source_offsets() {
     let start = normalized.find('_').unwrap();
     #[cfg(feature = "sourcemap")]
     let emphasis = document
-        .events(document.root())
-        .find_map(|event| {
-            let node = event.node();
-            node.is::<markdown_it::plugins::cmark::inline::emphasis::Em>()
-                .then_some(node)
-        })
+        .subtree(document.root())
+        .find(|node| node.is::<markdown_it::plugins::cmark::inline::emphasis::Em>())
         .unwrap();
     #[cfg(feature = "sourcemap")]
     assert_eq!(
@@ -217,11 +209,9 @@ fn emphasis_across_normalized_lines_preserves_source_offsets() {
                 );
                 #[cfg(feature = "sourcemap")]
                 let node = document
-                    .events(document.root())
-                    .find_map(|event| {
-                        let node = event.node();
-                        (node.is::<Em>() || node.is::<Strong>() || node.is::<Strikethrough>())
-                            .then_some(node)
+                    .subtree(document.root())
+                    .find(|node| {
+                        node.is::<Em>() || node.is::<Strong>() || node.is::<Strikethrough>()
                     })
                     .unwrap();
                 #[cfg(feature = "sourcemap")]

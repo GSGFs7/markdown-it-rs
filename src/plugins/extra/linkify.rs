@@ -18,6 +18,7 @@
 
 // TODO: refactor this
 
+use std::any::TypeId;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -25,7 +26,7 @@ use std::collections::HashMap;
 use linkify::{LinkKind, Linkify};
 
 use crate::MarkdownIt;
-use crate::document::{Document, NodeId, StructuralEvent, Text, TextSpecial};
+use crate::document::{Document, NodeId, Text, TextSpecial};
 use crate::links::{LinkFormatter, prepare_link_destination};
 use crate::parser::core::{CoreRule, CoreState};
 use crate::parser::inline::{InlineParserRule, InlineRule, InlineState};
@@ -154,32 +155,31 @@ fn collect_linkify_events(document: &Document, roots: &[NodeId]) -> Vec<(NodeId,
     use crate::plugins::html::html_inline::HtmlInline;
 
     let mut events = Vec::new();
-    let mut protected_depth = 0;
-    for &root in roots {
-        for event in document.events(root) {
-            let node = event.node();
-            let protected = node.is::<CodeInline>()
-                || node.is::<Link>()
-                || node.is::<Autolink>()
-                || node.is::<Linkified>()
-                || node.is::<Image>();
-            match event {
-                StructuralEvent::Enter(_) if protected => protected_depth += 1,
-                StructuralEvent::Exit(_) if protected => protected_depth -= 1,
-                StructuralEvent::Leaf(_) if protected_depth == 0 && !protected => {
-                    if let Some(html) = node.cast::<HtmlInline>() {
-                        events.push((node.id(), anchor_delta(html.as_str())));
-                    } else {
-                        events.push((node.id(), 0));
-                    }
-                }
-                StructuralEvent::Enter(_) | StructuralEvent::Exit(_) if protected_depth == 0 => {
-                    events.push((node.id(), 0));
-                }
-                _ => {}
+    document.walk_pruned(
+        roots,
+        &mut events,
+        |events, node| {
+            let kind = node.type_id();
+            if kind == TypeId::of::<CodeInline>()
+                || kind == TypeId::of::<Link>()
+                || kind == TypeId::of::<Autolink>()
+                || kind == TypeId::of::<Linkified>()
+                || kind == TypeId::of::<Image>()
+            {
+                return false;
             }
-        }
-    }
+            let delta = if node.children().is_empty() {
+                node.cast::<HtmlInline>()
+                    .map_or(0, |html| anchor_delta(html.as_str()))
+            } else {
+                0
+            };
+            events.push((node.id(), delta));
+            true
+        },
+        // Mark both sides of a container to preserve adjacency across inline boundaries.
+        |events, node| events.push((node.id(), 0)),
+    );
 
     events
 }

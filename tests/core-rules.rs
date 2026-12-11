@@ -1,6 +1,6 @@
 use markdown_it::MarkdownIt;
 use markdown_it::document::edit::EditBatch;
-use markdown_it::document::{Root, StructuralEvent, Text};
+use markdown_it::document::{Root, Text};
 use markdown_it::parser::block::BlockParserRule;
 use markdown_it::parser::core::{CoreRule, CoreState};
 use markdown_it::parser::inline::InlineParserRule;
@@ -16,8 +16,8 @@ impl<const POSITION: u8> CoreRule for Observe<POSITION> {
         let document = &*state.document;
         let has_blocks = !document.children(document.root()).is_empty();
         let has_text = document
-            .events(document.root())
-            .any(|event| matches!(event, StructuralEvent::Leaf(node) if node.is::<Text>()));
+            .subtree(document.root())
+            .any(|node| node.children().is_empty() && node.is::<Text>());
         assert_eq!(has_blocks, POSITION > 0);
         assert_eq!(has_text, POSITION > 1);
         state
@@ -143,10 +143,8 @@ fn linkify_postpass_can_be_ordered_and_removed_as_a_core_rule() {
         fn run(&self, state: &mut CoreState<'_>) {
             let count = state
                 .document
-                .events(state.document.root())
-                .filter(|event| {
-                    !matches!(event, StructuralEvent::Exit(_)) && event.node().is::<Linkified>()
-                })
+                .subtree(state.document.root())
+                .filter(|node| node.is::<Linkified>())
                 .count();
             assert_eq!(count, usize::from(AFTER));
         }
@@ -196,10 +194,8 @@ fn linkify_core_preserves_original_input_gates_and_session_boundaries() {
     ] {
         let document = md.parse(source);
         let count = document
-            .events(document.root())
-            .filter(|event| {
-                !matches!(event, StructuralEvent::Exit(_)) && event.node().is::<Linkified>()
-            })
+            .subtree(document.root())
+            .filter(|node| node.is::<Linkified>())
             .count();
         assert_eq!(count, expected, "{source}");
     }

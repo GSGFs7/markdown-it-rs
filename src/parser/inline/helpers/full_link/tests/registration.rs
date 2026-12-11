@@ -154,20 +154,16 @@ fn direct_prefix_uses_utf8_byte_offsets() {
             let document = md.parse(&source);
             assert_eq!(md.render_document(&document, "html"), expected, "{source}");
             let links = document
-                .events(document.root())
-                .filter(|event| {
-                    matches!(event, crate::document::StructuralEvent::Enter(_))
-                        && event.node().is::<Link>()
-                })
+                .subtree(document.root())
+                .filter(|node| !node.children().is_empty() && node.is::<Link>())
                 .count();
             assert_eq!(links, link_count, "{source}");
             #[cfg(feature = "sourcemap")]
             if link_count > 0 {
                 let start = source.find("[雪]").unwrap() + 1;
                 let text_ranges: Vec<_> = document
-                    .events(document.root())
-                    .filter_map(|event| {
-                        let node = event.node();
+                    .subtree(document.root())
+                    .filter_map(|node| {
                         node.cast::<crate::document::Text>()
                             .filter(|text| text.as_str() == "雪")
                             .map(|_| node.srcmap().unwrap().get_byte_offsets())

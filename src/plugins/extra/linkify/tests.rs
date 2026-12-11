@@ -52,11 +52,8 @@ fn inline_links_keep_source_ranges_and_postpass_links_do_not() {
     ] {
         let document = md.parse(source);
         let mut ranges = Vec::new();
-        for event in document.events(document.root()) {
-            let node = event.node();
-            if !matches!(event, crate::document::StructuralEvent::Enter(_))
-                || !node.is::<super::Linkified>()
-            {
+        for node in document.subtree(document.root()) {
+            if node.children().is_empty() || !node.is::<super::Linkified>() {
                 continue;
             }
             let children = document.children(node.id());
@@ -199,8 +196,8 @@ fn run(input: &str, output: &str) {
 
     // Present srcmaps must be valid slices; postprocess-split nodes carry none.
     #[cfg(feature = "sourcemap")]
-    for event in node.events(node.root()) {
-        if let Some(map) = event.node().srcmap() {
+    for node in node.subtree(node.root()) {
+        if let Some(map) = node.srcmap() {
             let (start, end) = map.get_byte_offsets();
             assert!(normalized.get(start..end).is_some());
         }
@@ -493,10 +490,10 @@ fn protocol_relative_links_without_emphasis_plugin() {
         let document = md.parse(input);
         assert_eq!(md.render_document(&document, "html"), output);
         #[cfg(feature = "sourcemap")]
-        for event in document.events(document.root()) {
-            if event.node().is::<super::Linkified>() {
+        for node in document.subtree(document.root()) {
+            if node.is::<super::Linkified>() {
                 // Protocol-relative links are split in postprocess and carry no srcmap.
-                assert!(event.node().srcmap().is_none());
+                assert!(node.srcmap().is_none());
             }
         }
     }

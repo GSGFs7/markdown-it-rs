@@ -195,7 +195,7 @@ fn check_parent_snapshot(state: &InlineState<'_>) -> CheckParentSnapshot {
         nodes: state
             .nodes
             .iter()
-            .map(|&id| format!("{:?}", state.document.events(id).collect::<Vec<_>>()))
+            .map(|&id| format!("{:?}", state.document.subtree(id).collect::<Vec<_>>()))
             .collect(),
     }
 }

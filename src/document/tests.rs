@@ -28,7 +28,7 @@ fn arena_construction_preserves_tree_and_payloads() {
 }
 
 #[test]
-fn structural_events_are_ordered_and_balanced() {
+fn subtree_traversal_orders_nodes_in_preorder_and_postorder() {
     let mut document = Document::new(Root::new());
     let root = document.root();
     let paragraph = document.create_node(TestBlock);
@@ -40,17 +40,34 @@ fn structural_events_are_ordered_and_balanced() {
     let root = document.root();
     let paragraph = document.children(root)[0];
     let children = document.children(paragraph);
-    let events = document.events(document.root());
-    let actual: Vec<_> = events
+    let preorder: Vec<_> = document
+        .subtree_with_depth(root)
+        .map(|(node, depth)| (node.id(), depth))
+        .collect();
+    assert_eq!(
+        preorder,
+        [
+            (root, 0),
+            (paragraph, 1),
+            (children[0], 2),
+            (children[1], 2)
+        ]
+    );
+
+    let mut postorder = Vec::new();
+    document.walk_postorder(root, |node| postorder.push(node.id()));
+    assert_eq!(postorder, [children[0], children[1], paragraph, root]);
+
+    let events: Vec<_> = document
+        .events(root)
         .map(|event| match event {
             StructuralEvent::Enter(node) => ("enter", node.id()),
             StructuralEvent::Leaf(node) => ("leaf", node.id()),
             StructuralEvent::Exit(node) => ("exit", node.id()),
         })
         .collect();
-
     assert_eq!(
-        actual,
+        events,
         [
             ("enter", root),
             ("enter", paragraph),
@@ -63,7 +80,7 @@ fn structural_events_are_ordered_and_balanced() {
 }
 
 #[test]
-fn structural_events_can_start_at_a_subtree_or_leaf() {
+fn subtree_can_start_at_a_container_or_leaf() {
     let mut document = Document::new(Root::new());
     let root = document.root();
     let paragraph = document.create_node(TestBlock);
@@ -73,14 +90,22 @@ fn structural_events_can_start_at_a_subtree_or_leaf() {
     let paragraph = document.children(document.root())[0];
     let text = document.children(paragraph)[0];
 
-    assert!(matches!(
-        document.events(paragraph).next(),
-        Some(StructuralEvent::Enter(node)) if node.id() == paragraph
-    ));
-    assert!(matches!(
-        document.events(text).collect::<Vec<_>>().as_slice(),
-        [StructuralEvent::Leaf(node)] if node.id() == text
-    ));
+    let descendants: Vec<_> = document
+        .subtree_with_depth(paragraph)
+        .map(|(node, depth)| (node.id(), depth))
+        .collect();
+    assert_eq!(descendants, [(paragraph, 0), (text, 1)]);
+    assert_eq!(
+        document.subtree(text).map(Node::id).collect::<Vec<_>>(),
+        [text]
+    );
+    assert_eq!(
+        document
+            .events(text)
+            .map(|event| matches!(event, StructuralEvent::Leaf(node) if node.id() == text))
+            .collect::<Vec<_>>(),
+        [true]
+    );
 }
 
 #[test]
@@ -111,7 +136,7 @@ fn invalid_node_access_panics_in_all_builds() {
         slot: u32::MAX,
         generation: std::num::NonZeroU32::MIN,
     };
-    let accessors: [fn(&Document, NodeId); 5] = [
+    let accessors: [fn(&Document, NodeId); 7] = [
         |d, id| {
             let _ = d.node(id);
         },
@@ -120,6 +145,12 @@ fn invalid_node_access_panics_in_all_builds() {
         },
         |d, id| {
             let _ = d.children(id);
+        },
+        |d, id| {
+            let _ = d.subtree(id);
+        },
+        |d, id| {
+            let _ = d.subtree_with_depth(id);
         },
         |d, id| {
             let _ = d.events(id);

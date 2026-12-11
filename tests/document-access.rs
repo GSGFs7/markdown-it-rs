@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use markdown_it::MarkdownIt;
 use markdown_it::document::edit::EditBatch;
 use markdown_it::document::text::{TextEvent, TextProjectionKind};
-use markdown_it::document::{Document, Node, Root, StructuralEvent, Text, TextSpecial};
+use markdown_it::document::{Document, Node, Root, Text, TextSpecial};
 use markdown_it::render::{NodeRenderer, RenderContext, Writer};
 
 #[test]
@@ -242,11 +242,8 @@ fn borrowed_unicode_text_can_produce_edits_without_copying_the_input() {
     let mut doc = md.parse(source);
     let mut edits = EditBatch::new();
     let mut edited = None;
-    for event in doc.events(doc.root()) {
-        if matches!(event, StructuralEvent::Exit(_)) {
-            continue;
-        }
-        let id = event.node().id();
+    for node in doc.subtree(doc.root()) {
+        let id = node.id();
         if let Some(text) = doc.text(id)
             && let Some(offset) = text.find('雪')
         {
@@ -305,10 +302,10 @@ fn set_content_preserves_metadata_and_read_access_covers_normalized_text() {
 
     let mut plain_texts = Vec::new();
     let mut specials = Vec::new();
-    for event in doc.events(doc.root()) {
-        let StructuralEvent::Leaf(node) = event else {
+    for node in doc.subtree(doc.root()) {
+        if !node.children().is_empty() {
             continue;
-        };
+        }
         if let Some(text) = node.cast::<Text>() {
             assert_eq!(doc.text(node.id()), Some(text.as_str()));
             plain_texts.push((node.id(), text.as_str().to_owned()));

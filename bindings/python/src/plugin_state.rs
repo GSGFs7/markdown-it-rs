@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use markdown_it::MarkdownIt;
+use markdown_it::document::Document;
 use markdown_it::document::edit::EditBatch;
-use markdown_it::document::{Document, StructuralEvent};
 use markdown_it::plugins::extra::heading_anchors::{
     EmptySlugPolicy,
     ExistingIdPolicy,
@@ -56,11 +56,7 @@ impl PythonHeadingAnchors {
     pub(crate) fn apply(&self, py: Python<'_>, root: &mut Document) -> PyResult<()> {
         // 1. reserve IDs already present in the tree
         let mut used_ids = HashSet::new();
-        for event in root.events(root.root()) {
-            if matches!(event, StructuralEvent::Exit(_)) {
-                continue;
-            }
-            let node = event.node();
+        for node in root.subtree(root.root()) {
             if is_heading(node) && matches!(self.existing_id, ExistingIdPolicy::Override) {
                 continue;
             }
@@ -74,11 +70,7 @@ impl PythonHeadingAnchors {
         let mut next_suffix = HashMap::new();
         // 2. generate slugs via the Python callback
         let mut edits = EditBatch::new();
-        for event in root.events(root.root()) {
-            if matches!(event, StructuralEvent::Exit(_)) {
-                continue;
-            }
-            let node = event.node();
+        for node in root.subtree(root.root()) {
             if !is_heading(node) {
                 continue;
             }
@@ -89,12 +81,8 @@ impl PythonHeadingAnchors {
                 continue;
             }
             let text: String = root
-                .events(node.id())
-                .filter_map(|event| {
-                    if matches!(event, StructuralEvent::Exit(_)) {
-                        return None;
-                    }
-                    let node = event.node();
+                .subtree(node.id())
+                .filter_map(|node| {
                     if let Some(text) = node.cast::<markdown_it::document::Text>() {
                         Some(text.as_str().to_owned())
                     } else if let Some(text) = node.cast::<markdown_it::document::TextSpecial>() {

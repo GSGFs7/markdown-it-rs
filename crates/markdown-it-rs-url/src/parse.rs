@@ -1,6 +1,6 @@
 //! Component parsing and formatting compatible with mdurl 2.1.0.
 //!
-//! https://github.com/markdown-it/mdurl/blob/master/lib/parse.mjs
+//! <https://github.com/markdown-it/mdurl/blob/master/lib/parse.mjs>
 //! This deliberately follows mdurl's permissive parser rather than RFC/WHATWG
 //! validation. Encoding and display must use the same component boundaries.
 

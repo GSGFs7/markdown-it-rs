@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::MarkdownIt;
 use crate::common::extset::RootExtSet;
-use crate::document::{Document, Node, NodeId, StructuralEvent};
+use crate::document::{Document, Node, NodeId};
 use crate::parser::block::{BlockRule, BlockState};
 use crate::parser::core::{CoreRule, CoreState};
 use crate::parser::inline::{InlineRule, InlineState};
@@ -607,17 +607,12 @@ struct FootnoteFinalizeRule;
 impl FootnoteFinalizeRule {
     /// Collect definitions in postorder so nested inline footnotes remain discoverable.
     fn collect(document: &mut Document, env: &FootnoteEnv) -> Vec<Option<Vec<NodeId>>> {
-        let definitions: Vec<_> = document
-            .events(document.root())
-            .filter_map(|event| match event {
-                StructuralEvent::Exit(node) | StructuralEvent::Leaf(node)
-                    if node.is::<FootnoteDefinition>() =>
-                {
-                    Some(node.id())
-                }
-                _ => None,
-            })
-            .collect();
+        let mut definitions = Vec::new();
+        document.walk_postorder(document.root(), |node| {
+            if node.is::<FootnoteDefinition>() {
+                definitions.push(node.id());
+            }
+        });
 
         let mut collected = vec![None; env.ref_counts.len()];
         for id in definitions {
