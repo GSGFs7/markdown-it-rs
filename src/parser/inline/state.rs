@@ -243,10 +243,38 @@ impl<'a> InlineState<'a> {
         } else {
             mapping
         };
+        let mut start = 0;
+        let mut end = src.len();
+        let mut bytes = src.as_bytes().iter();
+        while let Some(b' ' | b'\t') = bytes.next_back() {
+            end -= 1;
+        }
+        while let Some(b' ' | b'\t') = bytes.next() {
+            start += 1;
+        }
+        if start == end {
+            return NodeChildren::Empty;
+        }
+
+        // Only the leading text rule may consume a prefix before plugins run.
+        // Carry partial matches into tokenize so mixed paragraphs scan it once.
+        let mut pos = start;
+        if ruleset.leading_text_scanner() {
+            pos += ruleset.text_scanner().find(&src[start..end]);
+            if pos == end {
+                let text = document.create_node(Self::owned_text(src, start, end));
+                #[cfg(feature = "sourcemap")]
+                document
+                    .node_mut(text)
+                    .set_srcmap(Self::map_range(&mapping, start, end));
+                return NodeChildren::One([text]);
+            }
+        }
+
         let mut state = Self {
-            pos_min: 0,
-            pos: 0,
-            pos_max: src.len(),
+            pos_min: start,
+            pos,
+            pos_max: end,
             src: Cow::Owned(src),
             md,
             #[cfg(feature = "sourcemap")]
@@ -265,11 +293,9 @@ impl<'a> InlineState<'a> {
             nodes: NodeChildren::new(),
             delimiters: super::helpers::emph_pair::PendingDelimiters::new(),
             document,
-            pending_text: None,
+            pending_text: (pos > start).then_some((start, pos)),
         };
-        state.trim();
-        state.pos_min = state.pos;
-        state.tokenize();
+        state.tokenize_from(true);
         state.finish()
     }
 
@@ -636,12 +662,21 @@ impl<'a> InlineState<'a> {
         start: usize,
         end: usize,
     ) -> Option<crate::common::sourcemap::SourcePos> {
+        Self::map_range(&self.mapping, start, end)
+    }
+
+    #[cfg(feature = "sourcemap")]
+    fn map_range(
+        mapping: &[(usize, usize)],
+        start: usize,
+        end: usize,
+    ) -> Option<crate::common::sourcemap::SourcePos> {
         let source_pos = |pos| {
-            let line = match self.mapping.binary_search_by(|entry| entry.0.cmp(&pos)) {
+            let line = match mapping.binary_search_by(|entry| entry.0.cmp(&pos)) {
                 Ok(index) => index,
                 Err(index) => index.checked_sub(1)?,
             };
-            let (dst, src) = *self.mapping.get(line)?;
+            let (dst, src) = *mapping.get(line)?;
             src.checked_add(pos.checked_sub(dst)?)
         };
         let start = source_pos(start)?;
@@ -688,17 +723,19 @@ impl<'a> InlineState<'a> {
         self.finish()
     }
 
-    fn trim(&mut self) {
-        let mut bytes = self.src.as_bytes().iter();
-        while let Some(b' ' | b'\t') = bytes.next_back() {
-            self.pos_max -= 1;
+    fn owned_text(mut content: String, start: usize, end: usize) -> Text {
+        content.truncate(end);
+        if start != 0 {
+            content.drain(..start);
         }
-        while let Some(b' ' | b'\t') = bytes.next() {
-            self.pos += 1;
-        }
+        Text::from_string_buffer(content)
     }
 
     fn tokenize(&mut self) {
+        self.tokenize_from(false);
+    }
+
+    fn tokenize_from(&mut self, prefix_scanned: bool) {
         if self.depth >= self.md.max_nesting {
             if self.pos < self.pos_max {
                 self.push_text(self.pos, self.pos_max);
@@ -713,17 +750,21 @@ impl<'a> InlineState<'a> {
             .leading_text_scanner()
             .then(|| ruleset.text_scanner());
         let skip_text = usize::from(text_scanner.is_some());
+        let mut scan = if prefix_scanned { None } else { text_scanner };
         while self.pos < self.pos_max {
-            let remaining = self.remaining();
-            if let Some(scanner) = text_scanner {
-                let len = scanner.find(remaining);
+            if let Some(scanner) = scan {
+                let len = scanner.find(self.remaining());
                 if len != 0 {
                     self.push_text(self.pos, self.pos + len);
                     self.pos += len;
-                    continue;
+                    if self.pos == self.pos_max {
+                        break;
+                    }
                 }
             }
-            let marker = remaining.chars().next().unwrap();
+            scan = text_scanner;
+            // The text scan already stopped on the next marker.
+            let marker = self.remaining().chars().next().unwrap();
             let mut matched = None;
             for &index in &rules.candidates(marker)[skip_text..] {
                 let rule = &rules.entries[index];
@@ -840,14 +881,10 @@ impl<'a> InlineState<'a> {
             if let Some((start, end)) = self.pending_text.take() {
                 #[cfg(feature = "sourcemap")]
                 let srcmap = self.get_map(start, end);
-                let mut content = std::mem::take(&mut self.src).into_owned();
-                content.truncate(end);
-
-                if start != 0 {
-                    content.drain(..start);
-                }
-
-                let text = self.document.create_node(Text::from_string_buffer(content));
+                let content = std::mem::take(&mut self.src).into_owned();
+                let text = self
+                    .document
+                    .create_node(Self::owned_text(content, start, end));
                 #[cfg(feature = "sourcemap")]
                 self.document.node_mut(text).set_srcmap(srcmap);
                 self.nodes.push(text);

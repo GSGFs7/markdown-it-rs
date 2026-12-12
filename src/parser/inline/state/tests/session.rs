@@ -400,3 +400,41 @@ fn parse_subrange_in_link_sets_in_link_and_suppresses_nested_links() {
         "<p><a><em>em</em> [no](/u) ((no)) <img src=\"/i\" alt=\"alt\"></a> <a>ok</a> <a href=\"/ok\">yes</a></p>\n"
     );
 }
+
+#[test]
+fn root_text_scan_preserves_trimmed_ranges_and_pending_prefixes() {
+    use crate::parser::inline::{InlineMapping, InlineRule};
+
+    struct CheckPrefix;
+    impl InlineRule for CheckPrefix {
+        const MARKER: char = '§';
+
+        fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
+            assert_eq!(state.before(), "雪");
+            assert_eq!(state.trailing_text(), "雪");
+            Some((None, '§'.len_utf8()))
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    md.inline.add_rule::<CheckPrefix>();
+    let rules = md.inline.rules();
+    assert!(rules.leading_text_scanner());
+    for source in [" \t雪\t ", " \t雪§\t "] {
+        let mut document = Document::new(crate::document::Root::new());
+        #[cfg(feature = "sourcemap")]
+        let mapping: InlineMapping = vec![(0, 10)];
+        #[cfg(not(feature = "sourcemap"))]
+        let mapping = InlineMapping;
+        let nodes = InlineState::parse(&mut document, source.into(), mapping, &md, rules, None);
+        let &[text] = nodes.as_slice() else {
+            panic!("expected one text node");
+        };
+        assert_eq!(document.text(text), Some("雪"));
+        #[cfg(feature = "sourcemap")]
+        assert_eq!(
+            document.node(text).srcmap().unwrap().get_byte_offsets(),
+            (12, 15)
+        );
+    }
+}
