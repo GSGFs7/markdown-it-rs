@@ -106,6 +106,19 @@ pub struct TextSpecial {
 }
 
 impl TextSpecial {
+    /// Create a [`TextSpecial`] whose `content` and `markup` share the same text.
+    ///
+    /// Short strings (`<= smallstr::INLINE_CAP`) are stored inline without
+    /// cloning the heap buffer.
+    #[inline]
+    pub(crate) fn from_same(text: String, info: &'static str) -> Self {
+        if text.len() <= smallstr::INLINE_CAP {
+            Self::from_strs(&text, &text, info)
+        } else {
+            Self::new(text.clone(), text, info)
+        }
+    }
+
     /// Create an escaped text payload from decoded `content`, original `markup`, and escape `info`.
     #[inline]
     pub fn new(content: impl Into<String>, markup: impl Into<String>, info: &'static str) -> Self {

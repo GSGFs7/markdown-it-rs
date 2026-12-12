@@ -190,10 +190,14 @@ pub(crate) struct RuleSet {
     text_scanner: TextScannerImpl,
     /// Whether a `TextScanner` wildcard is the first compiled rule.
     leading_text_scanner: bool,
+    link_rule_flags: helpers::full_link::LinkRuleFlags,
 }
 
 impl RuleSet {
-    fn new(entries: Vec<InlineRuleFns>) -> Self {
+    fn compile(
+        entries: Vec<InlineRuleFns>,
+        compile_link_flags: impl FnOnce(bool) -> helpers::full_link::LinkRuleFlags,
+    ) -> Self {
         let leading_text_scanner = entries
             .first()
             .is_some_and(|rule| rule.literal && rule.marker == '\0');
@@ -210,11 +214,19 @@ impl RuleSet {
                 .map(|rule| rule.marker)
                 .collect(),
         );
+        let rules = RuleDispatch::new(entries);
+        let link_rule_flags = compile_link_flags(rules.has_marker('[') && rules.has_marker(']'));
         Self {
-            rules: RuleDispatch::new(entries),
+            rules,
             text_scanner,
             leading_text_scanner,
+            link_rule_flags,
         }
+    }
+
+    #[inline]
+    pub(in crate::parser::inline) fn link_rule_flags(&self) -> helpers::full_link::LinkRuleFlags {
+        self.link_rule_flags
     }
 
     pub(crate) fn text_scanner(&self) -> &TextScannerImpl {
@@ -354,7 +366,12 @@ impl InlineParser {
 
     pub(crate) fn rules(&self) -> &RuleSet {
         self.rules.get_or_init(|| {
-            RuleSet::new(self.ruler.iter().map(|entry| entry.fns.clone()).collect())
+            RuleSet::compile(
+                self.ruler.iter().map(|entry| entry.fns.clone()).collect(),
+                |has_bracket_markers| {
+                    helpers::full_link::LinkRuleFlags::compile(self, has_bracket_markers)
+                },
+            )
         })
     }
 

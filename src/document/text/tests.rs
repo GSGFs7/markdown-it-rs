@@ -3,6 +3,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::*;
 use crate::document::{Root, Text};
 
+#[test]
+fn from_same_keeps_original_markup_when_content_changes() {
+    for len in [smallstr::INLINE_CAP, smallstr::INLINE_CAP + 1] {
+        let label = format!("{}雪", "a".repeat(len - '雪'.len_utf8()));
+        let mut text = TextSpecial::from_same(label.clone(), "same");
+        assert_eq!(text.info(), "same");
+        assert_eq!(text.content(), label);
+        text.set_content("edited");
+        assert_eq!(text.markup(), label);
+    }
+}
+
 #[derive(Debug)]
 struct TestBlock;
 

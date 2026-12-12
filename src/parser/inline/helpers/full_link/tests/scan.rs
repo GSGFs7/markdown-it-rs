@@ -555,3 +555,123 @@ fn outer_scan_can_reuse_a_retained_nested_candidate() {
     ));
     assert_eq!(candidate.end, "[x](inner)".len());
 }
+
+#[test]
+fn link_rule_flags_track_rule_mutations_and_dynamic_plugins() {
+    use crate::plugin::PluginSpec;
+
+    #[derive(Debug)]
+    struct DummyLeaf;
+
+    let mut md = MarkdownIt::empty();
+    crate::plugins::cmark::block::paragraph::add(&mut md);
+
+    // Compile before adding link/image rules.
+    assert_eq!(
+        md.inline.rules().link_rule_flags(),
+        LinkRuleFlags {
+            has_bracket_markers: false,
+            has_bare_link: false,
+            has_bang_link: false,
+        }
+    );
+
+    // Adding a dynamic rule on `[` alone does not set `has_bracket_markers`
+    // until a `]` rule is also present.
+    PluginSpec::new("dyn-open")
+        .inline_leaf::<DummyLeaf>()
+        .marker('[')
+        .parse(|_| None)
+        .render_html(|_, _| {})
+        .finish()
+        .install(&mut md);
+    assert_eq!(
+        md.inline.rules().link_rule_flags(),
+        LinkRuleFlags {
+            has_bracket_markers: false,
+            has_bare_link: false,
+            has_bang_link: false,
+        }
+    );
+    PluginSpec::new("dyn-close")
+        .inline_leaf::<DummyLeaf>()
+        .marker(']')
+        .parse(|_| None)
+        .render_html(|_, _| {})
+        .finish()
+        .install(&mut md);
+    assert_eq!(
+        md.inline.rules().link_rule_flags(),
+        LinkRuleFlags {
+            has_bracket_markers: true,
+            has_bare_link: false,
+            has_bang_link: false,
+        }
+    );
+
+    // Adding links and images invalidates and updates cached flags.
+    crate::plugins::cmark::inline::link::add(&mut md);
+    assert_eq!(
+        md.inline.rules().link_rule_flags(),
+        LinkRuleFlags {
+            has_bracket_markers: true,
+            has_bare_link: true,
+            has_bang_link: false,
+        }
+    );
+    assert_eq!(
+        md.render("[[a](inner)](outer)"),
+        "<p>[<a href=\"inner\">a</a>](outer)</p>\n"
+    );
+
+    crate::plugins::cmark::inline::image::add(&mut md);
+    assert_eq!(
+        md.inline.rules().link_rule_flags(),
+        LinkRuleFlags {
+            has_bracket_markers: true,
+            has_bare_link: true,
+            has_bang_link: true,
+        }
+    );
+    assert_eq!(
+        md.render("[![alt](img)](outer)"),
+        "<p><a href=\"outer\"><img src=\"img\" alt=\"alt\"></a></p>\n"
+    );
+    assert_eq!(
+        md.render("![[a](inner)](img)"),
+        "<p><img src=\"img\" alt=\"a\"></p>\n"
+    );
+
+    // Removing link or image rules invalidates cached flags and changes parsing.
+    md.inline
+        .remove_rule::<crate::parser::inline::helpers::full_link::LinkPrefixScanner<'!', true>>();
+    assert_eq!(
+        md.inline.rules().link_rule_flags(),
+        LinkRuleFlags {
+            has_bracket_markers: true,
+            has_bare_link: true,
+            has_bang_link: false,
+        }
+    );
+    assert_eq!(
+        md.render("[![alt](img)](outer)"),
+        "<p>[!<a href=\"img\">alt</a>](outer)</p>\n"
+    );
+
+    md.inline
+        .remove_rule::<crate::parser::inline::helpers::full_link::LinkScanner<false>>();
+    crate::plugins::cmark::inline::image::add(&mut md);
+    assert_eq!(
+        md.inline.rules().link_rule_flags(),
+        LinkRuleFlags {
+            has_bracket_markers: true,
+            has_bare_link: false,
+            has_bang_link: true,
+        }
+    );
+    // Without bare links, `[a](inner)` inside an image alt is literal brackets.
+    assert_eq!(
+        md.render("![[a](inner)](img)"),
+        "<p><img src=\"img\" alt=\"[a](inner)\"></p>\n"
+    );
+}

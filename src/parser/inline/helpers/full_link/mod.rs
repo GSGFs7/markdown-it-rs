@@ -21,6 +21,7 @@ mod scan;
 mod target;
 
 pub(crate) use self::cache::LinkScanCache;
+pub(in crate::parser::inline) use self::scan::LinkRuleFlags;
 use self::candidate::{link_check, link_run};
 use self::config::LinkCfg;
 #[cfg(feature = "linkify")]

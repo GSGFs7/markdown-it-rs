@@ -4,9 +4,6 @@
 //!
 //! <https://spec.commonmark.org/0.30/#autolinks>
 use std::borrow::Cow;
-use std::sync::LazyLock;
-
-use regex::Regex;
 
 use crate::MarkdownIt;
 use crate::document::TextSpecial;
@@ -31,12 +28,87 @@ pub fn add(md: &mut MarkdownIt) {
     md.add_renderer::<Autolink, _>("text", TransparentRenderer);
 }
 
-static AUTOLINK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([a-zA-Z][a-zA-Z0-9+.\-]{1,31}):([^<>\x00-\x20]*)$").unwrap());
+/// Match CommonMark URI autolink syntax:
+/// `^[a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^<>\x00-\x20]*$`
+fn is_uri_autolink(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() {
+        return false;
+    }
 
-static EMAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^([a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)$").unwrap()
-});
+    // Scheme length is 2..=32 bytes, so `:` must appear at index 2..=32.
+    let max_colon = bytes.len().min(33);
+    let mut i = 1;
+    while i < max_colon {
+        let b = bytes[i];
+        if b == b':' {
+            if i < 2 {
+                return false;
+            }
+            // Non-ASCII UTF-8 bytes are all `>= 0x80`, so `b > 0x20` matches
+            // `[^<>\x00-\x20]` exactly while `<` and `>` are also rejected.
+            return bytes[i + 1..]
+                .iter()
+                .all(|&b| b > 0x20 && b != b'<' && b != b'>');
+        }
+        if !(b.is_ascii_alphanumeric() || matches!(b, b'+' | b'.' | b'-')) {
+            return false;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[inline]
+fn is_email_local_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+        || matches!(
+            b,
+            b'.' | b'!'
+                | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'/'
+                | b'='
+                | b'?'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'{'
+                | b'|'
+                | b'}'
+                | b'~'
+                | b'-'
+        )
+}
+
+/// Match CommonMark email autolink syntax:
+/// `^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$`
+fn is_email_autolink(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    let Some(at) = memchr::memchr(b'@', bytes) else {
+        return false;
+    };
+    if at == 0 || at + 1 >= bytes.len() {
+        return false;
+    }
+    if !bytes[..at].iter().all(|&b| is_email_local_byte(b)) {
+        return false;
+    }
+    bytes[at + 1..].split(|&b| b == b'.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && label[0].is_ascii_alphanumeric()
+            && label[label.len() - 1].is_ascii_alphanumeric()
+            && label
+                .iter()
+                .all(|&b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
 
 #[doc(hidden)]
 pub struct AutolinkScanner;
@@ -76,11 +148,9 @@ impl InlineRule for AutolinkScanner {
         #[cfg(feature = "sourcemap")]
         let start = state.pos;
 
-        let child = state.document.create_node(TextSpecial::new(
-            matched.label.clone(),
-            matched.label,
-            "autolink",
-        ));
+        let child = state
+            .document
+            .create_node(TextSpecial::from_same(matched.label, "autolink"));
 
         #[cfg(feature = "sourcemap")]
         {
@@ -108,9 +178,8 @@ fn scan_autolink(src: &str, formatter: &dyn LinkFormatter) -> Option<AutolinkMat
     }
 
     let raw = &src[1..label_end];
-    let is_uri = AUTOLINK_RE.is_match(raw);
-    let is_email = EMAIL_RE.is_match(raw);
-    if !is_uri && !is_email {
+    let is_uri = is_uri_autolink(raw);
+    if !is_uri && !is_email_autolink(raw) {
         return None;
     }
 
@@ -288,5 +357,85 @@ mod tests {
             .collect();
 
         assert_eq!(spans, vec![("autolink", (2, 24)), ("label", (3, 23)),],);
+    }
+
+    #[test]
+    fn byte_matchers_match_reference_regexes() {
+        let uri_re =
+            regex::Regex::new(r"^([a-zA-Z][a-zA-Z0-9+.\-]{1,31}):([^<>\x00-\x20]*)$").unwrap();
+        let email_re = regex::Regex::new(r"^([a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)$")
+            .unwrap();
+
+        let scheme_32 = format!("{}:ok", "a".repeat(32));
+        let scheme_33 = format!("{}:no", "a".repeat(33));
+        let label_63 = format!("u@{}.com", "a".repeat(63));
+        let label_64 = format!("u@{}.com", "a".repeat(64));
+        let long_unclosed = format!("<https://example.com/{}", "a".repeat(1024));
+
+        let cases = [
+            "",
+            ":",
+            "a:",
+            "ab:",
+            "ab:c",
+            "a+.-9:path",
+            "1a:path",
+            "a_b:path",
+            scheme_32.as_str(),
+            scheme_33.as_str(),
+            "https://user:pass@example.com/path?a=1&b=2#frag",
+            "mailto:foo@bar.baz",
+            "http://example.com/\x7f",
+            "http://example.com/\x1f",
+            "http://example.com/ space",
+            "http://example.com/<bad>",
+            "https://例子.example/路径",
+            "span",
+            "/span",
+            "a href=\"https://example.com\"",
+            "br/",
+            "!-- comment --",
+            "@example.com",
+            "a@",
+            "a@b",
+            "a@b.c",
+            "a@b-c.d",
+            "a@-b.c",
+            "a@b-.c",
+            "a@b..c",
+            "a@.b",
+            "a@b.",
+            "a@b@c.com",
+            "a!#$%&'*+/=?^_`{|}~-.b@example.com",
+            "a(b)@example.com",
+            "a b@example.com",
+            "例子@example.com",
+            label_63.as_str(),
+            label_64.as_str(),
+        ];
+
+        for raw in cases {
+            assert_eq!(
+                super::is_uri_autolink(raw),
+                uri_re.is_match(raw),
+                "URI mismatch for {raw:?}"
+            );
+            assert_eq!(
+                super::is_email_autolink(raw),
+                email_re.is_match(raw),
+                "Email mismatch for {raw:?}"
+            );
+        }
+
+        // Long unclosed input and URI containing `@`
+        let md = parser();
+        assert_eq!(
+            md.render(&long_unclosed),
+            format!("<p>&lt;{}</p>\n", &long_unclosed[1..])
+        );
+        assert_eq!(
+            md.render("<https://user@example.com/a>"),
+            "<p><a href=\"https://user@example.com/a\">https://user@example.com/a</a></p>\n"
+        );
     }
 }

@@ -541,7 +541,7 @@ fn create_linkified(
     link: PreparedLink,
     #[cfg(feature = "sourcemap")] map: Option<crate::common::sourcemap::SourcePos>,
 ) -> NodeId {
-    let inner = document.create_node(TextSpecial::new(link.label.clone(), link.label, "autolink"));
+    let inner = document.create_node(TextSpecial::from_same(link.label, "autolink"));
 
     #[cfg(feature = "sourcemap")]
     document.node_mut(inner).set_srcmap(map);

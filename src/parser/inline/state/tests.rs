@@ -12,6 +12,14 @@ mod dispatch;
 mod nested_check;
 mod session;
 
+impl RuleSet {
+    fn new(entries: Vec<InlineRuleFns>) -> Self {
+        Self::compile(entries, |_| {
+            crate::parser::inline::helpers::full_link::LinkRuleFlags::default()
+        })
+    }
+}
+
 impl<'a> InlineState<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(

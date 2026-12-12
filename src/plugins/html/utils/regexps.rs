@@ -25,9 +25,3 @@ pub(crate) static HTML_OPEN_CLOSE_TAG_RE: LazyLock<Regex> = LazyLock::new(|| {
 
     Regex::new(&format!("^(?:{open_tag}|{close_tag})")).unwrap()
 });
-
-pub(crate) static HTML_LINK_OPEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!("(?i)^<a(?:>|{HTML_WHITESPACE})")).unwrap());
-
-pub(crate) static HTML_LINK_CLOSE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!("(?i)^</a{HTML_WHITESPACE}*>")).unwrap());

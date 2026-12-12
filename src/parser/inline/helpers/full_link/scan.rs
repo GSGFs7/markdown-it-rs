@@ -8,7 +8,6 @@
 //! same scanner, but bracket links are suppressed in the child state so the normal
 //! dispatcher cannot re-enter this module.
 
-use std::cell::Cell;
 use std::ops::Range;
 
 use super::cache::{
@@ -24,7 +23,7 @@ use super::cache::{
 use super::config::InlineTargetFallback;
 use super::reference::{LinkTarget, ParseLinkResult};
 use super::target::{LinkTargetScan, scan_link_target};
-use crate::parser::inline::InlineState;
+use crate::parser::inline::{InlineParser, InlineState};
 use crate::reference::ReferenceMap;
 
 const STACK_RED_ZONE: usize = 64 * 1024;
@@ -51,26 +50,25 @@ impl ScanRetention {
     }
 }
 
-/// Active rule capabilities queried once per scan when a label loop actually runs.
-#[derive(Debug, Clone, Copy)]
-struct LinkRuleFlags {
-    has_bracket_markers: bool,
-    has_bare_link: bool,
-    has_bang_link: bool,
+/// Active link rule capabilities compiled into [`RuleSet`](crate::parser::inline::RuleSet).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(in crate::parser::inline) struct LinkRuleFlags {
+    pub(super) has_bracket_markers: bool,
+    pub(super) has_bare_link: bool,
+    pub(super) has_bang_link: bool,
 }
 
 impl LinkRuleFlags {
-    fn from_state(state: &InlineState<'_>) -> Self {
-        let md = state.markdown_it();
-        let has_bracket_markers = state.ruleset.has_marker('[') && state.ruleset.has_marker(']');
-        let has_bare_link = md.inline.has_rule::<super::LinkScanner<false>>()
-            || md.inline.has_rule::<super::LinkScanner<true>>();
-        let has_bang_link = md.inline.has_rule::<super::LinkPrefixScanner<'!', true>>()
-            || md.inline.has_rule::<super::LinkPrefixScanner<'!', false>>();
+    pub(in crate::parser::inline) fn compile(
+        parser: &InlineParser,
+        has_bracket_markers: bool,
+    ) -> Self {
         Self {
             has_bracket_markers,
-            has_bare_link,
-            has_bang_link,
+            has_bare_link: parser.has_rule::<super::LinkScanner<false>>()
+                || parser.has_rule::<super::LinkScanner<true>>(),
+            has_bang_link: parser.has_rule::<super::LinkPrefixScanner<'!', true>>()
+                || parser.has_rule::<super::LinkPrefixScanner<'!', false>>(),
         }
     }
 }
@@ -105,24 +103,11 @@ enum PlainClose {
 /// Immutable environment shared across a recursive link/label scan.
 struct ScanEnv<'a> {
     references: Option<&'a ReferenceMap>,
-    rules: Cell<Option<LinkRuleFlags>>,
 }
 
 impl<'a> ScanEnv<'a> {
     fn new(references: Option<&'a ReferenceMap>) -> Self {
-        Self {
-            references,
-            rules: Cell::new(None),
-        }
-    }
-
-    fn rule_flags(&self, state: &InlineState<'_>) -> LinkRuleFlags {
-        if let Some(flags) = self.rules.get() {
-            return flags;
-        }
-        let flags = LinkRuleFlags::from_state(state);
-        self.rules.set(Some(flags));
-        flags
+        Self { references }
     }
 
     /// Reject candidates using indexes before allocating recognition results.
@@ -479,7 +464,7 @@ impl<'a> ScanEnv<'a> {
         session.suppress_bracket_links = true;
         let state = &mut session;
 
-        let rules = self.rule_flags(state);
+        let rules = state.ruleset.link_rule_flags();
         let mut next_bracket = if rules.has_bracket_markers {
             None
         } else {
