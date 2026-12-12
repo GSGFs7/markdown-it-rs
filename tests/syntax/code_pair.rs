@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 #[test]
 fn unclosed_long_run_does_not_suppress_later_code_spans() {

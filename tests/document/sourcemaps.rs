@@ -1,5 +1,3 @@
-#![cfg(feature = "sourcemap")]
-
 use markdown_it::common::sourcemap::SourceWithLineStarts;
 use markdown_it::document::{Document, Node};
 

@@ -1,6 +1,4 @@
-#![cfg(feature = "linkify")]
-
-mod common;
+use crate::common;
 
 #[test]
 fn closing_html_anchors_do_not_enable_core_linkify_inside_markdown_links() {

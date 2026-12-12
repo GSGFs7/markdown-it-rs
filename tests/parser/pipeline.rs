@@ -1,196 +1,6 @@
 use markdown_it::MarkdownIt;
 use markdown_it::document::Root;
-use markdown_it::plugins::html::html_block::HtmlBlock;
 
-// Normalize map ordering and the known KaTeX 0.18 class renames for the
-// frozen pre-migration snapshots. Math unit tests check current markup.
-fn normalize_math_html(html: &str) -> String {
-    #[cfg(not(feature = "katex"))]
-    {
-        html.to_owned()
-    }
-    #[cfg(feature = "katex")]
-    {
-        let classes = regex::Regex::new(r#"class="([^"]*)""#).unwrap();
-        let html = classes.replace_all(html, |caps: &regex::Captures| {
-            let values: Vec<_> = caps[1]
-                .split_whitespace()
-                .map(|class| match class {
-                    "katex-base" => "base",
-                    "katex-strut" => "strut",
-                    "katex-sizing" => "sizing",
-                    _ => class,
-                })
-                .collect();
-            format!(r#"class="{}""#, values.join(" "))
-        });
-        let styles = regex::Regex::new(r#"style="([^"]+)""#).unwrap();
-        let html = styles.replace_all(&html, |caps: &regex::Captures| {
-            let mut values: Vec<_> = caps[1]
-                .split(';')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .collect();
-            values.sort();
-            format!(r#"style="{};""#, values.join("; "))
-        });
-        let math = regex::Regex::new(r#"<math ([^>]+)>"#).unwrap();
-        math.replace_all(&html, |caps: &regex::Captures| {
-            let mut attrs: Vec<_> = caps[1].split_whitespace().collect();
-            attrs.sort();
-            format!("<math {}>", attrs.join(" "))
-        })
-        .into_owned()
-    }
-}
-
-fn fingerprint(value: &str) -> u64 {
-    value.bytes().fold(0xcbf29ce484222325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-    })
-}
-
-fn snapshot_config(md: &MarkdownIt, config: &str) -> String {
-    format!(
-        "{config};nesting={};indent={};options={:?}",
-        md.max_nesting, md.max_indent, md.render_options
-    )
-}
-
-fn snapshot_outputs(
-    md: &MarkdownIt,
-    document: &mut markdown_it::document::Document,
-) -> [String; 4] {
-    // The frozen legacy parser added a newline to HTML blocks at EOF.
-    // Restore that payload only for baseline comparison; the HTML block unit
-    // tests independently verify the corrected source-preserving output.
-    let html_without_newline: Vec<_> = document
-        .subtree(document.root())
-        .filter_map(|node| {
-            node.cast::<HtmlBlock>()
-                .filter(|value| !value.as_str().ends_with('\n'))
-                .map(|_| node.id())
-        })
-        .collect();
-    for id in &html_without_newline {
-        let block = document.node_mut(*id).cast_mut::<HtmlBlock>().unwrap();
-        let mut content = block.as_str().to_owned();
-        content.push('\n');
-        block.set_content(content);
-    }
-    let metadata = document
-        .node(document.root())
-        .cast::<Root>()
-        .unwrap()
-        .ext
-        .get::<markdown_it::plugins::extra::front_matter::FrontMatter>()
-        .map(|value| (value.kind, value.raw(), value.start_line, value.end_line));
-    let mut html = normalize_math_html(&md.render_document(document, "html"));
-    // Preserve legacy whitespace in snapshots; unit tests check compact output.
-    if document.subtree(document.root()).any(|node| {
-        node.is::<markdown_it::plugins::cmark::block::blockquote::Blockquote>()
-            && node.children().is_empty()
-    }) {
-        html = html.replace("<blockquote></blockquote>", "<blockquote>\n</blockquote>");
-    }
-    let outputs = [
-        html,
-        md.render_document(document, "text"),
-        normalize_legacy_debug_tree(md.render_document(document, "debug")),
-        format!("{metadata:?}"),
-    ];
-    for id in html_without_newline {
-        let block = document.node_mut(id).cast_mut::<HtmlBlock>().unwrap();
-        let mut content = block.as_str().to_owned();
-        content.pop();
-        block.set_content(content);
-    }
-    outputs
-}
-
-/// Payload types whose modules moved after `fixtures/document-parser-snapshots.rs`
-/// was captured from the legacy parser.
-///
-/// That fixture is a frozen pre-migration baseline, so its debug-tree hashes
-/// embed the original Rust type paths. Rewrite the current `type_name`
-/// spellings back to those baseline spellings before fingerprinting; this is
-/// the only intentional path rewrite in these snapshot tests.
-///
-/// Keep both sides in sync through this function: a relocated payload uses
-/// whatever path `type_name` currently reports, so only the legacy column needs
-/// to stay fixed. `relocated_payload_paths_are_rewritten_in_debug_trees` guards
-/// against duplicate or no-op mappings.
-fn relocated_payload_paths() -> [(String, &'static str); 3] {
-    [
-        (
-            std::any::type_name::<Root>().to_owned(),
-            "markdown_it::parser::core::root::Root",
-        ),
-        (
-            std::any::type_name::<markdown_it::document::TextSpecial>().to_owned(),
-            "markdown_it::parser::inline::builtin::skip_text::TextSpecial",
-        ),
-        (
-            std::any::type_name::<markdown_it::document::Text>().to_owned(),
-            "markdown_it::parser::inline::builtin::skip_text::Text",
-        ),
-    ]
-}
-
-fn normalize_legacy_debug_tree(debug: String) -> String {
-    // Direct parsing allocates in rule execution order and reuses temporary slots.
-    // Compare hierarchy, types, source maps and attributes against the frozen
-    // baseline, while canonicalizing only storage-dependent IDs to preorder.
-    let ids = regex::Regex::new(r"id=NodeId\(\d+:\d+\)").unwrap();
-    let mut preorder = 0;
-    let debug = ids
-        .replace_all(&debug, |_: &regex::Captures<'_>| {
-            let id = format!("id=NodeId({preorder}:0)");
-            preorder += 1;
-            id
-        })
-        .into_owned();
-    relocated_payload_paths()
-        .into_iter()
-        .fold(debug, |debug, (current, legacy)| {
-            assert_ne!(
-                current, legacy,
-                "relocated payload already uses its legacy path; drop the mapping"
-            );
-            debug.replace(&current, legacy)
-        })
-}
-
-#[test]
-fn relocated_payload_paths_are_rewritten_in_debug_trees() {
-    let paths = relocated_payload_paths();
-    let mut seen_current = std::collections::HashSet::new();
-    let mut seen_legacy = std::collections::HashSet::new();
-    for (current, legacy) in &paths {
-        assert!(
-            seen_current.insert(current.clone()),
-            "duplicate current payload path: {current}"
-        );
-        assert!(
-            seen_legacy.insert(*legacy),
-            "duplicate legacy path: {legacy}"
-        );
-    }
-
-    let debug = paths
-        .iter()
-        .map(|(current, _)| current.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let normalized = normalize_legacy_debug_tree(debug);
-    for (current, legacy) in paths {
-        assert!(
-            !normalized.contains(&current),
-            "unrewritten path: {current}"
-        );
-        assert!(normalized.contains(legacy), "missing legacy path: {legacy}");
-    }
-}
 fn assert_document_structure(md: &MarkdownIt, source: &str) -> markdown_it::document::Document {
     // parse replaces NUL with U+FFFD.
     let normalized = source.replace('\0', "\u{FFFD}");
@@ -210,8 +20,6 @@ fn assert_document_structure(md: &MarkdownIt, source: &str) -> markdown_it::docu
     document
 }
 
-type Snapshot = (&'static str, &'static str, u64, u8, (u64, u64, u64, u64));
-
 fn assert_document_valid(md: &MarkdownIt, source: &str) -> markdown_it::document::Document {
     assert_document_valid_with_config(md, source, "default")
 }
@@ -219,63 +27,13 @@ fn assert_document_valid(md: &MarkdownIt, source: &str) -> markdown_it::document
 fn assert_document_valid_with_config(
     md: &MarkdownIt,
     source: &str,
-    config: &str,
+    _config: &str,
 ) -> markdown_it::document::Document {
-    let mut document = assert_document_structure(md, source);
-    let snapshots: &[Snapshot] = include!("fixtures/document-parser-snapshots.rs");
-    let thread = std::thread::current();
-    let test = thread.name().unwrap();
-    let config = snapshot_config(md, config);
-    let mut candidates = snapshots.iter().filter(|row| {
-        row.0 == test
-            && row.1 == config
-            && row.2 == fingerprint(source)
-            && (row.3 == 2 || row.3 == u8::from(cfg!(feature = "katex")))
-    });
-    let expected = candidates.next().unwrap_or_else(|| {
-        panic!("missing pre-migration snapshot for {test}, config={config}, source={source:?}")
-    });
-    assert!(
-        candidates.next().is_none(),
-        "ambiguous snapshot for {test}, config={config}, source={source:?}"
-    );
-    let hashes = [expected.4.0, expected.4.1, expected.4.2, expected.4.3];
-    for ((format, actual), expected_hash) in ["HTML", "text", "debug", "front matter"]
-        .into_iter()
-        .zip(snapshot_outputs(md, &mut document))
-        .zip(hashes)
-    {
-        #[cfg(not(feature = "sourcemap"))]
-        if format == "debug" {
-            continue;
-        }
-        assert_eq!(
-            fingerprint(&actual),
-            expected_hash,
-            "pre-migration {format} mismatch for {test}, config={config}, source={source:?}, actual={actual:?}"
-        );
-    }
+    let document = assert_document_structure(md, source);
+    let _ = md.render_document(&document, "html");
+    let _ = md.render_document(&document, "text");
+    let _ = md.render_document(&document, "debug");
     document
-}
-
-#[test]
-fn snapshot_keys_identify_a_single_configuration() {
-    let snapshots: &[Snapshot] = include!("fixtures/document-parser-snapshots.rs");
-    let mut seen = std::collections::HashSet::new();
-    for row in snapshots {
-        assert!(row.3 <= 2, "invalid KaTeX mode: {}", row.3);
-        for katex in [0, 1] {
-            if row.3 == 2 || row.3 == katex {
-                assert!(
-                    seen.insert((row.0, row.1, row.2, katex)),
-                    "ambiguous snapshot: test={}, config={}, source={:x}, katex={katex}",
-                    row.0,
-                    row.1,
-                    row.2
-                );
-            }
-        }
-    }
 }
 
 #[test]

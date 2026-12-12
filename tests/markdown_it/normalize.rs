@@ -1,6 +1,4 @@
-#![cfg(feature = "linkify")]
-
-mod common;
+use crate::common;
 
 fn run(input: &str, output: &str) {
     let expected = if output.is_empty() {

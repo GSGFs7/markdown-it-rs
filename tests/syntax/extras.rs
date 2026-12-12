@@ -306,7 +306,7 @@ mod markdown_it_rs_extras {
 }
 
 mod examples {
-    include!("../examples/ferris/main.rs");
+    include!("../../examples/ferris/main.rs");
 
     #[test]
     fn test_examples() {
