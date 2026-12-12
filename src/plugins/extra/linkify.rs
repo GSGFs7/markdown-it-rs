@@ -277,7 +277,7 @@ fn linkify_text_node(
         };
 
         if found.start() > end {
-            let node = document.create_node(Text::new(content[end..found.start()].to_owned()));
+            let node = document.create_node(Text::from_str(&content[end..found.start()]));
             nodes.push(node);
         }
 
@@ -298,7 +298,7 @@ fn linkify_text_node(
     }
 
     if end < content.len() {
-        let node = document.create_node(Text::new(content[end..].to_owned()));
+        let node = document.create_node(Text::from_str(&content[end..]));
         nodes.push(node);
     }
     Some((parent, nodes))

@@ -596,6 +596,7 @@ dependencies = [
  "entities",
  "katex-rs",
  "markdown-it-rs-linkify",
+ "markdown-it-rs-smallstr",
  "markdown-it-rs-url",
  "memchr",
  "regex",
@@ -647,6 +648,10 @@ dependencies = [
  "markdown-it-rs",
  "unicode-width",
 ]
+
+[[package]]
+name = "markdown-it-rs-smallstr"
+version = "0.1.0"
 
 [[package]]
 name = "markdown-it-rs-url"

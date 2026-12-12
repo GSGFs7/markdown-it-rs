@@ -205,7 +205,10 @@ fn edits_with<
             end = offset + 1;
         }
         content.push_str(&text.content()[end..]);
-        edits.replace_value(node, TextSpecial::new(content, text.markup(), text.info()));
+        edits.replace_value(
+            node,
+            TextSpecial::from_strs(&content, text.markup(), text.info()),
+        );
     }
     edits
 }

@@ -15,7 +15,7 @@ pub(super) struct PendingDelimiter {
 }
 
 impl PendingDelimiter {
-    pub(super) fn append_to(&self, content: &mut String) {
+    pub(super) fn append_to(&self, content: &mut smallstr::SmallStr) {
         content.reserve(self.remaining * self.marker.len_utf8());
         for _ in 0..self.remaining {
             content.push(self.marker);
@@ -23,8 +23,12 @@ impl PendingDelimiter {
     }
 
     pub(super) fn into_text(self) -> Text {
-        let mut encoded = [0; 4];
-        Text::new(self.marker.encode_utf8(&mut encoded).repeat(self.remaining))
+        let mut content =
+            smallstr::SmallStr::with_capacity(self.remaining * self.marker.len_utf8());
+        for _ in 0..self.remaining {
+            content.push(self.marker);
+        }
+        Text::from_small(content)
     }
 }
 

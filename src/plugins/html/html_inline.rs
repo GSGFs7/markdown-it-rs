@@ -1,6 +1,8 @@
 //! HTML inline syntax from CommonMark
 //!
 //! <https://spec.commonmark.org/0.30/#raw-html>
+use smallstr::SmallStr;
+
 use super::anchor_delta;
 use super::utils::regexps::HTML_OPEN_CLOSE_TAG_RE;
 use crate::MarkdownIt;
@@ -52,25 +54,32 @@ fn special_html_scan_hook(state: &InlineState<'_>, start: usize, end: usize) -> 
 
 #[derive(Debug)]
 pub struct HtmlInline {
-    content: String,
+    content: SmallStr,
 }
 
 impl HtmlInline {
     /// Create a raw inline HTML payload.
     pub fn new(content: impl Into<String>) -> Self {
         Self {
-            content: content.into(),
+            content: SmallStr::from_string(content.into()),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn from_str(content: &str) -> Self {
+        Self {
+            content: SmallStr::from_str_slice(content),
         }
     }
 
     /// Borrow the raw inline HTML.
     pub fn as_str(&self) -> &str {
-        &self.content
+        self.content.as_str()
     }
 
     /// Replace the raw inline HTML.
     pub fn set_content(&mut self, content: impl Into<String>) {
-        self.content = content.into();
+        self.content = SmallStr::from_string(content.into());
     }
 }
 
@@ -114,7 +123,7 @@ impl InlineRule for HtmlInlineScanner {
         let (source, document) = state.remaining_and_document();
 
         Some((
-            Some(document.create_node(HtmlInline::new(source[..matched.consumed].to_owned()))),
+            Some(document.create_node(HtmlInline::from_str(&source[..matched.consumed]))),
             matched.consumed,
         ))
     }

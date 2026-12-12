@@ -616,7 +616,7 @@ impl<'a> InlineState<'a> {
     fn flush_text_range(&mut self, start: usize, end: usize) {
         let text = self
             .document
-            .create_node(Text::new(self.src[start..end].to_owned()));
+            .create_node(Text::from_str(&self.src[start..end]));
         #[cfg(feature = "sourcemap")]
         {
             let srcmap = self.get_map(start, end);
@@ -847,7 +847,7 @@ impl<'a> InlineState<'a> {
                     content.drain(..start);
                 }
 
-                let text = self.document.create_node(Text::new(content));
+                let text = self.document.create_node(Text::from_string_buffer(content));
                 #[cfg(feature = "sourcemap")]
                 self.document.node_mut(text).set_srcmap(srcmap);
                 self.nodes.push(text);

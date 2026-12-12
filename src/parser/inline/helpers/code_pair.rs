@@ -10,6 +10,8 @@
 //! length differs from the opener stay verbatim inside the body, and one pair
 //! of surrounding spaces is trimmed when the body is not all spaces. If two
 //! rules register the same marker, only the first matches.
+use smallstr::SmallStr;
+
 use crate::MarkdownIt;
 use crate::document::{Document, NodeId, Text};
 use crate::parser::inline::{InlineRule, InlineState};
@@ -68,7 +70,9 @@ impl<const MARKER: char> InlineRule for CodePairScanner<MARKER> {
             .unwrap()
             .0;
         let node = f(state.document, matched.marker_len);
-        let text = state.document.create_node(Text::new(matched.content));
+        let text = state
+            .document
+            .create_node(Text::from_small(matched.content));
         #[cfg(feature = "sourcemap")]
         {
             let srcmap = state.get_map(matched.content_start, matched.content_end);
@@ -93,7 +97,7 @@ struct CodePairMatch {
     content_start: usize,
     #[cfg(feature = "sourcemap")]
     content_end: usize,
-    content: String,
+    content: SmallStr,
 }
 
 fn scan_code_pair<const MARKER: char>(
@@ -109,15 +113,32 @@ fn scan_code_pair<const MARKER: char>(
     let mut mapped_start = bounds.content_start;
     #[cfg(feature = "sourcemap")]
     let mut mapped_end = bounds.content_end;
-    let mut content = src[bounds.content_start..bounds.content_end].replace('\n', " ");
-    if content.starts_with(' ') && content.ends_with(' ') && content.chars().any(|ch| ch != ' ') {
-        content = content[1..content.len() - 1].to_owned();
+    let mut slice = &src[bounds.content_start..bounds.content_end];
+    if slice.len() >= 2
+        && matches!(slice.as_bytes()[0], b' ' | b'\n')
+        && matches!(slice.as_bytes()[slice.len() - 1], b' ' | b'\n')
+        && slice.bytes().any(|b| b != b' ' && b != b'\n')
+    {
+        slice = &slice[1..slice.len() - 1];
         #[cfg(feature = "sourcemap")]
         {
             mapped_start += 1;
             mapped_end -= 1;
         }
     }
+    let content = if memchr::memchr(b'\n', slice.as_bytes()).is_some() {
+        let mut out = SmallStr::with_capacity(slice.len());
+        let mut rest = slice;
+        while let Some(pos) = memchr::memchr(b'\n', rest.as_bytes()) {
+            out.push_str(&rest[..pos]);
+            out.push(' ');
+            rest = &rest[pos + 1..];
+        }
+        out.push_str(rest);
+        out
+    } else {
+        SmallStr::from_str_slice(slice)
+    };
 
     Some(CodePairMatch {
         marker_len: bounds.marker_len,

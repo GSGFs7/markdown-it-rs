@@ -66,7 +66,7 @@ impl InlineRule for EscapeScanner {
                 Some(
                     state
                         .document
-                        .create_node(TextSpecial::new("\\", "\\", "escape")),
+                        .create_node(TextSpecial::from_strs("\\", "\\", "escape")),
                 ),
                 len,
             )),
@@ -74,17 +74,17 @@ impl InlineRule for EscapeScanner {
                 Some((Some(state.document.create_node(Hardbreak)), len))
             }
             EscapeMatch::Character { ch } => {
-                let markup = format!("\\{ch}");
+                let markup = &state.remaining()[..len];
                 let content = if ch.is_ascii_punctuation() {
-                    ch.to_string()
+                    &markup[1..]
                 } else {
-                    markup.clone()
+                    markup
                 };
                 Some((
                     Some(
                         state
                             .document
-                            .create_node(TextSpecial::new(content, markup, "escape")),
+                            .create_node(TextSpecial::from_strs(content, markup, "escape")),
                     ),
                     len,
                 ))

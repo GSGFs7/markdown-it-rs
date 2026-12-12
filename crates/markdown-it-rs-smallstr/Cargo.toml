@@ -1,0 +1,9 @@
+[package]
+name = "markdown-it-rs-smallstr"
+version = "0.1.0"
+description = "Internal 2-state small-string storage for markdown-it-rs"
+documentation = "https://docs.rs/markdown-it-rs-smallstr"
+repository = "https://github.com/GSGFs7/markdown-it-rs"
+keywords = ["string", "markdown"]
+license = "MIT"
+edition = "2024"

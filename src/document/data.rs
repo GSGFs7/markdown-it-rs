@@ -54,7 +54,7 @@ impl NodeData {
                 .downcast_mut::<Option<Text>>()
                 .and_then(Option::take)
                 .expect("checked Text TypeId");
-            let state = if text.as_str().is_empty() {
+            let state = if text.is_empty() {
                 FragmentState::EmptyOrEditedText
             } else {
                 FragmentState::NonEmptyText

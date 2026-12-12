@@ -19,7 +19,7 @@ impl TextReplacement {
         }
     }
 
-    fn push_to(&self, output: &mut String) {
+    fn push_to(&self, output: &mut smallstr::SmallStr) {
         match self {
             Self::String(value) => output.push_str(value),
             Self::Char(value) => output.push(*value),
@@ -272,7 +272,7 @@ impl EditBatch {
             let capacity = edits.iter().fold(text.len(), |len, edit| {
                 len - (edit.range.end - edit.range.start) + edit.replacement.len()
             });
-            let mut content = String::with_capacity(capacity);
+            let mut content = smallstr::SmallStr::with_capacity(capacity);
             let mut copied_until = 0;
             for edit in edits {
                 content.push_str(&text[copied_until..edit.range.start]);

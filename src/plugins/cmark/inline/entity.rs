@@ -69,12 +69,13 @@ pub struct EntityScanner;
 impl EntityScanner {
     fn parse(src: &str) -> Option<(TextSpecial, usize)> {
         let matched = scan_entity(src)?;
+        let mut buf = [0u8; 4];
         let content = match matched.value {
-            EntityValue::Character(ch) => ch.to_string(),
-            EntityValue::Named(value) => value.to_owned(),
+            EntityValue::Character(ch) => ch.encode_utf8(&mut buf),
+            EntityValue::Named(value) => value,
         };
         Some((
-            TextSpecial::new(content, src[..matched.len].to_owned(), "entity"),
+            TextSpecial::from_strs(content, &src[..matched.len], "entity"),
             matched.len,
         ))
     }
