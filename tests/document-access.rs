@@ -255,7 +255,9 @@ fn borrowed_unicode_text_can_produce_edits_without_copying_the_input() {
     #[cfg(feature = "sourcemap")]
     let srcmap = doc.node(id).srcmap();
     edits.commit(&mut doc);
-    doc.materialize_text(id).unwrap().insert(0, '新');
+    let mut prefix = EditBatch::new();
+    prefix.replace_text(id, 0..0, "新");
+    prefix.commit(&mut doc);
     assert_eq!(
         md.render_document(&doc, "html"),
         "<p>新雨 &amp; &lt;tag&gt;</p>\n"
@@ -282,7 +284,6 @@ fn owned_text_snapshot_and_generated_node_outlive_the_source_document() {
     edits.replace_value(id, TextSpecial::new("&", "&amp;", "entity"));
     edits.commit(&mut doc);
     assert!(doc.text(id).is_none());
-    assert!(doc.materialize_text(id).is_none());
     assert!(doc.value::<Text>(id).is_none());
     assert_eq!(doc.value::<TextSpecial>(id).unwrap().content(), "&");
     assert_eq!(md.render_document(&doc, "html"), "&amp;");

@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use crate::document::data::NodeData;
-use crate::document::{Document, NodeId, NodeValue};
+use crate::document::{Document, NodeId, NodeValue, Text};
 
 #[derive(Clone, Debug)]
 enum TextReplacement {
@@ -249,8 +249,9 @@ impl EditBatch {
         for edits in text_groups(&self.node_patches.text) {
             let node_id = edits[0].node;
             let text = document
-                .materialize_text(node_id)
-                .expect("text edit target must be a Text node");
+                .value_mut::<Text>(node_id)
+                .expect("text edit target must be a Text node")
+                .content_mut();
 
             if let [edit] = edits {
                 match &edit.replacement {

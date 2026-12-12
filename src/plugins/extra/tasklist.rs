@@ -117,8 +117,9 @@ pub fn process(document: &mut Document) {
 
         if plan.marker_len != plan.text_len {
             document
-                .materialize_text(plan.text)
+                .value_mut::<Text>(plan.text)
                 .expect("task marker text must remain a Text node")
+                .content_mut()
                 .replace_range(0..plan.marker_len, "");
             // Keep the parse-time srcmap even though it still covers the removed marker.
         }

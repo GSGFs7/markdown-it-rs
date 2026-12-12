@@ -83,10 +83,11 @@ pub(crate) fn fragments_join_children(document: &mut Document, nodes: &mut Vec<N
 pub(super) fn merge_text_into(document: &mut Document, target: NodeId, source: NodeId) {
     #[cfg(feature = "sourcemap")]
     let added_map = document.node(source).srcmap();
-    let content = std::mem::take(document.materialize_text(source).unwrap());
+    let content = std::mem::take(document.value_mut::<Text>(source).unwrap().content_mut());
     document
-        .materialize_text(target)
+        .value_mut::<Text>(target)
         .unwrap()
+        .content_mut()
         .push_str(&content);
     #[cfg(feature = "sourcemap")]
     extend_text_srcmap(document, target, added_map);

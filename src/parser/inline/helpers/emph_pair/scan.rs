@@ -284,7 +284,7 @@ pub(super) fn materialize_delimiters(
 }
 
 fn append_delimiter_to_text(document: &mut Document, target: NodeId, d: PendingDelimiter) {
-    let content = document.materialize_text(target).unwrap();
+    let content = document.value_mut::<Text>(target).unwrap().content_mut();
     d.append_to(content);
     #[cfg(feature = "sourcemap")]
     extend_text_srcmap(document, target, d.srcmap);

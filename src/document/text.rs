@@ -45,6 +45,11 @@ impl Text {
     pub fn set_content(&mut self, content: impl Into<String>) {
         self.content = content.into();
     }
+
+    #[inline]
+    pub(crate) fn content_mut(&mut self) -> &mut String {
+        &mut self.content
+    }
 }
 
 impl Document {
@@ -56,19 +61,6 @@ impl Document {
     #[track_caller]
     pub fn text(&self, id: NodeId) -> Option<&str> {
         self.value::<Text>(id).map(|text| text.content.as_str())
-    }
-
-    /// Obtain mutable owned content for a built-in [`Text`] node (may allocate).
-    ///
-    /// Prefer [`Document::text`] for reads and [`Text::set_content`] or
-    /// [`EditBatch`](crate::document::edit::EditBatch) for ordinary edits. Leaves `srcmap` unchanged.
-    ///
-    /// # Panics
-    /// Panics if the ID is invalid or stale. It must originate from this document.
-    #[inline]
-    #[track_caller]
-    pub fn materialize_text(&mut self, id: NodeId) -> Option<&mut String> {
-        self.value_mut::<Text>(id).map(|text| &mut text.content)
     }
 }
 
