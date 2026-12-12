@@ -17,15 +17,18 @@ python3 benchmarks/scripts/report.py --update-readme           # refresh root RE
 
 ## Corpus (121 documents)
 
-| Group        | Files | Source                                                                                      |
-| ------------ | ----: | ------------------------------------------------------------------------------------------- |
-| README       |    30 | Open-source project READMEs across multiple languages                                       |
-| Docs         |    30 | [The Rust Programming Language](https://github.com/rust-lang/book) chapters                 |
-| Articles     |    30 | [Rust blog](https://github.com/rust-lang/blog.rust-lang.org) posts                          |
-| Multilingual |    30 | [Open Source Guides](https://github.com/github/opensource.guide) (10 each: zh-hans, ja, ko) |
-| Spec         |     1 | [CommonMark 0.31.2](../tests/fixtures/commonmark/spec.txt)                                  |
+| Group        | Files |     KiB | Source                                                                                      |
+| ------------ | ----: | ------: | ------------------------------------------------------------------------------------------- |
+| README       |    30 |   211.2 | Open-source project READMEs across multiple languages                                       |
+| Docs         |    30 |   442.9 | [The Rust Programming Language](https://github.com/rust-lang/book) chapters                 |
+| Articles     |    30 |   224.0 | [Rust blog](https://github.com/rust-lang/blog.rust-lang.org) posts                          |
+| Multilingual |    30 |   633.8 | [Open Source Guides](https://github.com/github/opensource.guide) (10 each: zh-hans, ja, ko) |
+| Spec         |     1 |   200.2 | [CommonMark 0.31.2](../tests/fixtures/commonmark/spec.txt)                                  |
+| **Total**    |   121 | 1,712.1 |                                                                                             |
 
 External files are pinned by commit and SHA-256 in [corpus/manifest.json](corpus/manifest.json) and verified on every run (`download.py` can prefetch them). Files are rendered as-is (including front matter); the corpus favors technical writing and does not model chat or plugin-heavy sites.
+
+The Spec group contains a single file, but it is a ~200 KiB document—comparable in total bytes to each of the 30-file groups—so the equal-weight geomean is not skewed toward a tiny input.
 
 ## Methodology
 
