@@ -125,7 +125,7 @@ fn replace_text(input: &str) -> Option<String> {
     let mut result = if SCOPED_RE.is_match(input) {
         Cow::Owned(
             SCOPED_RE
-                .replace_all(input, |caps: &regex::Captures| {
+                .replace_all(input, |caps: &regex::Captures<'_>| {
                     replace_abbreviation(caps.get(0).unwrap().as_str()).to_owned()
                 })
                 .into_owned(),

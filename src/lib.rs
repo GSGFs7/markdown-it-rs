@@ -80,10 +80,14 @@
 //! | `cli` | no | Builds the `markdown-it` command-line binary. |
 // for bragging rights
 #![forbid(unsafe_code)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 //
 // useful asserts that's off by default
 #![warn(clippy::manual_assert)]
 #![warn(clippy::semicolon_if_nothing_returned)]
+#![warn(clippy::dbg_macro)]
+#![warn(clippy::todo)]
+#![warn(clippy::unimplemented)]
 //
 // these are often intentionally not collapsed for readability
 #![allow(clippy::collapsible_else_if)]
@@ -91,6 +95,10 @@
 #![allow(clippy::collapsible_match)]
 //
 #![warn(unreachable_pub)]
+#![warn(elided_lifetimes_in_paths)]
+#![warn(rustdoc::broken_intra_doc_links)]
+#![warn(rustdoc::private_intra_doc_links)]
+#![warn(rustdoc::bare_urls)]
 
 pub mod common;
 pub mod document;

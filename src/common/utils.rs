@@ -136,7 +136,7 @@ pub fn unescape_all(str: &str) -> Cow<'_, str> {
         return Cow::Borrowed(str);
     }
 
-    UNESCAPE_ALL_RE.replace_all(str, |captures: &regex::Captures| {
+    UNESCAPE_ALL_RE.replace_all(str, |captures: &regex::Captures<'_>| {
         let s = captures.get(0).unwrap().as_str();
         if let Some(m) = captures.get(1) {
             // \" -> "

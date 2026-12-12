@@ -84,8 +84,12 @@ syntect = { version = ">= 5.3.0, < 6", optional = true, default-features = false
 unicode-general-category = ">= 1.0.0, < 2"
 two-face = { version = ">= 0.5.0, < 0.6", optional = true, default-features = false, features = ["syntect-fancy"] }
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(tarpaulin_include)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(tarpaulin_include)', 'cfg(docsrs)'] }
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }

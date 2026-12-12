@@ -344,7 +344,7 @@ mod tests {
             LazyLock::new(|| Regex::new(r#"<math ([^>]+)>"#).unwrap());
 
         let html = STYLE_RE
-            .replace_all(html, |caps: &regex::Captures| {
+            .replace_all(html, |caps: &regex::Captures<'_>| {
                 let mut styles: Vec<&str> = caps[1]
                     .split(';')
                     .map(|s| s.trim())
@@ -356,7 +356,7 @@ mod tests {
             .into_owned();
 
         MATH_RE
-            .replace_all(&html, |caps: &regex::Captures| {
+            .replace_all(&html, |caps: &regex::Captures<'_>| {
                 let mut attrs: Vec<&str> = caps[1].split_whitespace().collect();
                 attrs.sort();
                 format!("<math {}>", attrs.join(" "))
