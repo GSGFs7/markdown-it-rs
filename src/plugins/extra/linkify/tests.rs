@@ -13,6 +13,26 @@ fn session_cleanup_order_is_independent_of_plugin_registration_order() {
 }
 
 #[test]
+fn warmed_parser_refreshes_fuzzy_links_across_sources() {
+    let mut md = crate::MarkdownIt::new();
+    super::add(&mut md);
+    for fuzzy_links in [true, false, true] {
+        md.ext.insert(super::LinkifyOptions { fuzzy_links });
+        let html = md.render("example.org\n\n[a@b.co](/label) and example.net");
+        let expected = if fuzzy_links {
+            r#"<p><a href="http://example.org">example.org</a></p>
+<p><a href="/label">a@b.co</a> and <a href="http://example.net">example.net</a></p>
+"#
+        } else {
+            r#"<p>example.org</p>
+<p><a href="/label">a@b.co</a> and example.net</p>
+"#
+        };
+        assert_eq!(html, expected);
+    }
+}
+
+#[test]
 fn warmed_parser_refreshes_linkify_postpass_configuration() {
     use crate::parser::inline::InlineParserRule;
 
@@ -131,10 +151,10 @@ fn unmatched_html_anchor_retries_linkification() {
 fn direct_prescan_marks_linkify_enabled_without_inline_scanners() {
     use super::{
         LinkifyEmailScanner,
-        LinkifyEnabled,
         LinkifyFuzzyScanner,
         LinkifyPrescan,
         LinkifyScanner,
+        LinkifyState,
     };
     use crate::document::Root;
     use crate::parser::block::BlockParserRule;
@@ -159,7 +179,7 @@ fn direct_prescan_marks_linkify_enabled_without_inline_scanners() {
                 let document = md.parse(source);
                 let root = document.node(document.root()).cast::<Root>().unwrap();
                 assert!(
-                    root.ext.contains::<LinkifyEnabled>(),
+                    root.ext.contains::<LinkifyState>(),
                     "{source:?}, before_blocks={before_blocks}, limit={limit}"
                 );
             }

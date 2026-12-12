@@ -113,6 +113,17 @@ fn core_linkify_processes_nested_subranges_without_reprocessing_links() {
 
 #[cfg(feature = "linkify")]
 #[test]
+fn linkify_respects_child_end_inside_a_prescanned_url() {
+    let mut md = parser();
+    markdown_it::plugins::extra::linkify::add(&mut md);
+    assert_eq!(
+        md.render("{ https://example.org/a}tail"),
+        "<p>{ <a href=\"https://example.org/a\">https://example.org/a</a>}tail</p>\n"
+    );
+}
+
+#[cfg(feature = "linkify")]
+#[test]
 fn core_linkify_ignores_subrange_nodes_discarded_by_the_parent_rule() {
     struct DiscardChildren;
     impl InlineRule for DiscardChildren {
