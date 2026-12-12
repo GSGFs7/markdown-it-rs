@@ -22,12 +22,7 @@ use crate::parser::block::BlockState;
 use crate::plugin::PluginSpec;
 use crate::plugin::container_context::{ContainerHtml, ContainerText};
 use crate::plugin::html::validate_tag;
-use crate::plugin::renderer::{
-    ContainerHtmlRenderer,
-    ContainerTextRenderer,
-    Renderers,
-    WithRenderer,
-};
+use crate::plugin::renderer::{ContainerHtmlRenderer, ContainerTextRenderer, Renderers};
 use crate::plugin::spec::{PluginInstallContext, PluginInstaller};
 use crate::render::{NodeRenderer, RenderContext, Writer, write_html_close, write_html_open};
 
@@ -59,21 +54,20 @@ impl<T: NodeValue> NodeRenderer<T> for BlockContainerTagRenderer<T> {
 }
 
 type ContainerParseFn<T> =
-    Arc<dyn Fn(&mut BlockContainerState<'_>) -> Option<T> + Send + Sync + 'static>;
+    Box<dyn Fn(&mut BlockContainerState<'_>) -> Option<T> + Send + Sync + 'static>;
 
 /// Builds one block container inside a [`PluginSpec`].
 ///
-/// A parser and at least one renderer are required before [`finish`](Self::finish).
+/// A parser and at least one renderer are required before calling
+/// [`finish`](Self::finish) (otherwise `finish` panics).
 /// Paragraph interruption is disabled by default.
 #[must_use = "call finish() to add this container to its plugin"]
-pub struct BlockContainerBuilder<T: NodeValue, P = (), R = ()> {
+pub struct BlockContainerBuilder<T: NodeValue> {
     plugin: PluginSpec,
     rule: Option<String>,
     interrupts_paragraph: bool,
-    parse: P,
-    render: R,
+    parse: Option<ContainerParseFn<T>>,
     renderers: Renderers,
-    payload: PhantomData<fn() -> T>,
 }
 
 impl<T: NodeValue> BlockContainerBuilder<T> {
@@ -82,15 +76,11 @@ impl<T: NodeValue> BlockContainerBuilder<T> {
             plugin,
             rule: None,
             interrupts_paragraph: false,
-            parse: (),
-            render: (),
+            parse: None,
             renderers: Renderers::default(),
-            payload: PhantomData,
         }
     }
-}
 
-impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
     /// Set an optional local name for this rule (used in diagnostics and
     /// duplicate-rule checks within the owning plugin).
     pub fn name(mut self, rule: impl Into<String>) -> Self {
@@ -115,24 +105,17 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
     ///
     /// The callback must be free of side effects because it may also run while
     /// probing paragraph interruption.
-    pub fn parse<F>(self, parse: F) -> BlockContainerBuilder<T, F, R>
+    pub fn parse<F>(mut self, parse: F) -> Self
     where
         F: Fn(&mut BlockContainerState<'_>) -> Option<T> + Send + Sync + 'static,
     {
-        BlockContainerBuilder {
-            plugin: self.plugin,
-            rule: self.rule,
-            interrupts_paragraph: self.interrupts_paragraph,
-            parse,
-            render: self.render,
-            renderers: self.renderers,
-            payload: PhantomData,
-        }
+        self.parse = Some(Box::new(parse));
+        self
     }
 
     /// Register a block HTML callback (use [`ContainerHtml::render_children`]
     /// for the body; separated from adjacent blocks by line breaks).
-    pub fn render_html<F>(self, render: F) -> BlockContainerBuilder<T, P, WithRenderer>
+    pub fn render_html<F>(self, render: F) -> Self
     where
         F: Fn(&T, &mut ContainerHtml<'_, '_>) + Send + Sync + 'static,
     {
@@ -141,7 +124,7 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
 
     /// Register a block plain-text callback (use [`ContainerText::render_children`]
     /// for the body; separated from adjacent blocks by line breaks).
-    pub fn render_text<F>(self, render: F) -> BlockContainerBuilder<T, P, WithRenderer>
+    pub fn render_text<F>(self, render: F) -> Self
     where
         F: Fn(&T, &mut ContainerText<'_, '_>) + Send + Sync + 'static,
     {
@@ -153,7 +136,7 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
     /// # Panics
     ///
     /// Panics if `tag` is not a valid ASCII HTML tag name.
-    pub fn html_tag(self, tag: impl Into<String>) -> BlockContainerBuilder<T, P, WithRenderer> {
+    pub fn html_tag(self, tag: impl Into<String>) -> Self {
         let tag = tag.into();
         validate_tag(&tag);
         self.render_with("html", BlockContainerTagRenderer::<T>::new(tag))
@@ -167,32 +150,29 @@ impl<T: NodeValue, P, R> BlockContainerBuilder<T, P, R> {
         mut self,
         format: impl Into<String>,
         renderer: N,
-    ) -> BlockContainerBuilder<T, P, WithRenderer> {
+    ) -> Self {
         self.renderers.add::<T, _>(format, renderer);
-        BlockContainerBuilder {
-            plugin: self.plugin,
-            rule: self.rule,
-            interrupts_paragraph: self.interrupts_paragraph,
-            parse: self.parse,
-            render: WithRenderer,
-            renderers: self.renderers,
-            payload: PhantomData,
-        }
+        self
     }
-}
 
-impl<T: NodeValue, P> BlockContainerBuilder<T, P, WithRenderer>
-where
-    P: Fn(&mut BlockContainerState<'_>) -> Option<T> + Send + Sync + 'static,
-{
     /// Add the container to its plugin and continue building that plugin.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no parser or no renderer was configured.
+    #[track_caller]
     pub fn finish(self) -> PluginSpec {
+        let Some(parse) = self.parse else {
+            self.plugin
+                .missing_setting(self.rule.as_deref(), "block_container", "parse()");
+        };
         let installer = ConfiguredBlockContainer::<T> {
             rule: self.rule,
             interrupts_paragraph: self.interrupts_paragraph,
-            parse: Arc::new(self.parse),
+            parse,
         };
-        self.plugin.with_installer(self.renderers.attach(installer))
+        self.renderers
+            .attach(self.plugin, "block_container", installer)
     }
 }
 

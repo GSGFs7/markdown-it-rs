@@ -1,34 +1,27 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use crate::MarkdownIt;
 use crate::document::{Document, NodeId, NodeValue};
 use crate::parser::inline::InlineState;
-use crate::plugin::renderer::{
-    HtmlCallbackRenderer,
-    Renderers,
-    TextCallbackRenderer,
-    WithRenderer,
-};
+use crate::plugin::renderer::{HtmlCallbackRenderer, Renderers, TextCallbackRenderer};
 use crate::plugin::spec::{PluginInstallContext, PluginInstaller};
 use crate::plugin::{Html, InlinePluginState, PluginSpec};
 use crate::render::{NodeRenderer, Writer};
 
-type ParseFn<T> = Arc<dyn Fn(&mut InlinePluginState<'_>) -> Option<T> + Send + Sync + 'static>;
+type ParseFn<T> = Box<dyn Fn(&mut InlinePluginState<'_>) -> Option<T> + Send + Sync + 'static>;
 
 /// Builds one inline leaf inside a [`PluginSpec`].
 ///
-/// A parser and at least one renderer are required before [`finish`](Self::finish).
-/// The marker defaults to `'\0'`, which tries matching at every position.
+/// A parser and at least one renderer are required before calling
+/// [`finish`](Self::finish) (otherwise `finish` panics). The marker defaults
+/// to `'\0'`, which tries matching at every position.
 #[must_use = "call finish() to add this leaf to its plugin"]
-pub struct InlineLeafBuilder<T: NodeValue, P = (), R = ()> {
+pub struct InlineLeafBuilder<T: NodeValue> {
     plugin: PluginSpec,
     rule: Option<String>,
     marker: char,
-    parse: P,
-    render: R,
+    parse: Option<ParseFn<T>>,
     renderers: Renderers,
-    payload: PhantomData<fn() -> T>,
 }
 
 impl<T: NodeValue> InlineLeafBuilder<T> {
@@ -37,15 +30,11 @@ impl<T: NodeValue> InlineLeafBuilder<T> {
             plugin,
             rule: None,
             marker: '\0',
-            parse: (),
-            render: (),
+            parse: None,
             renderers: Renderers::default(),
-            payload: PhantomData,
         }
     }
-}
 
-impl<T: NodeValue, P, R> InlineLeafBuilder<T, P, R> {
     /// Set an optional local name for this rule (used in diagnostics and
     /// duplicate-rule checks within the owning plugin).
     pub fn name(mut self, rule: impl Into<String>) -> Self {
@@ -65,23 +54,16 @@ impl<T: NodeValue, P, R> InlineLeafBuilder<T, P, R> {
     /// The callback may run during boundary probing as well as actual parsing.
     /// Returning `None` only rolls back the local cursor, not external side
     /// effects, so keep the callback free of observable side effects.
-    pub fn parse<F>(self, parse: F) -> InlineLeafBuilder<T, F, R>
+    pub fn parse<F>(mut self, parse: F) -> Self
     where
         F: Fn(&mut InlinePluginState<'_>) -> Option<T> + Send + Sync + 'static,
     {
-        InlineLeafBuilder {
-            plugin: self.plugin,
-            rule: self.rule,
-            marker: self.marker,
-            parse,
-            render: self.render,
-            renderers: self.renderers,
-            payload: PhantomData,
-        }
+        self.parse = Some(Box::new(parse));
+        self
     }
 
     /// Register an HTML callback. Text and attribute values are escaped.
-    pub fn render_html<F>(self, render: F) -> InlineLeafBuilder<T, P, WithRenderer>
+    pub fn render_html<F>(self, render: F) -> Self
     where
         F: Fn(&T, &mut Html) + Send + Sync + 'static,
     {
@@ -109,7 +91,7 @@ impl<T: NodeValue, P, R> InlineLeafBuilder<T, P, R> {
     /// assert_eq!(md.render_document(&document, "html"), "<p>Go 🚀!</p>\n");
     /// assert_eq!(md.render_document(&document, "text"), "Go [rocket]!\n");
     /// ```
-    pub fn render_text<F>(self, render: F) -> InlineLeafBuilder<T, P, WithRenderer>
+    pub fn render_text<F>(self, render: F) -> Self
     where
         F: Fn(&T, &mut Writer) + Send + Sync + 'static,
     {
@@ -124,32 +106,28 @@ impl<T: NodeValue, P, R> InlineLeafBuilder<T, P, R> {
         mut self,
         format: impl Into<String>,
         renderer: N,
-    ) -> InlineLeafBuilder<T, P, WithRenderer> {
+    ) -> Self {
         self.renderers.add::<T, _>(format, renderer);
-        InlineLeafBuilder {
-            plugin: self.plugin,
-            rule: self.rule,
-            marker: self.marker,
-            parse: self.parse,
-            render: WithRenderer,
-            renderers: self.renderers,
-            payload: PhantomData,
-        }
+        self
     }
-}
 
-impl<T: NodeValue, P> InlineLeafBuilder<T, P, WithRenderer>
-where
-    P: Fn(&mut InlinePluginState<'_>) -> Option<T> + Send + Sync + 'static,
-{
     /// Add the leaf to its owning plugin and resume building that plugin.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no parser or no renderer was configured.
+    #[track_caller]
     pub fn finish(self) -> PluginSpec {
+        let Some(parse) = self.parse else {
+            self.plugin
+                .missing_setting(self.rule.as_deref(), "inline_leaf", "parse()");
+        };
         let installer = ConfiguredLeaf::<T> {
             rule: self.rule,
             marker: self.marker,
-            parse: Arc::new(self.parse),
+            parse,
         };
-        self.plugin.with_installer(self.renderers.attach(installer))
+        self.renderers.attach(self.plugin, "inline_leaf", installer)
     }
 }
 

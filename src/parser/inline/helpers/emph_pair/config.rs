@@ -3,12 +3,13 @@ use std::sync::Arc;
 
 use crate::document::{Document, NodeId};
 
+pub(crate) type NodeFactory = Arc<dyn Fn(&mut Document) -> NodeId + Send + Sync>;
 type NodeIdFn = fn(&mut Document) -> NodeId;
 
 #[derive(Clone)]
 pub(super) enum PairFactory {
     Static(NodeIdFn),
-    Captured(Arc<dyn Fn(&mut Document) -> NodeId + Send + Sync>),
+    Captured(NodeFactory),
 }
 
 impl PairFactory {

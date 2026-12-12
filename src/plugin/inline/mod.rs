@@ -7,7 +7,7 @@ mod state;
 
 pub use self::container::{InlineContainerBuilder, InlineContainerPart, InlineContainerState};
 pub use self::leaf::InlineLeafBuilder;
-pub use self::pair::{InlinePairBuilder, PairDelimiter};
+pub use self::pair::InlinePairBuilder;
 pub use self::state::InlinePluginState;
 pub use crate::parser::inline::helpers::paired_span::{
     EscapePolicy,

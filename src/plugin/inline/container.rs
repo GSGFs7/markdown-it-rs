@@ -16,12 +16,7 @@ use crate::parser::inline::InlineState;
 use crate::parser::inline::helpers::paired_span::{self, PairMatch, PairOptions};
 use crate::plugin::container_context::{ContainerHtml, ContainerText};
 use crate::plugin::html::validate_tag;
-use crate::plugin::renderer::{
-    ContainerHtmlRenderer,
-    ContainerTextRenderer,
-    Renderers,
-    WithRenderer,
-};
+use crate::plugin::renderer::{ContainerHtmlRenderer, ContainerTextRenderer, Renderers};
 use crate::plugin::spec::{PluginInstallContext, PluginInstaller};
 use crate::plugin::{InlinePluginState, PluginSpec};
 use crate::render::{NodeRenderer, RenderContext, Writer, write_html_close, write_html_open};
@@ -215,23 +210,22 @@ impl<T: NodeValue> NodeRenderer<T> for ContainerTagRenderer<T> {
 }
 
 type ParseFn<T> =
-    Arc<dyn for<'a> Fn(&mut InlineContainerState<'a>) -> Option<T> + Send + Sync + 'static>;
+    Box<dyn for<'a> Fn(&mut InlineContainerState<'a>) -> Option<T> + Send + Sync + 'static>;
 
 /// Builds one inline container inside a [`PluginSpec`].
 ///
-/// A parser and at least one renderer are required before [`finish`](Self::finish).
+/// A parser and at least one renderer are required before calling
+/// [`finish`](Self::finish) (otherwise `finish` panics).
 /// The parser records parts through [`InlineContainerState`]; see that type for
 /// cursor and part-recording methods. The marker defaults to `'\0'`, which
 /// tries matching at every position.
 #[must_use = "call finish() to add this container to its plugin"]
-pub struct InlineContainerBuilder<T: NodeValue, P = (), R = ()> {
+pub struct InlineContainerBuilder<T: NodeValue> {
     plugin: PluginSpec,
     rule: Option<String>,
     marker: char,
-    parse: P,
-    render: R,
+    parse: Option<ParseFn<T>>,
     renderers: Renderers,
-    payload: PhantomData<fn() -> T>,
 }
 
 impl<T: NodeValue> InlineContainerBuilder<T> {
@@ -240,15 +234,11 @@ impl<T: NodeValue> InlineContainerBuilder<T> {
             plugin,
             rule: None,
             marker: '\0',
-            parse: (),
-            render: (),
+            parse: None,
             renderers: Renderers::default(),
-            payload: PhantomData,
         }
     }
-}
 
-impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
     /// Set an optional local name for this rule (used in diagnostics and
     /// duplicate-rule checks within the owning plugin).
     pub fn name(mut self, rule: impl Into<String>) -> Self {
@@ -318,24 +308,17 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
     /// ```
     ///
     /// [`render_children`]: ContainerHtml::render_children
-    pub fn parse<F>(self, parse: F) -> InlineContainerBuilder<T, F, R>
+    pub fn parse<F>(mut self, parse: F) -> Self
     where
         F: for<'a> Fn(&mut InlineContainerState<'a>) -> Option<T> + Send + Sync + 'static,
     {
-        InlineContainerBuilder {
-            plugin: self.plugin,
-            rule: self.rule,
-            marker: self.marker,
-            parse,
-            render: self.render,
-            renderers: self.renderers,
-            payload: PhantomData,
-        }
+        self.parse = Some(Box::new(parse));
+        self
     }
 
     /// Register an HTML callback (use [`ContainerHtml::render_children`] or
     /// [`ContainerHtml::render_part`] for the body).
-    pub fn render_html<F>(self, render: F) -> InlineContainerBuilder<T, P, WithRenderer>
+    pub fn render_html<F>(self, render: F) -> Self
     where
         F: for<'a, 'b> Fn(&T, &mut ContainerHtml<'a, 'b>) + Send + Sync + 'static,
     {
@@ -344,7 +327,7 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
 
     /// Register a plain-text callback (use [`ContainerText::render_children`] or
     /// [`ContainerText::render_part`] for the body).
-    pub fn render_text<F>(self, render: F) -> InlineContainerBuilder<T, P, WithRenderer>
+    pub fn render_text<F>(self, render: F) -> Self
     where
         F: for<'a, 'b> Fn(&T, &mut ContainerText<'a, 'b>) + Send + Sync + 'static,
     {
@@ -356,7 +339,7 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
     /// # Panics
     ///
     /// Panics if `tag` is not a valid ASCII HTML tag name.
-    pub fn html_tag(self, tag: impl Into<String>) -> InlineContainerBuilder<T, P, WithRenderer> {
+    pub fn html_tag(self, tag: impl Into<String>) -> Self {
         let tag = tag.into();
         validate_tag(&tag);
         self.render_with("html", ContainerTagRenderer::<T>::new(tag))
@@ -367,35 +350,32 @@ impl<T: NodeValue, P, R> InlineContainerBuilder<T, P, R> {
         mut self,
         format: impl Into<String>,
         renderer: N,
-    ) -> InlineContainerBuilder<T, P, WithRenderer> {
+    ) -> Self {
         let format = format.into();
         self.renderers
             .add::<InlineContainerPart, _>(&format, PartRenderer);
         self.renderers.add::<T, _>(format, renderer);
-        InlineContainerBuilder {
-            plugin: self.plugin,
-            rule: self.rule,
-            marker: self.marker,
-            parse: self.parse,
-            render: WithRenderer,
-            renderers: self.renderers,
-            payload: PhantomData,
-        }
+        self
     }
-}
 
-impl<T: NodeValue, P> InlineContainerBuilder<T, P, WithRenderer>
-where
-    P: for<'a> Fn(&mut InlineContainerState<'a>) -> Option<T> + Send + Sync + 'static,
-{
     /// Add the container to its owning plugin and resume building that plugin.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no parser or no renderer was configured.
+    #[track_caller]
     pub fn finish(self) -> PluginSpec {
+        let Some(parse) = self.parse else {
+            self.plugin
+                .missing_setting(self.rule.as_deref(), "inline_container", "parse()");
+        };
         let installer = ConfiguredInlineContainer::<T> {
             rule: self.rule,
             marker: self.marker,
-            parse: Arc::new(self.parse),
+            parse,
         };
-        self.plugin.with_installer(self.renderers.attach(installer))
+        self.renderers
+            .attach(self.plugin, "inline_container", installer)
     }
 }
 

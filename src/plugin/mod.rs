@@ -81,11 +81,9 @@ pub use self::inline::{
     InlinePairBuilder,
     InlinePluginState,
     NestingPolicy,
-    PairDelimiter,
     PairMatch,
     PairOptions,
 };
-pub use self::renderer::WithRenderer;
 pub use self::spec::PluginSpec;
 pub use self::transform::{transform_plugin_mark, transform_rule_mark};
 

@@ -1,15 +1,12 @@
 use std::marker::PhantomData;
 
-use super::Html;
 use super::container_context::{ContainerHtml, ContainerText};
 use super::html::render_html_fragment;
 use super::spec::{PluginInstallContext, PluginInstaller, RegistrationContext};
+use super::{Html, PluginSpec};
 use crate::MarkdownIt;
 use crate::document::{Node, NodeValue};
 use crate::render::{NodeRenderer, RenderContext, Writer};
-
-/// Builder state indicating that at least one output renderer is configured.
-pub struct WithRenderer;
 
 type InstallRenderer = Box<dyn FnOnce(&mut MarkdownIt) + Send>;
 
@@ -29,14 +26,20 @@ impl Renderers {
         }));
     }
 
+    #[track_caller]
     pub(super) fn attach<I: PluginInstaller + 'static>(
         self,
+        plugin: PluginSpec,
+        builder: &str,
         installer: I,
-    ) -> Box<dyn PluginInstaller> {
-        Box::new(RenderedInstaller {
+    ) -> PluginSpec {
+        if self.0.is_empty() {
+            plugin.missing_setting(installer.name(), builder, "at least one renderer");
+        }
+        plugin.with_installer(Box::new(RenderedInstaller {
             installer,
             renderers: self,
-        })
+        }))
     }
 }
 

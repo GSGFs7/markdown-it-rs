@@ -1,38 +1,31 @@
 //! High-level block leaves built on shared block plugin infrastructure.
 
 use std::fmt;
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::shared::{BlockPluginState, ErasedBlockPlugin, block_window_end, install_block_plugin};
 use crate::MarkdownIt;
 use crate::document::{NodeId, NodeValue};
 use crate::parser::block::BlockState;
-use crate::plugin::renderer::{
-    HtmlCallbackRenderer,
-    Renderers,
-    TextCallbackRenderer,
-    WithRenderer,
-};
+use crate::plugin::renderer::{HtmlCallbackRenderer, Renderers, TextCallbackRenderer};
 use crate::plugin::spec::{PluginInstallContext, PluginInstaller};
 use crate::plugin::{Html, PluginSpec};
 use crate::render::{NodeRenderer, Writer};
 
-type ParseFn<T> = Arc<dyn Fn(&mut BlockPluginState<'_>) -> Option<T> + Send + Sync + 'static>;
+type ParseFn<T> = Box<dyn Fn(&mut BlockPluginState<'_>) -> Option<T> + Send + Sync + 'static>;
 
 /// Builds one block leaf inside a [`PluginSpec`].
 ///
-/// A parser and at least one renderer are required before [`finish`](Self::finish).
+/// A parser and at least one renderer are required before calling
+/// [`finish`](Self::finish) (otherwise `finish` panics).
 /// Paragraph interruption is disabled by default.
 #[must_use = "call finish() to add this leaf to its plugin"]
-pub struct BlockLeafBuilder<T: NodeValue, P = (), R = ()> {
+pub struct BlockLeafBuilder<T: NodeValue> {
     plugin: PluginSpec,
     rule: Option<String>,
     interrupts_paragraph: bool,
-    parse: P,
-    render: R,
+    parse: Option<ParseFn<T>>,
     renderers: Renderers,
-    payload: PhantomData<fn() -> T>,
 }
 
 impl<T: NodeValue> BlockLeafBuilder<T> {
@@ -41,15 +34,11 @@ impl<T: NodeValue> BlockLeafBuilder<T> {
             plugin,
             rule: None,
             interrupts_paragraph: false,
-            parse: (),
-            render: (),
+            parse: None,
             renderers: Renderers::default(),
-            payload: PhantomData,
         }
     }
-}
 
-impl<T: NodeValue, P, R> BlockLeafBuilder<T, P, R> {
     /// Set an optional local name for this rule (used in diagnostics and
     /// duplicate-rule checks within the owning plugin).
     pub fn name(mut self, rule: impl Into<String>) -> Self {
@@ -71,24 +60,17 @@ impl<T: NodeValue, P, R> BlockLeafBuilder<T, P, R> {
     ///
     /// This may also run during paragraph-interruption checks, so keep it free
     /// of side effects.
-    pub fn parse<F>(self, parse: F) -> BlockLeafBuilder<T, F, R>
+    pub fn parse<F>(mut self, parse: F) -> Self
     where
         F: Fn(&mut BlockPluginState<'_>) -> Option<T> + Send + Sync + 'static,
     {
-        BlockLeafBuilder {
-            plugin: self.plugin,
-            rule: self.rule,
-            interrupts_paragraph: self.interrupts_paragraph,
-            parse,
-            render: self.render,
-            renderers: self.renderers,
-            payload: PhantomData,
-        }
+        self.parse = Some(Box::new(parse));
+        self
     }
 
     /// Register a block HTML callback (separated from adjacent blocks by line
     /// breaks; text and attributes are escaped).
-    pub fn render_html<F>(self, render: F) -> BlockLeafBuilder<T, P, WithRenderer>
+    pub fn render_html<F>(self, render: F) -> Self
     where
         F: Fn(&T, &mut Html) + Send + Sync + 'static,
     {
@@ -100,7 +82,7 @@ impl<T: NodeValue, P, R> BlockLeafBuilder<T, P, R> {
     /// Writes directly to [`Writer`] and separates adjacent blocks with line
     /// breaks without duplicating trailing newlines. Use
     /// [`render_with`](Self::render_with) to control line breaks directly.
-    pub fn render_text<F>(self, render: F) -> BlockLeafBuilder<T, P, WithRenderer>
+    pub fn render_text<F>(self, render: F) -> Self
     where
         F: Fn(&T, &mut Writer) + Send + Sync + 'static,
     {
@@ -115,32 +97,28 @@ impl<T: NodeValue, P, R> BlockLeafBuilder<T, P, R> {
         mut self,
         format: impl Into<String>,
         renderer: N,
-    ) -> BlockLeafBuilder<T, P, WithRenderer> {
+    ) -> Self {
         self.renderers.add::<T, _>(format, renderer);
-        BlockLeafBuilder {
-            plugin: self.plugin,
-            rule: self.rule,
-            interrupts_paragraph: self.interrupts_paragraph,
-            parse: self.parse,
-            render: WithRenderer,
-            renderers: self.renderers,
-            payload: PhantomData,
-        }
+        self
     }
-}
 
-impl<T: NodeValue, P> BlockLeafBuilder<T, P, WithRenderer>
-where
-    P: Fn(&mut BlockPluginState<'_>) -> Option<T> + Send + Sync + 'static,
-{
     /// Add the leaf to its plugin and continue building that plugin.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no parser or no renderer was configured.
+    #[track_caller]
     pub fn finish(self) -> PluginSpec {
+        let Some(parse) = self.parse else {
+            self.plugin
+                .missing_setting(self.rule.as_deref(), "block_leaf", "parse()");
+        };
         let installer = ConfiguredBlockLeaf::<T> {
             rule: self.rule,
             interrupts_paragraph: self.interrupts_paragraph,
-            parse: Arc::new(self.parse),
+            parse,
         };
-        self.plugin.with_installer(self.renderers.attach(installer))
+        self.renderers.attach(self.plugin, "block_leaf", installer)
     }
 }
 

@@ -22,10 +22,10 @@ struct InstalledPlugins(HashMap<String, HashSet<String>>);
 /// A plugin assembled from syntax rules, transforms, and optional dependencies.
 ///
 /// Syntax rules are unnamed by default (with an optional `.name(...)` for
-/// diagnostics), and explicit rule names are local to the plugin. Builder
-/// methods enforce required callbacks at compile time before `.finish()` is
-/// available. See the [module documentation](crate::plugin) for an overview,
-/// renderer override rules, and ordering semantics.
+/// diagnostics), and explicit rule names are local to the plugin. Calling
+/// `.finish()` panics if required builder settings are missing.
+/// See the [module documentation](crate::plugin) for an overview, renderer
+/// override rules, and ordering semantics.
 pub struct PluginSpec {
     name: String,
     installers: Vec<Box<dyn PluginInstaller>>,
@@ -341,6 +341,17 @@ impl PluginSpec {
     /// parser partially modified; discard it in that case.
     pub fn install(self, md: &mut MarkdownIt) {
         install_plugins(md, self.expand());
+    }
+
+    #[cold]
+    #[track_caller]
+    pub(super) fn missing_setting(&self, rule: Option<&str>, builder: &str, required: &str) -> ! {
+        let plugin = self.name();
+        let label = match rule {
+            Some(rule) => format!("{plugin}:{rule}"),
+            None => plugin.to_owned(),
+        };
+        panic!("{label}: {builder} builder requires {required} before finish()");
     }
 
     pub(super) fn with_installer(mut self, installer: Box<dyn PluginInstaller>) -> Self {
