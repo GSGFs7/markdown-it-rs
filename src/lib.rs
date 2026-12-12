@@ -94,8 +94,6 @@
 
 pub mod common;
 pub mod document;
-#[doc(hidden)]
-pub mod examples;
 pub mod links;
 mod markdown_it;
 pub mod parser;
