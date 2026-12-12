@@ -41,77 +41,80 @@ pub(crate) fn parse_link_destination_cow(
     start: usize,
     max: usize,
 ) -> Option<ParsedLinkFragment<'_>> {
-    let mut chars = str[start..max].chars().peekable();
-    let mut pos = start;
-
-    if let Some('<') = chars.peek() {
-        chars.next(); // skip '<'
-        pos += 1;
-        loop {
-            match chars.next() {
-                Some('\n' | '<') | None => return None,
-                Some('>') => {
+    // All delimiters are ASCII. UTF-8 continuation bytes cannot terminate
+    // either scan, even when a backslash skips just the leading byte.
+    let bytes = &str.as_bytes()[start..max];
+    if bytes.first() == Some(&b'<') {
+        let mut pos = 1;
+        let mut needs_unescape = false;
+        while let Some(&byte) = bytes.get(pos) {
+            match byte {
+                b'\n' | b'<' => return None,
+                b'>' => {
+                    let raw = &str[start + 1..start + pos];
                     return Some(ParsedLinkFragment {
-                        pos: pos + 1,
-                        str: unescape_all(&str[start + 1..pos]),
+                        pos: start + pos + 1,
+                        str: if needs_unescape {
+                            unescape_all(raw)
+                        } else {
+                            Cow::Borrowed(raw)
+                        },
                     });
                 }
-                Some('\\') => {
-                    let x = chars.next()?;
-                    pos += 1 + x.len_utf8();
+                b'\\' => {
+                    needs_unescape = true;
+                    pos += 2;
                 }
-                Some(x) => {
-                    pos += x.len_utf8();
-                }
-            }
-        }
-    } else {
-        let mut level: u32 = 0;
-        loop {
-            match chars.next() {
-                // space + ascii control characters
-                Some('\0'..=' ' | '\x7f') | None => break,
-                Some('\\') => match chars.next() {
-                    Some(' ') | None => {
-                        // [a](/url\ "title")
-                        //          ^--- this space can't be escape in CommonMark
-                        // it should be:
-                        //  <a href="/url%5C" title="title">a</a>
-                        //               ^^^--- backslash here
-                        pos += 1;
-                        break;
-                    }
-                    Some(x) => pos += 1 + x.len_utf8(),
-                },
-                Some('(') => {
-                    level += 1;
-                    if level > 32 {
-                        return None;
-                    }
+                b'&' => {
+                    needs_unescape = true;
                     pos += 1;
                 }
-                Some(')') => {
-                    if level == 0 {
-                        break;
-                    }
-                    level -= 1;
-                    pos += 1;
-                }
-                Some(x) => {
-                    pos += x.len_utf8();
-                }
+                _ => pos += 1,
             }
         }
-
-        if level != 0 {
-            return None;
-        }
-
-        Some(ParsedLinkFragment {
-            pos,
-            str: unescape_all(&str[start..pos]),
-        })
+        return None;
     }
+
+    let mut pos = 0;
+    let mut level = 0u32;
+    let mut needs_unescape = false;
+    while let Some(&byte) = bytes.get(pos) {
+        match byte {
+            0..=b' ' | 0x7f => break,
+            b'\\' => {
+                needs_unescape = true;
+                pos += 1;
+                // A space still separates the title after a backslash.
+                if matches!(bytes.get(pos), Some(b' ') | None) {
+                    break;
+                }
+            }
+            b'&' => needs_unescape = true,
+            b'(' => {
+                level += 1;
+                if level > 32 {
+                    return None;
+                }
+            }
+            b')' if level == 0 => break,
+            b')' => level -= 1,
+            _ => {}
+        }
+        pos += 1;
+    }
+    if level != 0 {
+        return None;
+    }
+
+    let raw = &str[start..start + pos];
+    Some(ParsedLinkFragment {
+        pos: start + pos,
+        str: if needs_unescape {
+            unescape_all(raw)
+        } else {
+            Cow::Borrowed(raw)
+        },
+    })
 }
 
 /// Helper function used to parse `"title"` part of the links (with `'title'` or `(title)` alternative syntax).
@@ -120,42 +123,44 @@ pub(crate) fn parse_link_title(
     start: usize,
     max: usize,
 ) -> Option<ParseLinkFragmentResult> {
-    let mut chars = str[start..max].chars();
-    let mut pos = start + 1;
-
-    let marker = match chars.next() {
-        Some('"') => '"',
-        Some('\'') => '\'',
-        Some('(') => ')',
-        None | Some(_) => return None,
+    // All delimiters are ASCII. UTF-8 continuation bytes cannot terminate the
+    // scan, even when a backslash skips just the leading byte.
+    let bytes = &str.as_bytes()[start..max];
+    let marker = match bytes.first() {
+        Some(b'"') => b'"',
+        Some(b'\'') => b'\'',
+        Some(b'(') => b')',
+        _ => return None,
     };
 
-    loop {
-        match chars.next() {
-            Some(ch) if ch == marker => {
+    let mut pos = 1;
+    let mut needs_unescape = false;
+    while let Some(&byte) = bytes.get(pos) {
+        match byte {
+            b if b == marker => {
+                let raw = &str[start + 1..start + pos];
                 return Some(ParseLinkFragmentResult {
-                    pos: pos + 1,
-                    str: unescape_all(&str[start + 1..pos]).into_owned(),
+                    pos: start + pos + 1,
+                    str: if needs_unescape {
+                        unescape_all(raw).into_owned()
+                    } else {
+                        raw.to_owned()
+                    },
                 });
             }
-            Some('(') if marker == ')' => {
-                return None;
+            b'(' if marker == b')' => return None,
+            b'\\' => {
+                needs_unescape = true;
+                pos += 2;
             }
-            Some('\n') => {
+            b'&' => {
+                needs_unescape = true;
                 pos += 1;
             }
-            Some('\\') => {
-                let x = chars.next()?;
-                pos += 1 + x.len_utf8();
-            }
-            Some(x) => {
-                pos += x.len_utf8();
-            }
-            None => {
-                return None;
-            }
+            _ => pos += 1,
         }
     }
+    None
 }
 
 // [link](  <href>  "title"  )

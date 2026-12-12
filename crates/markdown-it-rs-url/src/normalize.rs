@@ -3,6 +3,41 @@ use std::borrow::Cow;
 use crate::host::normalize_host;
 use crate::parse::ParsedUrl;
 use crate::percent::encode_url;
+use crate::urlencode::AsciiSet;
+
+const FAST_PATH_CHARS: AsciiSet = {
+    let mut set = AsciiSet::empty()
+        .add(b'-')
+        .add(b'.')
+        .add(b'_')
+        .add(b'~')
+        .add(b'/')
+        .add(b'#')
+        .add(b'?')
+        .add(b'=')
+        .add(b'&')
+        .add(b'+')
+        .add(b',')
+        .add(b'@')
+        .add(b'(')
+        .add(b')');
+    let mut byte = b'0';
+    while byte <= b'9' {
+        set = set.add(byte);
+        byte += 1;
+    }
+    let mut byte = b'A';
+    while byte <= b'Z' {
+        set = set.add(byte);
+        byte += 1;
+    }
+    let mut byte = b'a';
+    while byte <= b'z' {
+        set = set.add(byte);
+        byte += 1;
+    }
+    set
+};
 
 pub fn format_url_for_computers(input: &str) -> String {
     if is_known_unchanged(input) {
@@ -18,7 +53,13 @@ fn is_known_unchanged(input: &str) -> bool {
         .strip_prefix("https://")
         .or_else(|| input.strip_prefix("http://"))
     {
-        let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+        let (host, path) = match rest
+            .bytes()
+            .position(|byte| matches!(byte, b'/' | b'?' | b'#'))
+        {
+            Some(pos) => (&rest[..pos], &rest[pos + 1..]),
+            None => (rest, ""),
+        };
         if host.is_empty()
             || host.len() > 255
             || !host.split('.').all(|label| {
@@ -40,9 +81,9 @@ fn is_known_unchanged(input: &str) -> bool {
         }
         input
     };
-    path.bytes().all(|byte| {
-        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/')
-    })
+    // Splitting off the query and fragment preserves their delimiters.
+    // All these bytes pass through the encoder unchanged in each component.
+    path.bytes().all(|byte| FAST_PATH_CHARS.contains(byte))
 }
 
 fn format_url_for_computers_general(input: &str) -> String {
@@ -78,7 +119,23 @@ mod tests {
 
     #[test]
     fn identity_fast_path_matches_general_normalization() {
-        for path in ["", "image.png", "/a/b", "../a-_.~", "a//b"] {
+        for path in [
+            "",
+            "image.png",
+            "/a/b",
+            "../a-_.~",
+            "a//b",
+            "#",
+            "#intro",
+            "doc.md#section-1",
+            "/a#b#c",
+            "?a=b",
+            "badge.svg?style=flat&branch=main#status",
+            "a#b?c=d",
+            "file?a=&b==c",
+            "wiki/Rust_(programming_language)",
+            "@scope/pkg?q=a+b,c",
+        ] {
             assert!(is_known_unchanged(path), "{path}");
             assert_eq!(
                 format_url_for_computers(path),
@@ -97,8 +154,14 @@ mod tests {
                 );
             }
         }
-        for url in ["http://example.test", "https://example.test"] {
-            assert!(is_known_unchanged(url));
+        for url in [
+            "http://example.test",
+            "https://example.test",
+            "https://example.test?a=b&c=d+e",
+            "https://example.test#intro",
+            "https://example.test?a=b#intro",
+        ] {
+            assert!(is_known_unchanged(url), "{url}");
             assert_eq!(
                 format_url_for_computers(url),
                 format_url_for_computers_general(url)
@@ -129,8 +192,10 @@ mod tests {
             "/a%20b",
             "/a%",
             "/a\\b",
-            "/a?b=c",
-            "/a#b",
+            "/a?b=c d",
+            "/a?x=%ff",
+            "/a#雪",
+            "/a#bad%20fragment",
             "/雪",
             " https://a/",
             "https://a/\n",
@@ -148,7 +213,12 @@ mod tests {
         // public function must still agree with the complete implementation.
         for byte in 0u8..=127 {
             inputs.push(format!("https://a{}b/path", byte as char));
+            inputs.push(format!("https://a?{}", byte as char));
+            inputs.push(format!("https://a#{}", byte as char));
+            inputs.push(format!("a{}b", byte as char));
             inputs.push(format!("/a{}b", byte as char));
+            inputs.push(format!("https://a/b?q={}#x", byte as char));
+            inputs.push(format!("a#b{}c", byte as char));
         }
         for input in inputs {
             assert_eq!(

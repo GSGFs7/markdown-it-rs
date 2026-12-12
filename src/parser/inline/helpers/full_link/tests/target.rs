@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::inline::helpers::full_link::target::parse_link_title;
 
 fn parse_inline_link_target(
     md: &MarkdownIt,
@@ -107,4 +108,59 @@ fn inline_target_respects_byte_range() {
     assert_eq!(target.title.as_deref(), Some("title"));
     assert_eq!(target.end, max);
     assert!(parse_inline_link_target(&md, source, target_start, max - 1).is_none());
+}
+
+#[test]
+fn destination_boundaries_and_unescaping() {
+    for (input, consumed, expected) in [
+        ("雪/🦀)rest", "雪/🦀", "雪/🦀"),
+        (r"雪\🦀)x", r"雪\🦀", r"雪\🦀"),
+        (r"<雪\🦀\>a>rest", r"<雪\🦀\>a>", r"雪\🦀>a"),
+        ("a&amp;b\tc", "a&amp;b", "a&b"),
+        ("<a&amp;b>", "<a&amp;b>", "a&b"),
+        ("a\u{7f}b", "a", "a"),
+        ("a\\\tb)", "a\\\tb", "a\\\tb"),
+        ("a\\ b", "a\\", "a\\"),
+        ("a\\", "a\\", "a\\"),
+        (r"a(b\)c))", r"a(b\)c)", "a(b)c)"),
+    ] {
+        let source = format!("前{input}後");
+        let start = "前".len();
+        let result = parse_link_destination_cow(&source, start, start + input.len()).unwrap();
+        assert_eq!(result.pos, start + consumed.len(), "{input}");
+        assert_eq!(result.str, expected, "{input}");
+    }
+
+    for input in ["<a\\", "<a\\>", "<a\nb>", "<a<b>", "(a"] {
+        assert!(parse_link_destination_cow(input, 0, input.len()).is_none());
+    }
+    for depth in [32, 33] {
+        let input = format!("{}雪{}", "(".repeat(depth), ")".repeat(depth));
+        assert_eq!(
+            parse_link_destination_cow(&input, 0, input.len()).is_some(),
+            depth == 32
+        );
+    }
+}
+
+#[test]
+fn title_boundaries_and_unescaping() {
+    for (input, consumed, expected) in [
+        (r#""雪/🦀"rest"#, r#""雪/🦀""#, "雪/🦀"),
+        (r#""雪\🦀\"a"rest"#, r#""雪\🦀\"a""#, r#"雪\🦀"a"#),
+        (r#"'a&amp;b\nc'rest"#, r#"'a&amp;b\nc'"#, r"a&b\nc"),
+        ("(a\\(b\\))rest", "(a\\(b\\))", "a(b)"),
+        ("\"a\nb\"rest", "\"a\nb\"", "a\nb"),
+        ("\"\"rest", "\"\"", ""),
+    ] {
+        let source = format!("前{input}後");
+        let start = "前".len();
+        let result = parse_link_title(&source, start, start + input.len()).unwrap();
+        assert_eq!(result.pos, start + consumed.len(), "{input}");
+        assert_eq!(result.str, expected, "{input}");
+    }
+
+    for input in ["", "a", "\"a\\", "\"a\\\"", "(a(b))", "'a"] {
+        assert!(parse_link_title(input, 0, input.len()).is_none(), "{input}");
+    }
 }
