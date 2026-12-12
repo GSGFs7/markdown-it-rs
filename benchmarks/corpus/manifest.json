@@ -1,0 +1,966 @@
+{
+  "version": 1,
+  "spec_sha256": "257c41ad946f7a1414a499aca402a1aa8fdac3678532266611348c1cf54f4b80",
+  "files": [
+    {
+      "category": "readme",
+      "repository": "vuejs/core",
+      "revision": "c38f697f17840716c2ce6cdaba26ed7853b1c1e3",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "ee86575a4126eb9e9e40f94679f85b9b2f090230924cf984153e1a15563e7ffd"
+    },
+    {
+      "category": "readme",
+      "repository": "facebook/react",
+      "revision": "bd1b10d8245dafb4aa78bd459ea546464fd0faa0",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "9b6ac13cb03c06ae5643376cebd8d0e6cbae7ec0dd30a5cdc443a93160c348eb"
+    },
+    {
+      "category": "readme",
+      "repository": "sveltejs/svelte",
+      "revision": "d404d7ac04e577cb0c2f8acd44a19c685ce8cb82",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "f58cdd71cf9dfac9397cc683e5116cd100e685c329db534cca6781ff16894b73"
+    },
+    {
+      "category": "readme",
+      "repository": "vitejs/vite",
+      "revision": "b021d811b97b565993924d8711a1162926ad4d52",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "588718673f32a3691b8e75b93fb4c2f8e8bc9a6dc0bf61794ba7b6c006594111"
+    },
+    {
+      "category": "readme",
+      "repository": "tailwindlabs/tailwindcss",
+      "revision": "4a74dde2ee972de7f58548ac6f8b626ffc19f002",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "a7db79d5cd483c6f6d1a51f4042e32598ec39e2391a5dd5be62a71d59299cda8"
+    },
+    {
+      "category": "readme",
+      "repository": "prettier/prettier",
+      "revision": "acd7b3e2aaa6b66a7326d57c57f3f2057ab027b4",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "633c566a2ee9f3b423237a509dd27e672179d9775744b0f6e84dd53a4a965790"
+    },
+    {
+      "category": "readme",
+      "repository": "markedjs/marked",
+      "revision": "3917476a167d94b32e93f22e6828e4fa37d660d5",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "b2f958f05b55e66a736a99745c3bb2629793867b39c05f1bb8532722dddabd54"
+    },
+    {
+      "category": "readme",
+      "repository": "markdown-it/markdown-it",
+      "revision": "63ec56af172ee98653a40c8418d1af4446cb0d3e",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "4be181f1920ecce286589cdf3863fac8dedd0aa674a54fb8a7d299978b9701fa"
+    },
+    {
+      "category": "readme",
+      "repository": "microsoft/TypeScript",
+      "revision": "9cb19ed126c7a88004cb64ef52b2ecbf26f56b42",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "2b0c6b9a289d72ce11bce498cc7b21c9dad32e8f7d3a28211225d433f2686d89"
+    },
+    {
+      "category": "readme",
+      "repository": "denoland/deno",
+      "revision": "cce553420133a4c6369cf56a3105df85cf0746a8",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "83a959d62dea940f94ce1b50024928e34afb447de35197b7ea1d944fd6dbbcf7"
+    },
+    {
+      "category": "readme",
+      "repository": "tokio-rs/tokio",
+      "revision": "33148bdf2273618f39f051b86594318b86b8965d",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "88980c6303bde732bc726e23f27181fae9603f8d1d437ccb1d0ba8e68a92f897"
+    },
+    {
+      "category": "readme",
+      "repository": "gin-gonic/gin",
+      "revision": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "f8a8b236019587b81d1fc69292c146a40910c3295c3ec0ba3855910664a97738"
+    },
+    {
+      "category": "readme",
+      "repository": "go-gitea/gitea",
+      "revision": "9cf23ed5696d6135289d5eed47f437ecd9b3d7c9",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "26e760b2eda84fdced20c38f0cc40feabc1413f76f432941fe87cf86d13c6699"
+    },
+    {
+      "category": "readme",
+      "repository": "lodash/lodash",
+      "revision": "2b5e6f7399a7b48005140b5d5c6bc6c0e62919a8",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "882ff84de79568af63234100cfc6497f091195c358cb27b91dc2c4b27692be03"
+    },
+    {
+      "category": "readme",
+      "repository": "reduxjs/redux",
+      "revision": "ce8d8362218b43219437badba5ec23e3cfaa918e",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "a8378b85d48ddde1735008db98b6bdb1e614405e0e2c886f79cf18ea60db3a76"
+    },
+    {
+      "category": "readme",
+      "repository": "pmndrs/zustand",
+      "revision": "e76346b36c1e29e4de747996748fda3b22cda6d9",
+      "path": "README.md",
+      "license": "MIT",
+      "sha256": "613b0bd1e7364b49df281f7430690b9eb9e23d330a7ff441215efbf4c75103ff"
+    },
+    {
+      "category": "readme",
+      "repository": "rust-lang/mdBook",
+      "revision": "c14af2ea0a140c43ab1575686836c8691de60dda",
+      "path": "README.md",
+      "license": "MPL-2.0",
+      "sha256": "25d6f218da18298d5b9d61c6a50d5bd3ea83237b30ff47ddfd52138dbc855ef8"
+    },
+    {
+      "category": "readme",
+      "repository": "kubernetes/kubernetes",
+      "revision": "b63bb470f728d1215ebf2aa9c11c91ca3cdcd210",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "0c1159ea384aa0855eaad87f4595da8fd776553830297f3a7c43db81c7708fbd"
+    },
+    {
+      "category": "readme",
+      "repository": "prometheus/prometheus",
+      "revision": "d1b193ef81573662daefb7d03f52f08eb9f25d11",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "fb0d761371424c5fe128cbee49d1c2999c0b99d554a5f2332b1148d97b99b04d"
+    },
+    {
+      "category": "readme",
+      "repository": "apache/arrow",
+      "revision": "d74964a344af7891ae101f756633555f161d4b42",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "a8240517de55f26840b8d798cba46d2159ee62cf3a9ea8758565db7fe2db86e7"
+    },
+    {
+      "category": "readme",
+      "repository": "apache/kafka",
+      "revision": "e5f1a3c4df985d4fce1c1ded4f96fab28b45a4e9",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "5550c38ce0519656f04aab69250ae7cdff499040bcb67c95bfb34f1b0dfc7e9a"
+    },
+    {
+      "category": "readme",
+      "repository": "apache/spark",
+      "revision": "8aa711ca0f84893123975c34d3d56b9660c9141f",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "17a4e44a574e126b6cbfadcde6545902eff77508c9187b57d6cca4b2f667b439"
+    },
+    {
+      "category": "readme",
+      "repository": "huggingface/transformers",
+      "revision": "bfd7eeb78ba798ea9d6528b7b6e6901c4e662248",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "79d656bac5a82cca071d525fa18e807ecd0f1211e4c9fca539eda18848999e81"
+    },
+    {
+      "category": "readme",
+      "repository": "google/googletest",
+      "revision": "fcf5529f043a9f445af921815a8013577a69ed75",
+      "path": "README.md",
+      "license": "BSD-3-Clause",
+      "sha256": "22794795ee6fcaf99c49a3a05a4fbeb8937cb31b6e300b919139a5970646857e"
+    },
+    {
+      "category": "readme",
+      "repository": "google/flatbuffers",
+      "revision": "05c9561a41fdc2a7c028de964bf691bab3f95a97",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "17dced9b5a2837987d9d99bc4eb82c2ff937fc5a3f5a5d3f7337f83bf06b2f8b"
+    },
+    {
+      "category": "readme",
+      "repository": "google/leveldb",
+      "revision": "29465588d3dfdc80fba5e198037582b8fdb5dd60",
+      "path": "README.md",
+      "license": "BSD-3-Clause",
+      "sha256": "87a8ae2a56e9f03deb639a75b919c75ed0c04acd69afd7fdad4f05b5fabfe7ca"
+    },
+    {
+      "category": "readme",
+      "repository": "google/gson",
+      "revision": "b222bd63834fe33649c621ecf25b8b1d1f9b0640",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "99334a8b8b2cb35934b65f3217b53fe2b3b2c6e514682558b2327e3b4ad9db6f"
+    },
+    {
+      "category": "readme",
+      "repository": "square/okhttp",
+      "revision": "86886b5856552ad9f2a1276521b39ca8d767da8a",
+      "path": "README.md",
+      "license": "Apache-2.0",
+      "sha256": "85d41bd3f65fac5a13bec598fc4ce3401b39a5907ad826f3453ea99acf4e8f2f"
+    },
+    {
+      "category": "readme",
+      "repository": "pandas-dev/pandas",
+      "revision": "ab75e0ff1c43cd30040971d6f7eed496a527f837",
+      "path": "README.md",
+      "license": "BSD-3-Clause",
+      "sha256": "87bb217c0f52b7fb982ff01671d16a354f304c363183a8d0d874885f56ed5738"
+    },
+    {
+      "category": "readme",
+      "repository": "numpy/numpy",
+      "revision": "15df73a46864ea8c511852a7ef0b81cbd847706e",
+      "path": "README.md",
+      "license": "BSD-3-Clause",
+      "sha256": "b2aef38c7633af8cc43be494004da614e719cb20041beecaaa44566fe663a6ec"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch06-03-if-let.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "f6fcaea8b33c8a39aedc4209b7b8bb57a389ab8c64ff051a1793f0c0e025e1da"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch10-03-lifetime-syntax.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "8660fe043e6ca70645f6734f357dc61224ecd4e3454ebde7b696f89d6a0d6e91"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch01-03-hello-cargo.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "61369f359b84b646fc3773eb569a26bc18ba6edb4cf2be06a84472c7054c0e39"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch17-02-concurrency-with-async.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "c839d2eb1a7051a3719a948f4aa972577bd6e3def82e08c6d903931dcb29cad5"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch08-02-strings.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "c69284d04088681b53c2fd05bc87219f122414aa639d9ea68f8e2d35c7b4b2c4"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch06-01-defining-an-enum.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "d0958df229fd25f89f140896449ce69bbd6f40db8398a99e4a53635dba0438f2"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch14-03-cargo-workspaces.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "309df855d8cc7aeb6481ec604b2043992db9de371f4b0fb34fd52412cce72fcd"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch04-02-references-and-borrowing.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "7d983eec6235630df6e85c7a5b4cfbdfc7c380c780f60774df65ba2fa1d05ca4"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch10-01-syntax.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "c88e9d9404ce16c820b4f4f84af73f40b4eb4978020dc3a1cead90ba0ac2569a"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch11-03-test-organization.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "b6131ddfce33ee37534fde3116a1bc7dd191747a645e2a0272faf7c18a9f8942"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch03-02-data-types.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "edd88c0a5be94e0b804d01121bab8d70f6732d75bfc988052d855e8b44920a90"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch13-01-closures.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "a20cbb0b6af2a985486d9ec88f5be83dac27fd45893983bfe600a08c5faf7b6e"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch08-01-vectors.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "8ded9a736f59d44aa6dc9c9121b503db8ef1d3e2eae8db5be83c04180e3d618f"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch17-04-streams.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "b494f9019a1e9a79992db4c056377995227764d2822bb8cd0f86d51ce4a08655"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch12-01-accepting-command-line-arguments.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "79feeecffe1076f3555c8459e5bec4db9b257a0d7f471bb55fd7a2cfa3414dfc"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch14-02-publishing-to-crates-io.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "dc30b41f9c5d8c5ae3ff2e13d193a7466709483e90ca8d4939b663e39c450a79"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch15-02-deref.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "36001d087e5aeabe658ce2689fe7c286c774fc74045841d62f6cf01108d0980e"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch09-03-to-panic-or-not-to-panic.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "a3f14104d56462a27c3d2b3a0cdb19eb7aaa4176ad1d80b82b0d6d667304d54e"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch15-01-box.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "67822be0c96dcae16057dadf4cb17d685586a8165f42134871c3e0590b5adf09"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch17-01-futures-and-syntax.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "dff0af8b0374b505748ded80c3f7656742a8d3a219a6e276ce69478e82f06633"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch21-01-single-threaded.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "899122a94a52c45f4c934e1967460a36c7803fcc1b6a933b790e610a9376f04f"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch12-03-improving-error-handling-and-modularity.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "51b686ec16b974ffef5494fbaaaf84342322f080cfe28764df78f682f13c6a9f"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch01-01-installation.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "5796f74894f69e71d937ef93be972815294c6047c65038981d4d155e89d890c4"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch12-04-testing-the-librarys-functionality.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "82cdffa0023c7c3a3a8a8f5658cf305e09f123c1e5b08713d1a19ebda80a3582"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch06-02-match.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "db9a32dfa0c24d89d74362e0bbdb9e5793a6e61fe3aa487b67897b1cb3f90899"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch07-03-paths-for-referring-to-an-item-in-the-module-tree.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "ed9bb2ccb89214a0a47050c4870105a36916c35e634ea68486e5cc669804286b"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch09-02-recoverable-errors-with-result.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "dab3e88d324cdde74cf96356c58a423747a5735ac6848d8d4592dc7c13637c62"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch05-01-defining-structs.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "344424e680093f9fd0291e895cd1002c5645a769d3b928de541d78148b93caa7"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch04-03-slices.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "fb0ac90f3652f4096624bc008f2a5ade603ed1d7af078281cec7a88da66e82bb"
+    },
+    {
+      "category": "docs",
+      "repository": "rust-lang/book",
+      "revision": "c976903459e37407cfa6964530ea3469957b3549",
+      "path": "src/ch03-03-how-functions-work.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "e7e7b8a143345a7deaf64163ea8a728526fe6d6af6e42f3a5191cd682ae0f268"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.19.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "2cfcbbd03a7e914817480d79de7e1ca5d0f2c77443f535ea337c199a2948fee7"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.41.1.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "cc89dfb5707849793ab6843249230e68696f39c694a198d2de24de82d2ebfcc6"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Core-team-membership-updates.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "a390cf06c63d19f87495dad6d2f3887e05099f37d7b3ce9a234541487c3a7653"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/cve-2022-21658.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "5d67bcd2f5f9a5711b393c12790d121000d7a0116f306077d344a2e432d4cc2f"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.90.0.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "a3b20831070dffb1a5a4720c3e1a4350d0e6ee75e451fd8ebfd772b88a7f8770"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.28.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "ef35e5423de05d22b1ab029f37a459154657fff8e0846afaac0ff75e1ddb38da"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/nll-by-default.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "f60ef511ee388d9bfa141427fd0ea5b488555f2e2e8dbcde406ebed199aa3856"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.15.1.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "defd7ac45e982c79355f56486cc17a681be43bbc34b3601548cfeffb05920f39"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/rust-analyzer-joins-rust-org.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "b41d0a8126045fde21da4278c634fcbbb68a1a9d3243a028936a051d786e7a82"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/gsoc-2025-selected-projects.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "056b936dd0051d9e053d3968d9d67953d41c2e2704d78faac0c1ae6e5a989fca"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.66.0.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "95ffe6cb91b58274898b4e9a44f3431492e6c93487bfa5bd4d1616e487c47a8a"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.0-alpha2.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "86c7cce3d57587a23a33394698421437a08ee315848b72b6a4bc3cfe0f4d6047"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.4.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "4c99f46e3f208218359f81d3d94d5fac22c3ad61ae64c22c8b83a3adb7503448"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.48.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "bfaf9c7f6c6b97cb670c0344a5aca0e3d764e73b75fa647fb5c4d9c096b7a1ff"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Increasing-glibc-kernel-requirements.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "b626d55673183906f7344b8aec81e75db2a316e2a8b63f8731e9dea28bfd3524"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.59.0.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "f21bf5d7457c10f7e29742f192335183f4f96899d58b59ecd44b1b98ee8552a0"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/council-survey.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "ca5280e3fb5146d0d6022ff29d6d090a086abdb5d6172e8733e0c2055bfed5ef"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.26.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "65b92db8b5bc6d559d69b8160cf05abaa43d57dec7477fab649befa9e912c0d1"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/async-vision-doc-shiny-future.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "fa3d6ec9120d2e5563e50215223cb5013d2cbdf9f6146889b0e0e6c3c6637d3f"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/laying-the-foundation-for-rusts-future.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "40014d43d75e5e2e3b52417939ec2704a9c25b182281e33f57b0ed34a50d6ea2"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/roadmap@1.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "3a270a2453d739547d451d2565349ebad31a0cbe3ce9ed0ceb57bccabfc56787"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.86.0.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "8279f244d005d2b39c9e9526dfd8da9b29b55dda30375b49a8108cef70360b28"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/outreachy-2026-may.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "ffd6b0b6ae9389577a77cbb723e2c1fb12499b8ddbea95fba53e0103eea879f1"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/switching-to-v0-mangling-on-nightly.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "9800a98175b68b98ebd2f220eda5756948e955901d4ae04e5aabb1dfd0f8a2f4"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/cargo-cves.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "d94221ca6962334f322e185cd0bdaf6f5b048ce2de31586c50e10959c7b84e42"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Cargo.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "369dd6243e298791280277a1874f1f590fcf846b0cce1c2547219cc2c245ead1"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/conf-lineup@2.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "1573f8d8fbc29d03a5a1b9034f911b034ec2127179192c87c5ff0af0e9129a88"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.47.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "134c5732348e3c2e77da0f5d7e41c5c692a19464166ea422b2de7779154c28c9"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.57.0.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "f7ee156d8d56ce220aac383d48533ffb3d7a32f7ec520087289454db902c0538"
+    },
+    {
+      "category": "articles",
+      "repository": "rust-lang/blog.rust-lang.org",
+      "revision": "b852e3312d34ac1f417722b35783e4133fb57f2e",
+      "path": "content/Rust-1.83.0.md",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "7d1498c6d12585f01b26ba695dcc9ee4695b00d586efb52b6782825f364929c9"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/building-community.md",
+      "license": "CC-BY-4.0",
+      "sha256": "710102588d0fbf3010fbe95924426afac9010d4df7da33ab0640de8ae785b29f"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/code-of-conduct.md",
+      "license": "CC-BY-4.0",
+      "sha256": "d3869d48c628fee9cfd460a6dcccf383501f3ff314857b59512d42b3ed50bcf1"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/accessibility-best-practices-for-your-project.md",
+      "license": "CC-BY-4.0",
+      "sha256": "5c614dfa24b363392192eba7e61eea1bb92de7c40c0758fe82fe9ac26b589296"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/maintaining-balance-for-open-source-maintainers.md",
+      "license": "CC-BY-4.0",
+      "sha256": "3884921a17630d84e75e26115bb75dcaa83e71661c4a2612f33ba0f8b95d034d"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/leadership-and-governance.md",
+      "license": "CC-BY-4.0",
+      "sha256": "41274ddb6269757c7e622288a5046eae764cb5ecdc83938030c81c0342170d91"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/starting-a-project.md",
+      "license": "CC-BY-4.0",
+      "sha256": "6cc7cf4c5c95d61dfaeea68b5814a23478bb4155f45353d64fb4f68ac56caaaa"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/getting-paid.md",
+      "license": "CC-BY-4.0",
+      "sha256": "3d389a4b41169b2d30e17c1fed66d77057419754b02da0564fe23ccc73eadb79"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/metrics.md",
+      "license": "CC-BY-4.0",
+      "sha256": "edc5909a48974b1f5c9705cc9dbe028704d5c0ff4ac370b81d121d2652ea06f7"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/legal.md",
+      "license": "CC-BY-4.0",
+      "sha256": "e581f55d7e45fa06d2256677892c688e8d60dee5c12505fbcb242b1a86754bf5"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/zh-hans/how-to-contribute.md",
+      "license": "CC-BY-4.0",
+      "sha256": "2811a9932bf81b8ccc868c7f7ce78b2487af51369504999dfee122c446ca7b3e"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/code-of-conduct.md",
+      "license": "CC-BY-4.0",
+      "sha256": "5f67253a63b3772b7e030921e65ca53e568e066e3863f806fd13529956a93f01"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/finding-users.md",
+      "license": "CC-BY-4.0",
+      "sha256": "c0f19f7c802ff4bdaadf2e4f5afbb3262015a47ee5d86ccd4bd6ef7feebf1eb1"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/best-practices.md",
+      "license": "CC-BY-4.0",
+      "sha256": "803f077d723170571d186b589162b36acc0b461e2dc8039207684e1842121358"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/legal.md",
+      "license": "CC-BY-4.0",
+      "sha256": "500414afcfb133767cceed95ab8113c2546aa16997c3e798e36c82765ed3d5e3"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/starting-a-project.md",
+      "license": "CC-BY-4.0",
+      "sha256": "0523e9c84c7ac5c02a3433a1c9b2886d87c948888e8f32ea7e205b6c80ca6ea1"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/how-to-contribute.md",
+      "license": "CC-BY-4.0",
+      "sha256": "411ed6a705d4bd9602c053da8fa4eb3644fc4e9ef45c8fd8e36dd9c8bee02636"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/metrics.md",
+      "license": "CC-BY-4.0",
+      "sha256": "bc66234cb7e414af74144acdad692f0b81008eb7305a8823cb2ce249ab16c395"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/maintaining-balance-for-open-source-maintainers.md",
+      "license": "CC-BY-4.0",
+      "sha256": "a0f55ed2a7929bc2698d389b0a0dc5a96a705cd2d69f7e25bee21c15086dcfa3"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/leadership-and-governance.md",
+      "license": "CC-BY-4.0",
+      "sha256": "a7174bf17ac0d460296fe07d2b892041f40eab65c1b676823804056ab0a715f4"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ja/security-best-practices-for-your-project.md",
+      "license": "CC-BY-4.0",
+      "sha256": "13416e4a1e9711123144f2901ab22e786688679becc2b97a57b5c2de6113ad32"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/code-of-conduct.md",
+      "license": "CC-BY-4.0",
+      "sha256": "a15413039c77cd7bf50467a9596a23c1712c380b21f416a3faae6b75be4ccbdb"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/finding-users.md",
+      "license": "CC-BY-4.0",
+      "sha256": "8e52ecf0255470c0d52701e555f37b52bf85f9822132065db71c45ae155c221c"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/best-practices.md",
+      "license": "CC-BY-4.0",
+      "sha256": "259f8c08440aad49153dd0e86280efec7c5f08386e6d43be38b8ca8266986381"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/legal.md",
+      "license": "CC-BY-4.0",
+      "sha256": "a996d4e519e55f035c676fbd0b2f70d36fcc63f4059560fc0273613ee89ffbab"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/starting-a-project.md",
+      "license": "CC-BY-4.0",
+      "sha256": "48ed2553b67393e6b38cbf38b9c6d309d2c4d9d81fb971981d404230a6dec003"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/how-to-contribute.md",
+      "license": "CC-BY-4.0",
+      "sha256": "0eae6f5906c7f8eb001658a90700b75bcb726a1bbe5a12cb05b480c595c5f733"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/metrics.md",
+      "license": "CC-BY-4.0",
+      "sha256": "c896136a4be88eb98c93b769973cec3aa15abe3d128bbbc2893e5e9c8b74cb4d"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/maintaining-balance-for-open-source-maintainers.md",
+      "license": "CC-BY-4.0",
+      "sha256": "b416cb856412ddb0582c26ebda012ab5b5066aa63efb65dac5d655d26bcaced1"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/leadership-and-governance.md",
+      "license": "CC-BY-4.0",
+      "sha256": "a61a4a15aa325b7a62845c87a5108a19fb6d8307e078e942986925ae08a9b7e9"
+    },
+    {
+      "category": "multilingual",
+      "repository": "github/opensource.guide",
+      "revision": "e7ac98e94600c5eea834f9a026c000d26b28df24",
+      "path": "_articles/ko/security-best-practices-for-your-project.md",
+      "license": "CC-BY-4.0",
+      "sha256": "b27274b442f99b21699c47cec3b38e350c76154a906a8e601c98d2686d3fee62"
+    }
+  ]
+}

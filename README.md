@@ -1,9 +1,5 @@
 # markdown-it-rs
 
-> [!NOTE]
-> This is a personally maintained fork of
-> [markdown-it-rust/markdown-it](https://github.com/markdown-it-rust/markdown-it).
-
 A Markdown parser for Rust with a typed, mutable syntax tree and a plugin API for defining custom syntax.
 
 Try the [browser demo](https://gsgfs7.github.io/markdown-it-rs/) or read the [API documentation on docs.rs](https://docs.rs/markdown-it-rs).
@@ -95,6 +91,28 @@ assert_eq!(
 
 See the `examples/ferris` folder for a detailed guide to the markdown-it style low-level rule API (Core / Inline / Block).
 
+## Performance
+
+End-to-end Markdown-to-HTML throughput in MiB/s across 121 documents with raw HTML enabled.
+Higher is better. Geomean values above 1× favor `markdown-it-rs`.
+
+<!-- benchmark:start -->
+| Engine                | README |  Docs | Articles | Multilingual |  Spec |   Geomean |
+| --------------------- | -----: | ----: | -------: | -----------: | ----: | --------: |
+| **markdown-it-rs**    |   80.1 | 120.3 |     84.0 |        241.0 | 140.2 | **1.00×** |
+| pulldown-cmark (Rust) |  200.6 | 235.9 |    187.7 |        432.3 | 230.0 |     0.50× |
+| md4c (C)              |  187.8 | 267.6 |    190.6 |        401.6 | 183.8 |     0.52× |
+| cmark (C)             |  119.2 | 131.2 |    110.2 |        233.8 | 115.1 |     0.90× |
+| comrak (Rust)         |  111.0 | 129.1 |    101.4 |        247.7 | 103.7 |     0.94× |
+| Markdig (C#)          |  105.3 | 141.7 |     94.1 |        275.2 |  95.4 |     0.94× |
+| goldmark (Go)         |   55.0 |  56.6 |     53.9 |         89.9 |  68.1 |     1.93× |
+| Marked (JS)           |   21.3 |  30.2 |     20.2 |         47.9 |  29.8 |     4.30× |
+| markdown-it (JS)      |   16.4 |  27.9 |     18.0 |         44.0 |  27.4 |     4.88× |
+| markdown-rs (Rust)    |    7.5 |   8.1 |      7.4 |         10.8 |   3.8 |    17.17× |
+<!-- benchmark:end -->
+
+[Methodology, engine configurations and how to run](benchmarks/README.md)
+
 ## Related projects
 
 - [markdown-it.js](https://github.com/markdown-it/markdown-it) — the JavaScript
@@ -119,3 +137,9 @@ See the `examples/ferris` folder for a detailed guide to the markdown-it style l
   engine used by `plugins::extra::syntect`.
 - [katex-rs](https://github.com/katex-rs/katex-rs) — a Rust KaTeX
   implementation used by `plugins::extra::math` with the `katex` feature.
+
+## License
+
+Licensed under [MIT](LICENSE). See [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES) for third-party notices.
+
+This project is a fork of [markdown-it-rust/markdown-it](https://github.com/markdown-it-rust/markdown-it).

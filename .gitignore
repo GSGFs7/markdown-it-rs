@@ -8,3 +8,4 @@
 /tests/differential/failures
 /tests/*.rs.old
 /todos
+/benchmarks/engines/js/node_modules/
