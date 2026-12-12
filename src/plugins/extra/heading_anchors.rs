@@ -38,6 +38,7 @@ pub fn add_with_options(md: &mut MarkdownIt, options: HeadingAnchorsOptions) {
 
 /// Algorithm used to turn heading text into an HTML `id` slug.
 #[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
 pub enum SlugStrategy {
     /// Replace runs of non-alphanumeric characters with a single `-` (see [`simple_slugify_fn`]).
     #[default]
@@ -60,6 +61,7 @@ impl SlugStrategy {
 
 /// How to handle headings that already carry an `id` attribute.
 #[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
 pub enum ExistingIdPolicy {
     /// Keep the existing `id` and reserve it against collisions.
     #[default]
@@ -70,6 +72,7 @@ pub enum ExistingIdPolicy {
 
 /// How to handle headings whose text produces an empty slug (e.g. `# !!!`).
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub enum EmptySlugPolicy {
     /// Omit the `id` attribute (removing any existing `id` when overriding).
     #[default]
@@ -80,6 +83,7 @@ pub enum EmptySlugPolicy {
 
 /// Configuration for [`add_with_options`] and [`HeadingAnchorsRule`].
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct HeadingAnchorsOptions {
     /// Slug generation algorithm (default: [`SlugStrategy::Simple`]).
     pub strategy: SlugStrategy,
@@ -89,6 +93,37 @@ pub struct HeadingAnchorsOptions {
     pub empty_slug: EmptySlugPolicy,
     /// Optional prefix prepended to generated slugs (e.g. `"doc-"` -> `id="doc-hello"`).
     pub prefix: Option<String>,
+}
+
+impl HeadingAnchorsOptions {
+    /// Create default heading anchor options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set the slug generation strategy.
+    pub fn with_strategy(mut self, strategy: SlugStrategy) -> Self {
+        self.strategy = strategy;
+        self
+    }
+
+    /// Set how existing heading `id` attributes are handled.
+    pub fn with_existing_id(mut self, existing_id: ExistingIdPolicy) -> Self {
+        self.existing_id = existing_id;
+        self
+    }
+
+    /// Set how empty generated slugs are handled.
+    pub fn with_empty_slug(mut self, empty_slug: EmptySlugPolicy) -> Self {
+        self.empty_slug = empty_slug;
+        self
+    }
+
+    /// Set an optional prefix prepended to generated slugs.
+    pub fn with_prefix(mut self, prefix: impl Into<Option<String>>) -> Self {
+        self.prefix = prefix.into();
+        self
+    }
 }
 
 // --- slugify function ---

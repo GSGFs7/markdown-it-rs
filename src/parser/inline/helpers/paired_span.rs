@@ -18,6 +18,7 @@ use crate::parser::inline::state::ScanLimitCache;
 /// opening a nested span or closing the current span. Backslashes are preserved
 /// verbatim in the matched body.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EscapePolicy {
     /// Backslashes are literal and never escape markers.
     #[default]
@@ -34,6 +35,7 @@ pub enum EscapePolicy {
 /// Controls whether matching openers inside the body must be balanced before a
 /// closer ends the span.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NestingPolicy {
     /// The first unescaped closer ends the span without balancing openers.
     #[default]

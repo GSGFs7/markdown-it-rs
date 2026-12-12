@@ -27,6 +27,7 @@ impl From<&FrontMatter> for PyFrontMatter {
         let kind = match front_matter.kind {
             FrontMatterKind::Yaml => "yaml",
             FrontMatterKind::Toml => "toml",
+            other => unreachable!("unsupported front matter kind: {other:?}"),
         };
 
         Self {

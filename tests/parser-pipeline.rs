@@ -1605,12 +1605,12 @@ fn direct_linkify_matches_snapshots() {
         for linkify_first in [false, true] {
             let mut md = MarkdownIt::empty();
             if linkify_first {
-                linkify::add_with_options(&mut md, LinkifyOptions { fuzzy_links });
+                linkify::add_with_options(&mut md, LinkifyOptions::new().with_fuzzy_links(fuzzy_links));
             }
             markdown_it::plugins::cmark::add(&mut md);
             markdown_it::plugins::html::add(&mut md);
             if !linkify_first {
-                linkify::add_with_options(&mut md, LinkifyOptions { fuzzy_links });
+                linkify::add_with_options(&mut md, LinkifyOptions::new().with_fuzzy_links(fuzzy_links));
             }
             for source in [
                 "",
@@ -1700,7 +1700,7 @@ fn direct_linkify_configuration_and_source_maps() {
     use markdown_it::plugins::extra::linkify::Linkified;
     use markdown_it::plugins::extra::linkify::{self, LinkifyOptions, LinkifyPrescan};
     let mut md = MarkdownIt::new();
-    linkify::add_with_options(&mut md, LinkifyOptions { fuzzy_links: true });
+    linkify::add_with_options(&mut md, LinkifyOptions::new().with_fuzzy_links(true));
     let source = "雪 https://example.com 后 a@b.co www.example.org";
     assert_document_valid_with_config(&md, source, "prescan=initial");
     let direct = md.parse(source);

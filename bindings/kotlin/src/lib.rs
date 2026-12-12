@@ -208,6 +208,7 @@ impl From<&RustFrontMatter> for FrontMatter {
         let kind = match value.kind {
             RustFrontMatterKind::Yaml => FrontMatterKind::Yaml,
             RustFrontMatterKind::Toml => FrontMatterKind::Toml,
+            other => unreachable!("unsupported front matter kind: {other:?}"),
         };
 
         Self {

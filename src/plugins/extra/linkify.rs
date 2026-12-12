@@ -45,12 +45,26 @@ impl LinkValue for Linkified {
 }
 
 /// Configuration for [`add_with_options`].
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LinkifyOptions {
     /// Recognize URLs without an explicit scheme, such as `example.org`.
     ///
     /// Disabled by default to match `linkify-it` 6.
     pub fuzzy_links: bool,
+}
+
+impl LinkifyOptions {
+    /// Create default linkification options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set whether to recognize URLs without an explicit scheme.
+    pub fn with_fuzzy_links(mut self, fuzzy_links: bool) -> Self {
+        self.fuzzy_links = fuzzy_links;
+        self
+    }
 }
 
 /// Register linkification with [`LinkifyOptions::default`].

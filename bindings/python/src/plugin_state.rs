@@ -104,6 +104,7 @@ impl PythonHeadingAnchors {
                         continue;
                     }
                     EmptySlugPolicy::Use(fallback) => slug.clone_from(fallback),
+                    other => unreachable!("unsupported empty slug policy: {other:?}"),
                 }
             }
             if slug.is_empty() {

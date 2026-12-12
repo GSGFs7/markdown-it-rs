@@ -166,12 +166,10 @@ pub(crate) fn heading_anchors(
             md.remove_rule::<HeadingAnchorsRule>();
             add_with_options(
                 md,
-                HeadingAnchorsOptions {
-                    strategy: SlugStrategy::default(),
-                    existing_id,
-                    empty_slug,
-                    prefix,
-                },
+                HeadingAnchorsOptions::new()
+                    .with_existing_id(existing_id)
+                    .with_empty_slug(empty_slug)
+                    .with_prefix(prefix),
             );
         }
         // use custom
@@ -196,12 +194,11 @@ pub(crate) fn heading_anchors(
                     )));
                 }
             };
-            let options = HeadingAnchorsOptions {
-                strategy,
-                existing_id,
-                empty_slug,
-                prefix,
-            };
+            let options = HeadingAnchorsOptions::new()
+                .with_strategy(strategy)
+                .with_existing_id(existing_id)
+                .with_empty_slug(empty_slug)
+                .with_prefix(prefix);
 
             state.heading_anchors = None;
             md.remove_rule::<HeadingAnchorsRule>();

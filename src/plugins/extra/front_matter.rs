@@ -28,6 +28,7 @@ pub const DEFAULT_MAX_LINES: usize = 256;
 
 /// Front-matter delimiter syntax.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FrontMatterKind {
     /// YAML front matter delimited by `---`.
     Yaml,

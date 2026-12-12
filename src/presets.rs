@@ -24,6 +24,7 @@ pub trait PresetConfig {
 
 /// Built-in presets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Preset {
     /// markdown-it.js `default`: CommonMark plus tables and strikethrough.
     /// Raw HTML, linkify, typographer off; `max_nesting` 100.

@@ -808,13 +808,36 @@ impl NodeRenderer<FootnoteBackref> for FootnoteBackrefRenderer {
 // --- pub method ---
 
 /// HTML rendering options for links from footnotes back to their references.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct FootnoteOptions {
     /// Visible text of each backreference, escaped as HTML text.
     /// The default is `↩`.
     pub backref_text: Option<String>,
     /// Accessible name of each backreference. By default, no `aria-label` is added.
     pub backref_aria_label: Option<String>,
+}
+
+impl FootnoteOptions {
+    /// Create default footnote rendering options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Override the visible text of each footnote backreference.
+    pub fn with_backref_text(mut self, backref_text: impl Into<Option<String>>) -> Self {
+        self.backref_text = backref_text.into();
+        self
+    }
+
+    /// Set the `aria-label` attribute for each footnote backreference.
+    pub fn with_backref_aria_label(
+        mut self,
+        backref_aria_label: impl Into<Option<String>>,
+    ) -> Self {
+        self.backref_aria_label = backref_aria_label.into();
+        self
+    }
 }
 
 /// Register footnotes with [`FootnoteOptions::default`].
