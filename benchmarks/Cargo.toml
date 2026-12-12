@@ -2,16 +2,19 @@
 name = "markdown-it-benchmarks"
 version = "0.0.0"
 license = "MIT"
-edition = "2021"
+edition = "2024"
 publish = false
 
+[features]
+sourcemap = ["markdown-it-rs/sourcemap"]
+
 [dependencies]
-comrak = "0.52"
+comrak = "1.4"
 criterion = "0.8"
 markdown = "1.0"
 markdown-it-rs = { path = "../" }
 markdown-it-v6 = { package = "markdown-it", version = "0.6" }
-pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 
 [[bench]]
 name = "html_escape"
@@ -40,6 +43,7 @@ harness = false
 
 [[bench]]
 name = "sourcepos"
+required-features = ["sourcemap"]
 path = "benches/sourcepos.rs"
 harness = false
 

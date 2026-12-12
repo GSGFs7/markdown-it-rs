@@ -7,8 +7,8 @@ use pulldown_cmark::{html, Parser as PulldownParser};
 
 const MARKDOWN_IT_RS: &str = "markdown-it-rs";
 const MARKDOWN_IT_V6: &str = "markdown-it-0.6";
-const COMRAK: &str = "comrak-0.52";
-const PULLDOWN_CMARK: &str = "pulldown-cmark-0.13";
+const COMRAK: &str = "comrak-1.4";
+const PULLDOWN_CMARK: &str = "pulldown-cmark-0.13.6";
 const MARKDOWN_RS: &str = "markdown-rs-1.0";
 
 fn markdown_it_rs() -> markdown_it::MarkdownIt {
