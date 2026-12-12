@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use super::{Document, NodeId};
+use super::{Document, NodeChildren, NodeId};
 
 impl Document {
     /// Delete a detached subtree, invalidating its IDs.
@@ -247,6 +247,21 @@ impl Document {
                 ancestor = self.parent(id);
             }
         }
+    }
+
+    /// Discard the expected sole child and its subtree before attaching replacements.
+    /// Leave the parent untouched if its children no longer match `[expected]`.
+    pub(crate) fn try_discard_only_child(&mut self, parent: NodeId, expected: NodeId) -> bool {
+        let children = &mut self.node_mut_untracked(parent).children;
+        let &[old] = children.as_slice() else {
+            return false;
+        };
+        if old != expected {
+            return false;
+        }
+        *children = NodeChildren::Empty;
+        self.delete_subtree(old);
+        true
     }
 
     fn delete_subtree(&mut self, root: NodeId) {

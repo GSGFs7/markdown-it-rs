@@ -73,11 +73,6 @@ pub(super) fn resolve_pending_inline(
         fn apply(self, document: &mut Document) {
             match self.replacements {
                 FrameReplacements::Empty => {}
-                FrameReplacements::One(0, nodes) if document.children(self.parent).len() == 1 => {
-                    let old = document.take_children_storage(self.parent);
-                    document.discard_node(old[0]);
-                    document.attach_children(self.parent, nodes);
-                }
                 FrameReplacements::One(pos, nodes) => {
                     document.rewrite_children(self.parent, |document, children| {
                         // An inline rule may have removed the child at this position.
@@ -118,6 +113,20 @@ pub(super) fn resolve_pending_inline(
         }
     }
 
+    let parse_pending = |document: &mut Document, node: NodeId| {
+        let inline = document.value_mut::<PendingInline>(node)?;
+        let content = std::mem::take(&mut inline.content);
+        let mapping = std::mem::take(&mut inline.mapping);
+        Some(InlineState::parse(
+            document,
+            content,
+            mapping,
+            md,
+            ruleset,
+            Some(root_ext),
+        ))
+    };
+
     // DFS + explicit stack
     // find PendingInline & parse it
     let mut stack = vec![Frame::new(document.root())];
@@ -129,14 +138,34 @@ pub(super) fn resolve_pending_inline(
         };
         frame.next_child += 1;
 
-        if let Some(inline) = document.value_mut::<PendingInline>(child) {
-            let content = std::mem::take(&mut inline.content);
-            let mapping = std::mem::take(&mut inline.mapping);
-            let nodes = InlineState::parse(document, content, mapping, md, ruleset, Some(root_ext));
-            frame.replacements.push((index, nodes));
-        } else if !document.children(child).is_empty() {
-            // a normal container, enter it.
-            stack.push(Frame::new(child));
+        if let Some(nodes) = parse_pending(document, child) {
+            // Inline rules can edit the parent. Only finish this frame early
+            // if the first child is still the only slot to replace.
+            if index == 0 && document.try_discard_only_child(frame.parent, child) {
+                document.attach_children(frame.parent, nodes);
+                stack.pop();
+            } else {
+                frame.replacements.push((index, nodes));
+            }
+        } else {
+            match document.children(child) {
+                [] => {}
+                &[only_child] => {
+                    if let Some(nodes) = parse_pending(document, only_child) {
+                        if document.try_discard_only_child(child, only_child) {
+                            document.attach_children(child, nodes);
+                        } else {
+                            let mut nested = Frame::new(child);
+                            nested.next_child = 1;
+                            nested.replacements.push((0, nodes));
+                            stack.push(nested);
+                        }
+                    } else {
+                        stack.push(Frame::new(child));
+                    }
+                }
+                _ => stack.push(Frame::new(child)),
+            }
         }
     }
 }

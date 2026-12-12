@@ -818,6 +818,53 @@ fn deferred_single_replacement_handles_a_container_cleared_by_an_inline_rule() {
 }
 
 #[test]
+fn deferred_replacement_discards_the_old_subtree_and_keeps_new_siblings() {
+    use markdown_it::document::{NodeId, Text};
+    use markdown_it::parser::inline::{InlineRule, InlineState};
+
+    #[derive(Debug)]
+    struct OldSubtree(NodeId, NodeId);
+
+    struct EditParagraph;
+    impl InlineRule for EditParagraph {
+        const MARKER: char = '@';
+
+        fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
+            let append = state.remaining().starts_with("@+");
+            let document = &mut state.document;
+            let root = document.root();
+            let paragraph = document.children(root)[0];
+            let pending = document.children(paragraph)[0];
+            let child = document.create_node(Text::new("discard"));
+            document.push_child(pending, child);
+            document
+                .node_mut(root)
+                .ext_mut()
+                .insert(OldSubtree(pending, child));
+            if append {
+                let sibling = document.create_node(Text::new("!"));
+                document.push_child(paragraph, sibling);
+            }
+            Some((None, if append { 2 } else { 1 }))
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    md.inline.add_rule::<EditParagraph>();
+    for (source, expected) in [("@text", "<p>text</p>\n"), ("@+text", "<p>text!</p>\n")] {
+        let document = assert_document_structure(&md, source);
+        let old = document
+            .node(document.root())
+            .ext()
+            .get::<OldSubtree>()
+            .unwrap();
+        assert!(document.get_node(old.0).is_none());
+        assert!(document.get_node(old.1).is_none());
+        assert_eq!(md.render_document(&document, "html"), expected);
+    }
+}
+
+#[test]
 fn deferred_inline_fallback_numbers_footnotes_across_nested_blocks_in_source_order() {
     let mut md = MarkdownIt::empty();
     markdown_it::plugins::cmark::block::blockquote::add(&mut md);

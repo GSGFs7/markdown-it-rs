@@ -315,14 +315,6 @@ impl Document {
         children
     }
 
-    pub(crate) fn take_children_storage(&mut self, parent: NodeId) -> NodeChildren {
-        let children = std::mem::take(&mut self.node_mut_untracked(parent).children);
-        for &child in children.as_slice() {
-            self.node_mut_untracked(child).parent = None;
-        }
-        children
-    }
-
     #[inline]
     fn debug_assert_detachable(&self, parent: NodeId, child: NodeId) {
         debug_assert_ne!(child, self.root, "cannot attach the document root");
