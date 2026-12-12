@@ -83,3 +83,25 @@ fn nul_in_unquoted_attribute_value() {
         assert_eq!(md.render(source), expected, "source: {source:?}");
     }
 }
+
+#[test]
+fn link_href_escaping_is_independent_of_extra_attributes() {
+    use markdown_it::plugins::cmark::inline::link::Link;
+
+    let md = MarkdownIt::with_preset(Preset::CommonMark);
+    let mut doc = md.parse("[link](/)");
+    let paragraph = doc.children(doc.root())[0];
+    let id = doc.children(paragraph)[0];
+    doc.value_mut::<Link>(id).unwrap().url = "/?x=\"<&>".into();
+    assert_eq!(
+        md.render_document(&doc, "html"),
+        "<p><a href=\"/?x=&quot;&lt;&amp;&gt;\">link</a></p>\n"
+    );
+    doc.node_mut(id)
+        .attrs_mut()
+        .push(("class".into(), "note".into()));
+    assert_eq!(
+        md.render_document(&doc, "html"),
+        "<p><a class=\"note\" href=\"/?x=&quot;&lt;&amp;&gt;\">link</a></p>\n"
+    );
+}

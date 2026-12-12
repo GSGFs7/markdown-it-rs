@@ -43,14 +43,21 @@ fn render_html_link(
     output: &mut Writer,
 ) {
     let title = title.filter(|title| !title.is_empty());
-    let extra = [("href", url), ("title", title.unwrap_or_default())];
-    output.write_str("<a");
-    write_html_attrs_with(
-        output,
-        node.attrs(),
-        &extra[..1 + usize::from(title.is_some())],
-    );
-    output.write_char('>');
+    if node.attrs().is_empty() && title.is_none() {
+        // A lone href needs no attribute grouping.
+        output.write_str("<a href=\"");
+        output.write_escaped_html(url);
+        output.write_str("\">");
+    } else {
+        let extra = [("href", url), ("title", title.unwrap_or_default())];
+        output.write_str("<a");
+        write_html_attrs_with(
+            output,
+            node.attrs(),
+            &extra[..1 + usize::from(title.is_some())],
+        );
+        output.write_char('>');
+    }
     context.render_children(node.id(), output);
     write_html_close(output, "a");
 }
