@@ -66,3 +66,15 @@ pub(crate) const HTML_BLOCKS: [&str; 62] = [
     "track",
     "ul",
 ];
+
+pub(crate) const MAX_HTML_BLOCK_NAME_LEN: usize = {
+    let mut max = 0;
+    let mut i = 0;
+    while i < HTML_BLOCKS.len() {
+        if HTML_BLOCKS[i].len() > max {
+            max = HTML_BLOCKS[i].len();
+        }
+        i += 1;
+    }
+    max
+};

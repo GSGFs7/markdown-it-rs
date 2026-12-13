@@ -15,21 +15,51 @@ use regex::Regex;
 /// `char::is_whitespace` instead, so keep the two apart.
 pub(crate) const JS_WHITESPACE_CLASS: &str = r"[\s\u{FEFF}--\u{0085}]";
 
+/// ASCII subset of [`is_js_whitespace`].
+#[inline]
+pub(crate) fn is_ascii_js_whitespace(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+}
+
 /// The whitespace and line terminators recognized by JavaScript's String.trim().
 ///
 /// Predicate form of [`JS_WHITESPACE_CLASS`].
 #[inline]
 pub(crate) fn is_js_whitespace(ch: char) -> bool {
     if ch.is_ascii() {
-        return matches!(ch, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r');
+        return is_ascii_js_whitespace(ch as u8);
     }
 
     ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}')
 }
 
 /// Whether `str` contains only JavaScript whitespace, i.e. `!str.trim()`.
+#[inline]
 pub(crate) fn is_js_blank(str: &str) -> bool {
-    str.chars().all(is_js_whitespace)
+    let bytes = str.as_bytes();
+    for (i, &byte) in bytes.iter().enumerate() {
+        if byte < 0x80 {
+            if !is_ascii_js_whitespace(byte) {
+                return false;
+            }
+        } else {
+            return str[i..].chars().all(is_js_whitespace);
+        }
+    }
+    true
+}
+
+/// Whether `str` starts with a JavaScript whitespace character.
+#[inline]
+pub(crate) fn starts_with_js_whitespace(str: &str) -> bool {
+    let Some(&first) = str.as_bytes().first() else {
+        return false;
+    };
+    if first < 0x80 {
+        is_ascii_js_whitespace(first)
+    } else {
+        str.chars().next().is_some_and(is_js_whitespace)
+    }
 }
 
 /// Markdown whitespace used by markdown-it's delimiter and quote classifiers:

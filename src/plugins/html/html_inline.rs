@@ -6,6 +6,7 @@ use smallstr::SmallStr;
 use super::anchor_delta;
 use super::utils::regexps::HTML_OPEN_CLOSE_TAG_RE;
 use crate::MarkdownIt;
+use crate::common::utils::is_ascii_js_whitespace;
 use crate::document::Node;
 use crate::parser::inline::{InlineRule, InlineState};
 use crate::render::{NodeRenderer, RenderContext};
@@ -185,15 +186,10 @@ fn scan_html_inline(state: &mut InlineState<'_>) -> Option<HtmlInlineMatch> {
     })
 }
 
-enum TagScan {
+pub(super) enum TagScan {
     Matched(usize),
     NoMatch,
     Fallback,
-}
-
-#[inline]
-fn is_ascii_js_whitespace(b: u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 
 #[inline]
@@ -206,7 +202,7 @@ fn is_unquoted_attr_ascii(b: u8) -> bool {
 /// Falls back to the regex if any non-ASCII byte is encountered outside quoted
 /// attribute values, preserving exact JavaScript Unicode whitespace semantics
 /// (including backtracking between unquoted values and Unicode whitespace).
-fn scan_open_close_tag_ascii(rest: &str) -> TagScan {
+pub(super) fn scan_open_close_tag_ascii(rest: &str) -> TagScan {
     let bytes = rest.as_bytes();
     if bytes.len() < 3 || bytes[0] != b'<' {
         return TagScan::NoMatch;
