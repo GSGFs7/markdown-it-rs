@@ -1,0 +1,44 @@
+name: Miri
+
+on:
+  pull_request:
+    paths:
+      - 'crates/markdown-it-rs-smallstr/**'
+      - '.github/workflows/miri.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  push:
+    paths:
+      - 'crates/markdown-it-rs-smallstr/**'
+      - '.github/workflows/miri.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smallstr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri, rust-src
+      - name: Test SmallStr under Miri
+        run: cargo +nightly miri test -p markdown-it-rs-smallstr
+      - name: Test with Tree Borrows
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          MIRIFLAGS: -Zmiri-tree-borrows
+        run: cargo +nightly miri test -p markdown-it-rs-smallstr
+      - name: Test 32-bit layout
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: cargo +nightly miri test -p markdown-it-rs-smallstr --target i686-unknown-linux-gnu
+      - name: Test big-endian layout
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: cargo +nightly miri test -p markdown-it-rs-smallstr --target s390x-unknown-linux-gnu
