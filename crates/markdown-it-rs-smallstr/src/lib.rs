@@ -62,7 +62,9 @@ union Repr {
 impl Repr {
     #[inline]
     fn from_string(s: String) -> Self {
-        let mut s = ManuallyDrop::new(s);
+        // Vec::as_mut_ptr covers the full allocation, including spare capacity.
+        // Going through str would only cover the initialized prefix.
+        let mut s = ManuallyDrop::new(s.into_bytes());
         let len = s.len();
         let cap = s.capacity();
         let ptr = s.as_mut_ptr();
@@ -408,6 +410,138 @@ impl From<&str> for SmallStr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf8_push_at_inline_limit() {
+        for len in INLINE_CAP - 1..=INLINE_CAP + 1 {
+            let mut expected = "a".repeat(len - '🦀'.len_utf8());
+            let mut value = SmallStr::from_str_slice(&expected);
+            expected.push('🦀');
+            value.push('🦀');
+            assert_eq!(value.is_inline(), len <= INLINE_CAP);
+            assert_eq!(value.as_str(), expected);
+        }
+    }
+
+    #[test]
+    fn with_capacity_at_inline_limit() {
+        for capacity in [0, INLINE_CAP, INLINE_CAP + 1] {
+            let value = SmallStr::with_capacity(capacity);
+            assert!(value.is_empty());
+            assert_eq!(value.is_inline(), capacity <= INLINE_CAP);
+            if !value.is_inline() {
+                assert!(heap_capacity(&value) >= capacity);
+            }
+        }
+    }
+
+    fn heap_capacity(value: &SmallStr) -> usize {
+        assert!(!value.is_inline());
+        // SAFETY: the tag check above confirms the heap variant is active.
+        unsafe { value.repr.heap.cap }
+    }
+
+    #[test]
+    fn reserve_promotes_only_beyond_inline_limit() {
+        let mut value = SmallStr::from_str_slice("雪");
+        let remaining = INLINE_CAP - value.len();
+        value.reserve(remaining);
+        assert!(value.is_inline());
+        assert_eq!(value.as_str(), "雪");
+
+        value.reserve(remaining + 1);
+        assert!(heap_capacity(&value) > INLINE_CAP);
+        assert_eq!(value.as_str(), "雪");
+        let ptr = value.as_str().as_ptr();
+        let suffix = "a".repeat(remaining + 1);
+        value.push_str(&suffix);
+        assert_eq!(value.as_str(), format!("雪{suffix}"));
+        assert_eq!(value.as_str().as_ptr(), ptr);
+    }
+
+    #[test]
+    fn reserve_reuses_then_grows_heap_buffer() {
+        let mut value = SmallStr::with_capacity(INLINE_CAP + 1);
+        value.push('雪');
+        let capacity = heap_capacity(&value);
+        let spare = capacity - value.len();
+        let ptr = value.as_str().as_ptr();
+        value.reserve(spare);
+        assert_eq!(heap_capacity(&value), capacity);
+        assert_eq!(value.as_str().as_ptr(), ptr);
+
+        value.reserve(spare + 1);
+        assert!(heap_capacity(&value) > capacity);
+        assert_eq!(value.as_str(), "雪");
+        value.push('🦀');
+        assert_eq!(value.as_str(), "雪🦀");
+    }
+
+    #[test]
+    fn reuse_spare_capacity_after_transfer() {
+        let mut owned = String::with_capacity(64);
+        owned.push('雪');
+        let ptr = owned.as_ptr();
+        let mut value = SmallStr::from_string(owned);
+        value.push_str("🦀");
+        assert_eq!(value.as_str(), "雪🦀");
+        assert_eq!(value.as_str().as_ptr(), ptr);
+    }
+
+    #[test]
+    fn share_then_move_across_threads() {
+        let owned = String::from("雪");
+        let ptr = owned.as_ptr();
+        let heap = SmallStr::from_string(owned);
+        assert_eq!(heap.as_str().as_ptr(), ptr);
+        for value in [SmallStr::from_str_slice("雪"), heap] {
+            std::thread::scope(|scope| {
+                scope.spawn(|| assert_eq!(value.as_str(), "雪"));
+                assert_eq!(value.as_str(), "雪");
+            });
+            std::thread::spawn(move || {
+                let mut value = value;
+                value.push('🦀');
+                assert_eq!(value.as_str(), "雪🦀");
+            })
+            .join()
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn mixed_edits_match_string() {
+        // Fixed seed keeps failures reproducible on both pointer widths.
+        let mut seed = 42u32;
+        let mut pick = |count| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as usize % count
+        };
+        for len in 0..=INLINE_CAP {
+            let mut expected = "a".repeat(len);
+            let mut value = SmallStr::from_str_slice(&expected);
+            for _ in 0..32 {
+                let text = ["", "x", "雪", "🦀"][pick(4)];
+                if pick(2) == 0 {
+                    expected.push_str(text);
+                    value.push_str(text);
+                } else {
+                    let mut boundary = || {
+                        let mut i = pick(expected.len() + 1);
+                        while !expected.is_char_boundary(i) {
+                            i -= 1;
+                        }
+                        i
+                    };
+                    let (a, b) = (boundary(), boundary());
+                    let range = a.min(b)..a.max(b);
+                    expected.replace_range(range.clone(), text);
+                    value.replace_range(range, text);
+                }
+                assert_eq!(value.as_str(), expected);
+            }
+        }
+    }
 
     #[test]
     fn inline_and_heap_roundtrip() {
