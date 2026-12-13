@@ -6,12 +6,13 @@
 //! [`CustomReferenceMap`]), or inspect parsed definitions via
 //! [`DefaultReferenceMap`].
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
 use downcast_rs::{Downcast, impl_downcast};
 
-use crate::common::utils::is_js_whitespace;
+use crate::common::utils::{is_ascii_js_whitespace, is_js_whitespace};
 
 /// Unicode case folding + space normalization, used for reference labels.
 ///
@@ -23,6 +24,23 @@ use crate::common::utils::is_js_whitespace;
 /// assert_eq!(normalize_reference("a   b"), normalize_reference("a b"));
 /// ```
 pub fn normalize_reference(str: &str) -> String {
+    if str.is_ascii() {
+        let mut normalized = String::with_capacity(str.len());
+        let mut pending_space = false;
+        for &byte in str.as_bytes() {
+            if is_ascii_js_whitespace(byte) {
+                pending_space = !normalized.is_empty();
+            } else {
+                if pending_space {
+                    normalized.push(' ');
+                    pending_space = false;
+                }
+                normalized.push(byte.to_ascii_uppercase() as char);
+            }
+        }
+        return normalized;
+    }
+
     // markdown-it.js: `str.trim().replace(/\s+/g, " ")`, so both the trimming
     // and the collapsing use JavaScript's `\s` rather than Rust's `\s`.
     let mut collapsed = String::with_capacity(str.len());
@@ -210,6 +228,52 @@ impl CustomReferenceMap for DefaultReferenceMap {
     }
 
     fn get(&self, label: &str) -> Option<(&str, Option<&str>)> {
+        if self.entries.is_empty() {
+            return None;
+        }
+
+        const STACK_CAP: usize = 128;
+        let max_len = self.max_normalized_len;
+        if max_len <= STACK_CAP {
+            let mut buf = [0u8; STACK_CAP];
+            let mut len = 0usize;
+            let mut pending_space = false;
+            let mut is_ascii = true;
+            for &byte in label.as_bytes() {
+                if byte >= 0x80 {
+                    is_ascii = false;
+                    break;
+                }
+                if is_ascii_js_whitespace(byte) {
+                    pending_space = len > 0;
+                } else {
+                    if pending_space {
+                        if len >= max_len {
+                            return None;
+                        }
+                        buf[len] = b' ';
+                        len += 1;
+                        pending_space = false;
+                    }
+                    if len >= max_len {
+                        return None;
+                    }
+                    buf[len] = byte.to_ascii_uppercase();
+                    len += 1;
+                }
+            }
+            if is_ascii {
+                if len == 0 {
+                    return None;
+                }
+                let normalized = std::str::from_utf8(&buf[..len]).unwrap();
+                return self
+                    .entries
+                    .get(normalized)
+                    .map(|r| (r.destination.as_str(), r.title.as_deref()));
+            }
+        }
+
         if label
             .chars()
             .filter(|&ch| !is_js_whitespace(ch))
@@ -220,9 +284,12 @@ impl CustomReferenceMap for DefaultReferenceMap {
             return None;
         }
 
-        let key = ReferenceMapKey::new(label.to_owned())?;
+        let normalized = normalize_reference(label);
+        if normalized.is_empty() {
+            return None;
+        }
         self.entries
-            .get(&key)
+            .get(normalized.as_str())
             .map(|r| (r.destination.as_str(), r.title.as_deref()))
     }
 
@@ -249,6 +316,12 @@ impl Eq for ReferenceMapKey {}
 impl std::hash::Hash for ReferenceMapKey {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.normalized.hash(state);
+    }
+}
+
+impl Borrow<str> for ReferenceMapKey {
+    fn borrow(&self) -> &str {
+        self.normalized.as_str()
     }
 }
 
