@@ -53,28 +53,26 @@ pub struct LHeadingScanner;
 
 /// Recognize a setext underline line, returning the heading level.
 fn scan_setext_underline(line: &str) -> Option<u8> {
-    let mut chars = line.chars().peekable();
-    let marker @ ('-' | '=') = chars.next()? else {
+    let bytes = line.as_bytes();
+    let &marker @ (b'-' | b'=') = bytes.first()? else {
         return None;
     };
 
-    while Some(&marker) == chars.peek() {
-        chars.next();
+    let mut index = 1;
+    while index < bytes.len() && bytes[index] == marker {
+        index += 1;
     }
-    while let Some(' ' | '\t') = chars.peek() {
-        chars.next();
+    while index < bytes.len() && matches!(bytes[index], b' ' | b'\t') {
+        index += 1;
     }
 
-    if chars.next().is_none() {
-        Some(if marker == '=' { 1 } else { 2 })
-    } else {
-        None
-    }
+    (index == bytes.len()).then_some(if marker == b'=' { 1 } else { 2 })
 }
 
 impl BlockRule for LHeadingScanner {
     // no `MARKERS` here on purpose
     const NAMES: &'static [&'static str] = &["lheading"];
+    const CAN_INTERRUPT: bool = false;
 
     fn check(_: &mut BlockState<'_>) -> Option<()> {
         None // can't interrupt any tags

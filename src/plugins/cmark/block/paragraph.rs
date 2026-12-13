@@ -17,6 +17,7 @@ pub fn add(md: &mut MarkdownIt) {
 
 impl BlockRule for ParagraphScanner {
     const NAMES: &'static [&'static str] = &["paragraph"];
+    const CAN_INTERRUPT: bool = false;
 
     fn check(_: &mut BlockState<'_>) -> Option<()> {
         None // can't interrupt anything

@@ -84,6 +84,15 @@ impl BlockRule for HrScanner {
     const MARKERS: &'static [char] = &['*', '-', '_'];
     const NAMES: &'static [&'static str] = &["hr"];
 
+    fn check(state: &mut BlockState<'_>) -> Option<()> {
+        scan_thematic_break(
+            state.get_line(state.line),
+            state.line_indent(state.line),
+            state.md.max_indent,
+        )
+        .map(|_| ())
+    }
+
     fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
         let (marker, marker_len) = scan_thematic_break(
             state.get_line(state.line),

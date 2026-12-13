@@ -74,6 +74,7 @@ impl BlockState<'_> {
 impl BlockRule for ReferenceScanner {
     const MARKERS: &'static [char] = &['['];
     const NAMES: &'static [&'static str] = &["reference"];
+    const CAN_INTERRUPT: bool = false;
 
     fn check(_: &mut BlockState<'_>) -> Option<()> {
         None // can't interrupt anything

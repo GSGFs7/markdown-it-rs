@@ -46,21 +46,21 @@ fn recursive_block_rules_switch_current_node_and_nesting_level() {
     let md = MarkdownIt::empty();
     let source = "%%\nhello";
     let mut document = Document::new(Root::new());
-    let mut state = BlockState::new(
-        source,
-        &md,
-        &[
-            (
-                WrapperScanner::check as fn(&mut BlockState<'_>) -> Option<()>,
-                WrapperScanner::run,
-            ),
-            (
-                LevelProbe::check as fn(&mut BlockState<'_>) -> Option<()>,
-                LevelProbe::run,
-            ),
-        ],
-        &mut document,
-    );
+    let rules = super::super::BlockRuleSet::compile(&[
+        super::super::BlockRuleFns {
+            check: WrapperScanner::check,
+            run: WrapperScanner::run,
+            markers: WrapperScanner::MARKERS,
+            can_interrupt: true,
+        },
+        super::super::BlockRuleFns {
+            check: LevelProbe::check,
+            run: LevelProbe::run,
+            markers: LevelProbe::MARKERS,
+            can_interrupt: true,
+        },
+    ]);
+    let mut state = BlockState::new(source, &md, &rules, &mut document);
     state.tokenize();
 
     let BlockState {
@@ -127,7 +127,12 @@ fn run_contract_rejects_invalid_consumption() {
             let md = MarkdownIt::empty();
             let source = "a\nb\nc";
             let mut document = Document::new(crate::document::Root::new());
-            let rules = [((|_: &mut BlockState<'_>| None) as _, run)];
+            let rules = super::super::BlockRuleSet::compile(&[super::super::BlockRuleFns {
+                check: |_| None,
+                run,
+                markers: &[],
+                can_interrupt: true,
+            }]);
             let mut state = BlockState::new(source, &md, &rules, &mut document);
             state.line = 1;
             state.line_max = 2;
@@ -149,7 +154,12 @@ fn run_rejects_zero_consumption_in_all_builds() {
     let md = MarkdownIt::empty();
     let source = "a\nb\nc";
     let mut document = Document::new(crate::document::Root::new());
-    let rules: [super::super::BlockRuleFns; 1] = [(|_| None, |_| Some((None, 0)))];
+    let rules = super::super::BlockRuleSet::compile(&[super::super::BlockRuleFns {
+        check: |_| None,
+        run: |_| Some((None, 0)),
+        markers: &[],
+        can_interrupt: true,
+    }]);
     let mut state = BlockState::new(source, &md, &rules, &mut document);
     state.line = 1;
     state.line_max = 2;
@@ -161,13 +171,15 @@ fn run_contract_allows_rewind_with_progress_and_consume_only() {
     let md = MarkdownIt::empty();
     let source = "a\nb";
     let mut document = Document::new(crate::document::Root::new());
-    let rules: [super::super::BlockRuleFns; 1] = [(
-        |_| None,
-        |s| {
+    let rules = super::super::BlockRuleSet::compile(&[super::super::BlockRuleFns {
+        check: |_| None,
+        run: |s| {
             s.line = 0;
             Some((None, 2))
         },
-    )];
+        markers: &[],
+        can_interrupt: true,
+    }]);
     let mut state = BlockState::new(source, &md, &rules, &mut document);
     state.line = 1;
     state.tokenize();
@@ -181,7 +193,7 @@ fn get_map_returns_none_instead_of_panicking_on_bad_lines() {
     let md = MarkdownIt::empty();
     let source = "a\nbbb\nc";
     let mut document = Document::new(crate::document::Root::new());
-    let rules: [super::super::BlockRuleFns; 0] = [];
+    let rules = super::super::BlockRuleSet::compile(&[]);
     let state = BlockState::new(source, &md, &rules, &mut document);
 
     assert_eq!(state.get_map(0, 0).unwrap().get_byte_offsets(), (0, 1));

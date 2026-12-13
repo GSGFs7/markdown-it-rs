@@ -101,6 +101,14 @@ impl BlockRule for HeadingScanner {
     const MARKERS: &'static [char] = &['#'];
     const NAMES: &'static [&'static str] = &["heading"];
 
+    fn check(state: &mut BlockState<'_>) -> Option<()> {
+        if state.line_indent(state.line) >= state.md.max_indent {
+            return None;
+        }
+
+        scan_atx_heading(state.get_line(state.line)).map(|_| ())
+    }
+
     fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
         if state.line_indent(state.line) >= state.md.max_indent {
             return None;

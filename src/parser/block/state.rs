@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::{BlockRuleFns, LineOffset, build_line_offsets};
+use super::{BlockCheckFn, BlockRuleSet, LineOffset, build_line_offsets};
 use crate::MarkdownIt;
 use crate::common::extset::RootExtSet;
 use crate::document::{Document, NodeId};
@@ -91,14 +91,14 @@ pub struct BlockState<'a> {
     /// for ordinary documents.
     overflow_content_indents: Option<Vec<(usize, usize)>>,
 
-    rules: &'a [BlockRuleFns],
+    rules: &'a BlockRuleSet,
 }
 
 impl<'a> BlockState<'a> {
     pub(in crate::parser) fn new(
         src: &'a str,
         md: &'a MarkdownIt,
-        rules: &'a [BlockRuleFns],
+        rules: &'a BlockRuleSet,
         document: &'a mut Document,
     ) -> Self {
         let line_offsets = build_line_offsets(src);
@@ -164,7 +164,8 @@ impl<'a> BlockState<'a> {
             }
 
             let mut matched = None;
-            for (index, &(_, run)) in rules.iter().enumerate() {
+            let candidates = rules.run_candidates(self.get_line(self.line));
+            for &(index, run) in candidates {
                 let start = self.line;
 
                 // additional checks
@@ -508,11 +509,19 @@ impl<'a> BlockState<'a> {
         restore.1.tokenize()
     }
 
-    /// Run every block rule's check at the current line without consuming it;
-    /// returns `true` if any rule matches.
+    /// Run candidate block rules' [`check`](super::BlockRule::check) at the
+    /// current line without consuming it; returns `true` if any rule matches.
+    ///
+    /// Only rules with [`BlockRule::CAN_INTERRUPT`](super::BlockRule::CAN_INTERRUPT)
+    /// enabled whose [`BlockRule::MARKERS`](super::BlockRule::MARKERS) are empty
+    /// or match the line's first non-space character are invoked.
     pub fn test_rules_at_line(&mut self) -> bool {
-        let rules = self.rules;
-        for (index, &(check, _)) in rules.iter().enumerate() {
+        let candidates = self.rules.check_candidates(self.get_line(self.line));
+        self.run_check_candidates(candidates)
+    }
+
+    fn run_check_candidates(&mut self, candidates: &[(usize, BlockCheckFn)]) -> bool {
+        for &(index, check) in candidates {
             // debug checks
             #[cfg(debug_assertions)]
             let matched = super::validation::check_block(self, index, check);
@@ -534,8 +543,13 @@ impl<'a> BlockState<'a> {
         self.interrupt
     }
 
-    /// Run every block rule's check at absolute line index `line` under the
-    /// given interruption context without consuming the line.
+    /// Run candidate block rules' [`check`](super::BlockRule::check) at
+    /// absolute line index `line` under the given interruption context without
+    /// consuming the line.
+    ///
+    /// Only rules with [`BlockRule::CAN_INTERRUPT`](super::BlockRule::CAN_INTERRUPT)
+    /// enabled whose [`BlockRule::MARKERS`](super::BlockRule::MARKERS) are empty
+    /// or match the line's first non-space character are invoked.
     ///
     /// Returns `false` if `line` lies outside
     /// [`line_min`](Self::line_min)`..`[`line_max`](Self::line_max) or no rule
@@ -543,6 +557,11 @@ impl<'a> BlockState<'a> {
     /// context afterward, including on unwind.
     pub fn test_rules_at_with_interrupt(&mut self, line: usize, interrupt: BlockInterrupt) -> bool {
         if line < self.line_min || line >= self.line_max {
+            return false;
+        }
+
+        let candidates = self.rules.check_candidates(self.get_line(line));
+        if candidates.is_empty() {
             return false;
         }
 
@@ -554,11 +573,15 @@ impl<'a> BlockState<'a> {
         });
         guard.line = line;
         guard.interrupt = interrupt;
-        guard.test_rules_at_line()
+        guard.run_check_candidates(candidates)
     }
 
-    /// Run every block rule's check at absolute line index `line` without
-    /// consuming it.
+    /// Run candidate block rules' [`check`](super::BlockRule::check) at
+    /// absolute line index `line` without consuming it.
+    ///
+    /// Only rules with [`BlockRule::CAN_INTERRUPT`](super::BlockRule::CAN_INTERRUPT)
+    /// enabled whose [`BlockRule::MARKERS`](super::BlockRule::MARKERS) are empty
+    /// or match the line's first non-space character are invoked.
     ///
     /// Returns `false` if `line` lies outside
     /// [`line_min`](Self::line_min)`..`[`line_max`](Self::line_max) or no rule

@@ -106,7 +106,8 @@ mod tests {
         let md = MarkdownIt::empty();
         let source = "hello";
         let mut document = crate::document::Document::new(Root::new());
-        let mut state = BlockState::new(source, &md, &[], &mut document);
+        let rules = crate::parser::block::BlockRuleSet::compile(&[]);
+        let mut state = BlockState::new(source, &md, &rules, &mut document);
         check_block(&mut state, 0, |state| {
             state.blk_indent += 1;
             None

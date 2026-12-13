@@ -22,6 +22,11 @@ pub trait BlockRule: 'static {
     /// Extra names identifying this rule, so it can be referenced by name when
     /// ordering rules, e.g. `before_named("fence")`.
     const NAMES: &'static [&'static str] = &[];
+    /// Whether this construct can interrupt another block (such as a paragraph).
+    ///
+    /// Defaults to `true`. When set to `false`, interruption checks skip this
+    /// rule entirely without calling [`check`](BlockRule::check).
+    const CAN_INTERRUPT: bool = true;
 
     /// Whether this construct interrupts the current block continuation, such
     /// as a paragraph.

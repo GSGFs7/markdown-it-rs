@@ -88,6 +88,7 @@ pub struct CodeScanner;
 
 impl BlockRule for CodeScanner {
     const NAMES: &'static [&'static str] = &["code"];
+    const CAN_INTERRUPT: bool = false;
 
     fn check(_: &mut BlockState<'_>) -> Option<()> {
         None
