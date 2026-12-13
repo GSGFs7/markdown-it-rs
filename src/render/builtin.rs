@@ -20,9 +20,16 @@ impl<T: NodeValue> NodeRenderer<T> for EmptyRenderer {
 
 pub(crate) struct HtmlTextRenderer;
 
+impl HtmlTextRenderer {
+    #[inline]
+    pub(super) fn render_text(value: &Text, output: &mut Writer) {
+        output.write_escaped_html(value.as_str());
+    }
+}
+
 impl NodeRenderer<Text> for HtmlTextRenderer {
     fn render(&self, _: &Node, value: &Text, _: &mut RenderContext<'_>, output: &mut Writer) {
-        output.write_escaped_html(value.as_str());
+        Self::render_text(value, output);
     }
 }
 

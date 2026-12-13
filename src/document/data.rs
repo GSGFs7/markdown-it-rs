@@ -102,6 +102,14 @@ impl NodeData {
     }
 
     #[inline]
+    pub(super) fn as_text(&self) -> Option<&Text> {
+        match &self.storage {
+            NodeStorage::Text(text) => Some(text),
+            NodeStorage::Boxed(..) => None,
+        }
+    }
+
+    #[inline]
     pub(super) fn type_id(&self) -> TypeId {
         match &self.storage {
             NodeStorage::Text(_) => TypeId::of::<Text>(),

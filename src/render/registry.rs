@@ -3,10 +3,9 @@
 use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt;
-use std::marker::PhantomData;
 
 use super::context::{RenderContext, RenderShared};
-use super::protocol::{FormatRenderers, TypedNodeRenderer};
+use super::protocol::FormatRenderers;
 use super::{NodeRenderer, RenderOptions, Writer};
 use crate::common::extset::RenderExtSet;
 use crate::document::{Document, NodeId, NodeValue};
@@ -33,7 +32,11 @@ impl fmt::Debug for RendererRegistry {
             .field("formats", &self.formats.len())
             .field(
                 "renderers",
-                &self.formats.values().map(HashMap::len).sum::<usize>(),
+                &self
+                    .formats
+                    .values()
+                    .map(FormatRenderers::len)
+                    .sum::<usize>(),
             )
             .finish()
     }
@@ -53,14 +56,7 @@ impl RendererRegistry {
         self.formats
             .entry(format.into())
             .or_default()
-            .insert(
-                TypeId::of::<T>(),
-                std::sync::Arc::new(TypedNodeRenderer::<T, R> {
-                    renderer,
-                    marker: PhantomData,
-                }),
-            )
-            .is_some()
+            .insert::<T, R>(renderer)
     }
 
     pub fn contains<T: NodeValue>(&self, format: &str) -> bool {
@@ -73,7 +69,7 @@ impl RendererRegistry {
         let Some(renderers) = self.formats.get_mut(format) else {
             return false;
         };
-        let removed = renderers.remove(&TypeId::of::<T>()).is_some();
+        let removed = renderers.remove(&TypeId::of::<T>());
         if renderers.is_empty() {
             self.formats.remove(format);
         }

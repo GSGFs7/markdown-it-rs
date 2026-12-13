@@ -419,3 +419,109 @@ fn trimmed_multi_megabyte_document_does_not_retain_four_megabyte_preallocation()
         html.capacity()
     );
 }
+
+#[test]
+fn text_renderer_fast_path_respects_override_and_removal() {
+    struct BracketTextRenderer;
+
+    impl NodeRenderer<Text> for BracketTextRenderer {
+        fn render(&self, _: &Node, value: &Text, _: &mut RenderContext<'_>, output: &mut Writer) {
+            output.write_str("[");
+            output.write_escaped_html(value.as_str());
+            output.write_str("]");
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    let doc = md.parse("a < b");
+    assert_eq!(md.render_document(&doc, "html"), "<p>a &lt; b</p>\n");
+
+    assert!(md.add_renderer::<Text, _>("html", BracketTextRenderer));
+    assert_eq!(md.render_document(&doc, "html"), "<p>[a &lt; b]</p>\n");
+
+    assert!(md.add_renderer::<Text, _>("html", super::HtmlTextRenderer));
+    assert_eq!(md.render_document(&doc, "html"), "<p>a &lt; b</p>\n");
+
+    // Must panic, not fall back to a stale fast-path entry.
+    assert!(md.renderers.remove::<Text>("html"));
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = md.render_document(&doc, "html");
+    }))
+    .expect_err("removing Text renderer must cause Text leaf rendering to panic");
+    let message = panic_message(panic);
+    assert!(message.contains("html"), "{message}");
+    assert!(message.contains("Text"), "{message}");
+}
+
+#[test]
+fn deeply_nested_document_renders_with_stack_growth() {
+    #[derive(Debug)]
+    struct Nest;
+
+    struct NestRenderer;
+    impl NodeRenderer<Nest> for NestRenderer {
+        fn render(&self, node: &Node, _: &Nest, ctx: &mut RenderContext<'_>, out: &mut Writer) {
+            let mut large_frame = std::hint::black_box([0u8; 8 * 1024]);
+            large_frame[0] = 1;
+            std::hint::black_box(&large_frame);
+            out.write_str("(");
+            ctx.render_children(node.id(), out);
+            out.write_str(")");
+            std::hint::black_box(large_frame[0]);
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    md.add_renderer::<Nest, _>("html", NestRenderer);
+
+    let mut doc = md.parse("");
+    let mut parent = doc.root();
+    let depth = 4_000;
+    for _ in 0..depth {
+        let child = doc.create_node(Nest);
+        doc.push_child(parent, child);
+        parent = child;
+    }
+    let leaf = doc.create_node(Text::new("ok"));
+    doc.push_child(parent, leaf);
+
+    let html = md.render_document(&doc, "html");
+    assert_eq!(html.len(), depth * 2 + 2);
+    assert!(html.starts_with("(((("));
+    assert!(html.ends_with("))))"));
+    assert!(html.contains("(ok)"));
+}
+
+#[test]
+fn deeply_nested_custom_text_renderer_renders_with_stack_growth() {
+    struct RecursiveTextRenderer;
+    impl NodeRenderer<Text> for RecursiveTextRenderer {
+        fn render(&self, node: &Node, value: &Text, ctx: &mut RenderContext<'_>, out: &mut Writer) {
+            let mut large_frame = std::hint::black_box([0u8; 8 * 1024]);
+            large_frame[0] = 1;
+            std::hint::black_box(&large_frame);
+            out.write_str(value.as_str());
+            ctx.render_children(node.id(), out);
+            std::hint::black_box(large_frame[0]);
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    assert!(md.add_renderer::<Text, _>("html", RecursiveTextRenderer));
+
+    let mut doc = md.parse("");
+    let mut parent = doc.root();
+    let depth = 4_000;
+    for _ in 0..depth {
+        let child = doc.create_node(Text::new("["));
+        doc.push_child(parent, child);
+        parent = child;
+    }
+    let leaf = doc.create_node(Text::new("ok"));
+    doc.push_child(parent, leaf);
+
+    let html = md.render_document(&doc, "html");
+    assert_eq!(html.len(), depth + 2);
+    assert!(html.starts_with("[[[["));
+    assert!(html.ends_with("[ok"));
+}

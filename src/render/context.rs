@@ -1,6 +1,6 @@
 //! Recursive render engine: shared state, [`RenderContext`], and tree traversal.
 
-use super::protocol::FormatRenderers;
+use super::protocol::{FormatRenderers, TextRendererFastPath};
 use super::{RenderOptions, Writer};
 use crate::common::extset::RenderExtSet;
 use crate::document::{Document, NodeId};
@@ -92,26 +92,57 @@ impl<'a> RenderContext<'a> {
         }
     }
 
-    // Keep the actual traversal non-`pub` so intra-crate calls stay direct
-    // instead of going through `@GOTPCREL`.
-    pub(super) fn render_node_inner(&mut self, node: NodeId, output: &mut Writer) {
+    // Kept non-`pub`: intra-crate calls stay direct.
+    pub(super) fn render_node_inner(&mut self, id: NodeId, output: &mut Writer) {
+        let node = self.shared.document.node(id);
+        if let Some(text) = node.as_text()
+            && let Some(renderers) = self.shared.renderers
+            && matches!(
+                renderers.text_fast_path(),
+                TextRendererFastPath::BuiltinHtml
+            )
+        {
+            // Non-recursive leaf: safe past the registry lookup and stack check.
+            super::HtmlTextRenderer::render_text(text, output);
+            return;
+        }
+
         // Avoid `stacker::maybe_grow`: passing the render body as a closure lets
         // LLVM outline the closure and inline `stacker::grow` into hot callers.
+        // Do not hoist the `Custom` text fast path above this check: custom
+        // renderers own arbitrary stack frames.
         if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
-            return self.render_node_on_new_stack(node, output);
+            return self.render_node_on_new_stack(id, node, output);
         }
-        self.render_node_body(node, output);
+        self.render_node_body(id, node, output);
     }
 
     #[cold]
     #[inline(never)]
-    fn render_node_on_new_stack(&mut self, id: NodeId, output: &mut Writer) {
-        stacker::grow(STACK_GROW_SIZE, || self.render_node_body(id, output));
+    fn render_node_on_new_stack(
+        &mut self,
+        id: NodeId,
+        node: &'a crate::document::Node,
+        output: &mut Writer,
+    ) {
+        stacker::grow(STACK_GROW_SIZE, || self.render_node_body(id, node, output));
     }
 
     #[inline(always)]
-    fn render_node_body(&mut self, id: NodeId, output: &mut Writer) {
-        let node = self.shared.document.node(id);
+    fn render_node_body(
+        &mut self,
+        id: NodeId,
+        node: &'a crate::document::Node,
+        output: &mut Writer,
+    ) {
+        if let Some(renderers) = self.shared.renderers
+            && node.as_text().is_some()
+            && let TextRendererFastPath::Custom(renderer) = renderers.text_fast_path()
+        {
+            renderer.render(node, self, output);
+            return;
+        }
+
         let Some(renderer) = self
             .shared
             .renderers

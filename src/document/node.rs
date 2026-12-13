@@ -115,6 +115,11 @@ impl Node {
     }
 
     #[inline]
+    pub(crate) fn as_text(&self) -> Option<&crate::document::Text> {
+        self.data.as_text()
+    }
+
+    #[inline]
     pub(crate) fn type_id(&self) -> TypeId {
         self.data.type_id()
     }
