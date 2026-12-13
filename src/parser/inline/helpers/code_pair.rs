@@ -158,17 +158,34 @@ fn scan_code_pair_bounds<const MARKER: char>(
     follows_marker: bool,
     inline_ext: &mut crate::common::extset::InlineRootExtSet,
 ) -> Option<CodePairBounds> {
-    let marker_width = MARKER.len_utf8();
-    if !src[start..end].starts_with(MARKER) || follows_marker {
+    if follows_marker || start >= end {
         return None;
     }
 
-    let mut content_start = start;
-    let mut marker_len = 0;
-    while src[content_start..end].starts_with(MARKER) {
-        marker_len += 1;
-        content_start += marker_width;
-    }
+    let bytes = src.as_bytes();
+    let marker_width = MARKER.len_utf8();
+    let (content_start, marker_len) = if MARKER.is_ascii() {
+        let marker = MARKER as u8;
+        if bytes[start] != marker {
+            return None;
+        }
+        let mut pos = start + 1;
+        while pos < end && bytes[pos] == marker {
+            pos += 1;
+        }
+        (pos, pos - start)
+    } else {
+        if !src[start..end].starts_with(MARKER) {
+            return None;
+        }
+        let mut pos = start;
+        let mut len = 0;
+        while src[pos..end].starts_with(MARKER) {
+            len += 1;
+            pos += marker_width;
+        }
+        (pos, len)
+    };
 
     if inline_ext
         .get::<CodePairCache<MARKER>>()
@@ -180,14 +197,28 @@ fn scan_code_pair_bounds<const MARKER: char>(
     }
 
     let mut search = content_start;
-    while let Some(offset) = src[search..end].find(MARKER) {
+    while let Some(offset) = if MARKER.is_ascii() {
+        memchr::memchr(MARKER as u8, &bytes[search..end])
+    } else {
+        src[search..end].find(MARKER)
+    } {
         let closer_start = search + offset;
-        let mut closer_end = closer_start;
-        let mut closer_len = 0;
-        while src[closer_end..end].starts_with(MARKER) {
-            closer_len += 1;
-            closer_end += marker_width;
-        }
+        let (closer_end, closer_len) = if MARKER.is_ascii() {
+            let marker = MARKER as u8;
+            let mut pos = closer_start + 1;
+            while pos < end && bytes[pos] == marker {
+                pos += 1;
+            }
+            (pos, pos - closer_start)
+        } else {
+            let mut pos = closer_start;
+            let mut len = 0;
+            while src[pos..end].starts_with(MARKER) {
+                len += 1;
+                pos += marker_width;
+            }
+            (pos, len)
+        };
 
         if closer_len == marker_len {
             return Some(CodePairBounds {

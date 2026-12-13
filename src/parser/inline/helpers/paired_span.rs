@@ -263,22 +263,29 @@ impl PairScanCache {
         if let Some(positions) = self.closers.get(close) {
             return Rc::clone(positions);
         }
+
+        let source_bytes = source.as_bytes();
+        let close_bytes = close.as_bytes();
         let mut positions = Vec::new();
-        let mut start = 0;
-        while let Some(offset) = source[start..].find(close) {
-            let pos = start + offset;
-            positions.push(pos);
-            // Include overlapping occurrences, also for UTF-8 markers.
-            start = pos + close.chars().next().unwrap().len_utf8();
+        if close_bytes.len() == 1 {
+            positions.extend(memchr::memchr_iter(close_bytes[0], source_bytes));
+        } else if let Some(&first) = close_bytes.first() {
+            let step = close.chars().next().unwrap().len_utf8();
+            let mut start = 0;
+            while let Some(offset) = memchr::memchr(first, &source_bytes[start..]) {
+                let pos = start + offset;
+                if source_bytes[pos..].starts_with(close_bytes) {
+                    positions.push(pos);
+                    // Include overlapping occurrences, also for UTF-8 markers.
+                    start = pos + step;
+                } else {
+                    start = pos + 1;
+                }
+            }
         }
         let positions: Rc<[usize]> = positions.into();
-        self.line_breaks.get_or_insert_with(|| {
-            source
-                .bytes()
-                .enumerate()
-                .filter_map(|(pos, byte)| matches!(byte, b'\r' | b'\n').then_some(pos))
-                .collect()
-        });
+        self.line_breaks
+            .get_or_insert_with(|| memchr::memchr2_iter(b'\r', b'\n', source_bytes).collect());
         self.closers.insert(close.to_owned(), positions.clone());
         positions
     }

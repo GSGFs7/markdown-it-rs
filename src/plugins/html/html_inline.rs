@@ -307,7 +307,8 @@ fn scan_special(state: &mut InlineState<'_>, pos: usize) -> Option<usize> {
         return None;
     }
 
-    let Some(offset) = src[start..pos_max].find(terminator) else {
+    let Some(offset) = memchr::memmem::find(&src.as_bytes()[start..pos_max], terminator.as_bytes())
+    else {
         state.disable_special_scan();
         return None;
     };
