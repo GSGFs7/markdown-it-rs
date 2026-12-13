@@ -1,11 +1,6 @@
 use super::*;
-use crate::parser::inline::{
-    InlineCheckFn,
-    InlineCheckRunner,
-    InlineRuleFns,
-    InlineRunFn,
-    InlineRunRunner,
-};
+use crate::parser::inline::dispatch::{InlineCheckFn, InlineRunFn};
+use crate::parser::inline::{InlineCheckRunner, InlineRuleFns, InlineRunRunner};
 
 mod builtin_and_pair;
 mod dispatch;

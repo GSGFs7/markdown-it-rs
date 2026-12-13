@@ -49,14 +49,24 @@ use std::sync::OnceLock;
 ///
 ///  - `T` is any user-defined type. It's usually a function or boxed trait.
 ///
-pub struct Ruler<M, T> {
+pub struct Ruler<M, T, C = Vec<T>> {
     deps: Vec<RuleItem<M, T>>,
-    compiled: OnceLock<Vec<T>>,
+    compiled: OnceLock<C>,
 }
 
 impl<M, T> Ruler<M, T> {
     pub fn new() -> Self {
         Self::default()
+    }
+}
+
+impl<M, T, C> Ruler<M, T, C> {
+    /// Create an empty ruler whose cached compiled artifact has type `C`.
+    pub(crate) fn with_cache() -> Self {
+        Self {
+            deps: Vec::new(),
+            compiled: OnceLock::new(),
+        }
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -64,10 +74,10 @@ impl<M, T> Ruler<M, T> {
     }
 }
 
-impl<M: Eq + Hash + Clone + Debug, T: Clone> Ruler<M, T> {
+impl<M: Eq + Hash + Clone + Debug, T: Clone, C> Ruler<M, T, C> {
     /// Add a new rule identified by `mark` with payload `value`.
     pub fn add(&mut self, mark: M, value: T) -> &mut RuleItem<M, T> {
-        self.compiled = OnceLock::new();
+        self.compiled.take();
         let dep = RuleItem::new(mark, value);
         self.deps.push(dep);
         self.deps.last_mut().unwrap()
@@ -75,7 +85,7 @@ impl<M: Eq + Hash + Clone + Debug, T: Clone> Ruler<M, T> {
 
     /// Remove all rules identified by `mark`.
     pub fn remove(&mut self, mark: M) {
-        self.compiled = OnceLock::new();
+        self.compiled.take();
         self.deps.retain(|dep| !dep.marks.contains(&mark));
     }
 
@@ -84,10 +94,11 @@ impl<M: Eq + Hash + Clone + Debug, T: Clone> Ruler<M, T> {
         self.deps.iter().any(|dep| dep.marks.contains(&mark))
     }
 
-    /// Ordered iteration through rules.
+    /// Return the cached compiled artifact, building it from the ordered rule
+    /// list on first use or after any mutation.
     #[inline]
-    pub fn iter(&self) -> Iter<'_, T> {
-        self.compiled.get_or_init(|| self.compile()).iter()
+    pub(crate) fn get_or_compile(&self, build: impl FnOnce(Vec<T>) -> C) -> &C {
+        self.compiled.get_or_init(|| build(self.compile()))
     }
 
     /// Kahn Topological Sort (earlier joined at the front)
@@ -263,7 +274,15 @@ impl<M: Eq + Hash + Clone + Debug, T: Clone> Ruler<M, T> {
     }
 }
 
-impl<M: Debug, T> Debug for Ruler<M, T> {
+impl<M: Eq + Hash + Clone + Debug, T: Clone> Ruler<M, T, Vec<T>> {
+    /// Ordered iteration through rules.
+    #[inline]
+    pub fn iter(&self) -> Iter<'_, T> {
+        self.get_or_compile(|rules| rules).iter()
+    }
+}
+
+impl<M: Debug, T, C> Debug for Ruler<M, T, C> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Ruler")
             .field("deps", &self.deps)
@@ -274,10 +293,7 @@ impl<M: Debug, T> Debug for Ruler<M, T> {
 
 impl<M, T> Default for Ruler<M, T> {
     fn default() -> Self {
-        Self {
-            deps: Vec::new(),
-            compiled: OnceLock::new(),
-        }
+        Self::with_cache()
     }
 }
 
@@ -555,5 +571,12 @@ mod tests {
         let ruler = &ruler;
         assert!(ruler.contains("present"));
         assert!(!ruler.contains("missing"));
+    }
+
+    #[test]
+    fn default_infers_without_calling_iter() {
+        let mut rules = Ruler::default();
+        rules.add("test", 1);
+        assert!(rules.contains("test"));
     }
 }

@@ -71,4 +71,4 @@ pub trait InlineRule: 'static {
     fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)>;
 }
 
-crate::parser::rule::rule_builder!(InlineRule, crate::parser::inline::RuleEntry);
+crate::parser::rule::rule_builder!(InlineRule, crate::parser::inline::InlineRuleFns);
