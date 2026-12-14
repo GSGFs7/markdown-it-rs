@@ -2,29 +2,42 @@
 
 ## Unreleased
 
+See the [0.7 to 1.0 migration guide](doc/migration-0.7-to-1.0.md) for upgrade instructions and examples.
+
 ### Breaking changes
 
-- NUL is replaced with U+FFFD before parsing; `CoreState::source`, `Document::source_len`, and byte source maps reflect the normalized text
-- blanket-implemented `NodeValue`; remove explicit implementations when migrating
-- removed `syntect` from the default features; enable it explicitly when needed
+- replaced the recursive tree AST with an arena-backed `Document` and generational `NodeId` model
+- decoupled rendering from `NodeValue` into `NodeRenderer` / `RendererRegistry`, and moved rendering entry points and `RenderOptions` onto `MarkdownIt`
+- changed `MarkdownIt::new()` to use `Preset::MarkdownItDefault` (raw HTML disabled); use `MarkdownIt::empty()` or `MarkdownIt::with_preset(...)` for other bases
+- limited crate-root re-exports to `MarkdownIt`
+- encapsulated built-in text payload fields behind accessors and dropped retained source `Arc<str>` from `Document`
+- made `sourcemap` an opt-in Cargo feature and treated source maps as best-effort hints
+- removed `syntect` from the default Cargo features and removed the `plugins::extra::add` catch-all helper
+- blanket-implemented `NodeValue`, changed `HtmlAttributes` keys to owned `String`, and unified extension sets without per-set marker traits
+- tightened L1/L2/L3 plugin visibility boundaries (`CoreState`/`BlockState`/`InlineState` expose only `document`) and marked extensible options/enums `#[non_exhaustive]`
+- replaced NUL bytes with U+FFFD before parsing
 
 ### Added
 
-- added parser presets via `MarkdownIt::with_preset`
-- added GFM-style alerts and CJK-friendly emphasis handling
+- added the declarative L1 plugin API (`plugin::PluginSpec` and `MarkdownIt::builder()`)
+- added parser presets (`Preset`, `MarkdownIt::with_preset`) and inline-only entry points (`parse_inline`, `render_inline`)
+- added `Document` traversal and editing APIs (`subtree`, `events`, `text_events`, structural edits, and `EditBatch`)
+- exposed typed read-only AST nodes for footnotes and math, and derived `PartialEq, Eq` on `tables::ColumnAlignment`
+- added CJK-friendly emphasis handling (`plugins::cjk_friendly`)
+- added the experimental `markdown-it-rs-rst` crate and standalone GPUI native preview example
 - expanded `syntect` syntax and theme support via `two-face`
 
 ### Changed
 
-- updated CommonMark compliance to spec 0.31.2
-- extracted link detection into the `markdown-it-rs-linkify` crate
+- updated CommonMark compliance to spec 0.31.2 and aligned differential tests with `markdown-it.js` 15.0.3
+- extracted link detection into `markdown-it-rs-linkify` and small-string storage into `markdown-it-rs-smallstr`
+- improved parsing, rendering, and memory performance across block/inline dispatch, AST layout, URL/reference handling, and HTML rendering
 
 ### Fixed
 
-- aligned linkification and URL normalization with markdown-it.js 15.0.1
+- aligned linkification, URL normalization, smartquotes, typographer, HTML, tables, lists, and image alt handling with `markdown-it.js` 15.0.3
 - fixed a panic when linkifying short email addresses with link beautification
-- prevented pathological linkification of unregistered schemes from taking
-  superlinear time
+- prevented quadratic/pathological runtimes, bounded reference expansion, and guarded deeply nested document rendering against stack overflow
 
 ## 0.7.0 - 2026-08-05
 

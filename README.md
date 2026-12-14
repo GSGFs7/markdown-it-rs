@@ -89,7 +89,13 @@ assert_eq!(
 );
 ```
 
-See the `examples/ferris` folder for a detailed guide to the markdown-it style low-level rule API (Core / Inline / Block).
+See the `examples/ferris` folder for a detailed guide to the markdown-it style low-level rule API (Core / Inline / Block), or [the 0.7 to 1.0 migration guide](doc/migration-0.7-to-1.0.md) if you are upgrading from 0.7.
+
+## Security & untrusted Markdown
+
+- `MarkdownIt::new()` (`Preset::MarkdownItDefault`) escapes raw HTML by default.
+- `Preset::CommonMark` and `plugins::html::add` enable raw HTML passthrough, and `plugins::directives` escapes attribute values without sanitizing URLs or HTML.
+- When rendering untrusted input with raw HTML or custom renderers enabled, sanitize the generated HTML (for example with [`ammonia`](https://github.com/rust-ammonia/ammonia)) before displaying it.
 
 ## Performance
 
