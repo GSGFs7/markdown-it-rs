@@ -1,0 +1,12 @@
+[package]
+name = "gpui-preview"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui = "0.3.0"
+gpui-component = "1.0.0"
+gpui-kit-assets = "1.0.0"
+gpui_platform = { version = "0.3.0", features = ["wayland"] }
+markdown-it-rs = { path = "../..", features = ["sourcemap"] }
