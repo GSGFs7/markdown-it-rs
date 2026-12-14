@@ -42,9 +42,29 @@ pub fn add(md: &mut MarkdownIt) {
 
 // --- AST nodes ---
 
+/// Block AST node for display math (`$$...$$`).
 #[derive(Debug)]
-struct MathBlock {
+pub struct MathBlock {
     content: String,
+}
+
+impl MathBlock {
+    /// Create a block math payload from raw TeX source.
+    pub fn new(content: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+        }
+    }
+
+    /// Borrow the raw TeX source.
+    pub fn as_str(&self) -> &str {
+        &self.content
+    }
+
+    /// Replace the raw TeX source.
+    pub fn set_content(&mut self, content: impl Into<String>) {
+        self.content = content.into();
+    }
 }
 
 impl AsRef<str> for MathBlock {
@@ -53,9 +73,29 @@ impl AsRef<str> for MathBlock {
     }
 }
 
+/// Inline AST node for inline math (`$...$`).
 #[derive(Debug)]
-struct MathInline {
+pub struct MathInline {
     content: String,
+}
+
+impl MathInline {
+    /// Create an inline math payload from raw TeX source.
+    pub fn new(content: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+        }
+    }
+
+    /// Borrow the raw TeX source.
+    pub fn as_str(&self) -> &str {
+        &self.content
+    }
+
+    /// Replace the raw TeX source.
+    pub fn set_content(&mut self, content: impl Into<String>) {
+        self.content = content.into();
+    }
 }
 
 impl AsRef<str> for MathInline {

@@ -128,11 +128,22 @@ impl<T: NodeValue> InlinePairBuilder<T> {
         self
     }
 
+    /// Allow finishing without registering any [`NodeRenderer`]s.
+    ///
+    /// Use this for AST-only nodes consumed directly from
+    /// [`Document`](crate::document::Document) (for example, in native UI
+    /// renderers) that do not target text or HTML output formats.
+    pub fn ast_only(mut self) -> Self {
+        self.renderers.mark_ast_only();
+        self
+    }
+
     /// Add the pair to its owning plugin and resume building that plugin.
     ///
     /// # Panics
     ///
-    /// Panics if no delimiter, no value factory, or no renderer was configured.
+    /// Panics if no delimiter or value factory was configured, or if neither a
+    /// renderer nor [`ast_only`](Self::ast_only) was configured.
     #[track_caller]
     pub fn finish(self) -> PluginSpec {
         let Some(delimiter) = self.delimiter else {

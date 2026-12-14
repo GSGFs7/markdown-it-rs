@@ -53,10 +53,13 @@ enum FootnoteDefinition {
 }
 
 // something[^1]
+/// Inline AST node for a footnote reference (`[^note]` or `^[inline]`).
 #[derive(Debug)]
-struct FootnoteReference {
-    number: usize,
-    sub_id: usize,
+pub struct FootnoteReference {
+    /// One-based footnote number assigned in first-reference order.
+    pub number: usize,
+    /// One-based occurrence index for repeated references to the same footnote.
+    pub sub_id: usize,
 }
 
 impl FootnoteReference {
@@ -81,14 +84,15 @@ impl FootnoteReference {
     }
 }
 
-// rendered footnote definition at the bottom of HTML
+/// Block AST container for the rendered footnotes section at the end of a document.
 #[derive(Debug)]
-struct FootnoteSection;
+pub struct FootnoteSection;
 
-// rendered footnote reference
+/// Block AST item inside [`FootnoteSection`] representing one numbered footnote.
 #[derive(Debug)]
-struct FootnoteItem {
-    number: usize,
+pub struct FootnoteItem {
+    /// One-based footnote number matching [`FootnoteReference::number`].
+    pub number: usize,
 }
 
 impl FootnoteItem {
@@ -97,10 +101,13 @@ impl FootnoteItem {
     }
 }
 
+/// Inline AST node for a back-reference link from a [`FootnoteItem`] to a [`FootnoteReference`].
 #[derive(Debug)]
-struct FootnoteBackref {
-    number: usize,
-    sub_id: usize,
+pub struct FootnoteBackref {
+    /// One-based footnote number matching [`FootnoteReference::number`].
+    pub number: usize,
+    /// One-based occurrence index matching [`FootnoteReference::sub_id`].
+    pub sub_id: usize,
 }
 
 impl FootnoteBackref {

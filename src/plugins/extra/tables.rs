@@ -254,7 +254,7 @@ struct RowContent {
 }
 
 /// Horizontal alignment of a table column.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ColumnAlignment {
     /// No explicit alignment (`---`).
     #[default]

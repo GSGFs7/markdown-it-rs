@@ -102,11 +102,22 @@ impl<T: NodeValue> BlockLeafBuilder<T> {
         self
     }
 
+    /// Allow finishing without registering any [`NodeRenderer`]s.
+    ///
+    /// Use this for AST-only nodes consumed directly from
+    /// [`Document`](crate::document::Document) (for example, in native UI
+    /// renderers) that do not target text or HTML output formats.
+    pub fn ast_only(mut self) -> Self {
+        self.renderers.mark_ast_only();
+        self
+    }
+
     /// Add the leaf to its plugin and continue building that plugin.
     ///
     /// # Panics
     ///
-    /// Panics if no parser or no renderer was configured.
+    /// Panics if no parser was configured, or if neither a renderer nor
+    /// [`ast_only`](Self::ast_only) was configured.
     #[track_caller]
     pub fn finish(self) -> PluginSpec {
         let Some(parse) = self.parse else {

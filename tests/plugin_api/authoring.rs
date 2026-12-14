@@ -144,3 +144,39 @@ fn pair_can_configure_renderer_before_value_and_delimiter() {
     let md = MarkdownIt::builder().plugin(plugin).build();
     assert_eq!(md.render("==x=="), "<p><mark>x</mark></p>\n");
 }
+
+#[test]
+fn builders_allow_ast_only_without_renderers() {
+    let plugin = PluginSpec::new("ast_only_suite")
+        .inline_leaf::<Mark>()
+        .name("il")
+        .parse(|_| None)
+        .ast_only()
+        .finish()
+        .block_leaf::<Mark>()
+        .name("bl")
+        .parse(|_| None)
+        .ast_only()
+        .finish()
+        .inline_container::<Mark>()
+        .name("ic")
+        .parse(|_| None)
+        .ast_only()
+        .finish()
+        .block_container::<Mark>()
+        .name("bc")
+        .parse(|_| None)
+        .ast_only()
+        .finish()
+        .inline_pair::<Mark>()
+        .name("ip")
+        .delimiter::<'=', 2, true>()
+        .value(|| Mark)
+        .ast_only()
+        .finish();
+
+    let md = MarkdownIt::builder().plugin(plugin).build();
+    let doc = md.parse("==hello==");
+    let found_mark = doc.subtree(doc.root()).any(|node| node.is::<Mark>());
+    assert!(found_mark);
+}

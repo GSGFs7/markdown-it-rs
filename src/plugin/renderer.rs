@@ -12,7 +12,10 @@ type InstallRenderer = Box<dyn FnOnce(&mut MarkdownIt) + Send>;
 
 /// Installation-only registrations; parsing never retains these callbacks.
 #[derive(Default)]
-pub(super) struct Renderers(Vec<InstallRenderer>);
+pub(super) struct Renderers {
+    installers: Vec<InstallRenderer>,
+    ast_only: bool,
+}
 
 impl Renderers {
     pub(super) fn add<T: NodeValue, R: NodeRenderer<T>>(
@@ -21,9 +24,13 @@ impl Renderers {
         renderer: R,
     ) {
         let format = format.into();
-        self.0.push(Box::new(move |md| {
+        self.installers.push(Box::new(move |md| {
             md.add_renderer::<T, _>(format, renderer);
         }));
+    }
+
+    pub(super) fn mark_ast_only(&mut self) {
+        self.ast_only = true;
     }
 
     #[track_caller]
@@ -33,7 +40,7 @@ impl Renderers {
         builder: &str,
         installer: I,
     ) -> PluginSpec {
-        if self.0.is_empty() {
+        if self.installers.is_empty() && !self.ast_only {
             plugin.missing_setting(installer.name(), builder, "at least one renderer");
         }
         plugin.with_installer(Box::new(RenderedInstaller {
@@ -67,7 +74,7 @@ impl<I: PluginInstaller + 'static> PluginInstaller for RenderedInstaller<I> {
             renderers,
         } = *self;
         Box::new(installer).install(md, context);
-        for install in renderers.0 {
+        for install in renderers.installers {
             install(md);
         }
     }
