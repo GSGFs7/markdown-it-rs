@@ -13,6 +13,7 @@ comrak = "1.4"
 criterion = "0.8"
 markdown = "1.0"
 markdown-it-rs = { path = "../" }
+markdown-it-rs-smallstr = { path = "../crates/markdown-it-rs-smallstr" }
 markdown-it-v6 = { package = "markdown-it", version = "0.6" }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 
@@ -95,6 +96,11 @@ harness = false
 [[bench]]
 name = "link_preflight"
 path = "benches/link_preflight.rs"
+harness = false
+
+[[bench]]
+name = "smallstr"
+path = "benches/smallstr.rs"
 harness = false
 
 [workspace]

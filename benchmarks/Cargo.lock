@@ -776,6 +776,7 @@ dependencies = [
  "markdown",
  "markdown-it",
  "markdown-it-rs",
+ "markdown-it-rs-smallstr",
  "pulldown-cmark",
 ]
 
