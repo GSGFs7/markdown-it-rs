@@ -1,4 +1,4 @@
-use super::{FootnoteEnv, FootnoteReferenceEnds, FootnoteScans};
+use super::{FootnoteEnv, FootnoteReferenceEnds, FootnoteScanWindow, FootnoteScans};
 use crate as markdown_it;
 use crate::MarkdownIt;
 use crate::reference::normalize_reference;
@@ -7,24 +7,128 @@ use crate::reference::normalize_reference;
 fn footnote_scan_cache_keeps_success_and_failure_and_context() {
     let source_len = "^[note]".len();
     let scans = FootnoteScans::new(source_len);
-    let window = (2, source_len, 0, 0);
+    let window = FootnoteScanWindow {
+        start: 2,
+        end: source_len,
+        depth: 0,
+        link_level: 0,
+    };
     assert_eq!(scans.memoized_end(window, 100, || Some(4)), Some(4));
     assert_eq!(
         scans.memoized_end(window, 100, || panic!("expected a cache hit")),
         Some(4)
     );
-    let different_window = (2, source_len - 1, 0, 0);
+    let different_window = FootnoteScanWindow {
+        end: source_len - 1,
+        ..window
+    };
     assert_eq!(scans.memoized_end(different_window, 100, || None), None);
     assert_eq!(
         scans.memoized_end(different_window, 100, || panic!("expected a cache hit")),
         None
     );
-    for changed in [(2, source_len, 1, 0), (2, source_len, 0, 1)] {
+    for changed in [
+        FootnoteScanWindow { depth: 1, ..window },
+        FootnoteScanWindow {
+            link_level: 1,
+            ..window
+        },
+    ] {
         assert_eq!(scans.memoized_end(changed, 100, || Some(4)), Some(4));
     }
     assert_eq!(
         scans.0.lock().unwrap().budget.remaining_steps,
         source_len * FootnoteScans::STEPS_PER_BYTE - 4
+    );
+}
+
+#[test]
+fn footnote_scan_cache_separates_probes_by_available_nesting() {
+    let source_len = "^[note]".len();
+    let scans = FootnoteScans::new(source_len);
+    let window = FootnoteScanWindow {
+        start: 2,
+        end: source_len,
+        depth: 0,
+        link_level: 0,
+    };
+
+    assert_eq!(scans.memoized_end(window, 2, || None), None);
+    assert_eq!(
+        scans.memoized_end(window, 2, || panic!("expected a cache hit")),
+        None
+    );
+    assert_eq!(scans.memoized_end(window, 3, || Some(4)), Some(4));
+    assert_eq!(
+        scans.memoized_end(window, 3, || panic!("expected a cache hit")),
+        Some(4)
+    );
+
+    // Inside a nested scan, `scan_depth` reduces `available_nesting` by 1,
+    // so probing the same window must not reuse the outer entry.
+    let nested_window = FootnoteScanWindow {
+        start: 0,
+        end: source_len,
+        depth: 0,
+        link_level: 0,
+    };
+    let nested = scans.memoized_end(nested_window, 2, || {
+        scans.memoized_end(window, 2, || Some(4))
+    });
+    assert_eq!(nested, Some(4));
+    assert_eq!(
+        scans.memoized_end(window, 2, || panic!("outer entry should remain intact")),
+        None
+    );
+}
+
+#[test]
+fn enter_content_uses_an_isolated_budget_and_restores_parent() {
+    let parent_len = 10;
+    let child_len = 3;
+    let scans = FootnoteScans::new(parent_len);
+    let window = FootnoteScanWindow {
+        start: 2,
+        end: 8,
+        depth: 0,
+        link_level: 0,
+    };
+
+    assert_eq!(scans.memoized_end(window, 10, || Some(4)), Some(4));
+    let parent_steps = scans.0.lock().unwrap().budget.remaining_steps;
+    assert_eq!(parent_steps, parent_len * FootnoteScans::STEPS_PER_BYTE - 1);
+
+    {
+        let _content = scans
+            .enter_content(child_len, 10)
+            .expect("content depth within limit");
+        {
+            let state = scans.0.lock().unwrap();
+            assert_eq!(state.content_depth, 1);
+            assert_eq!(
+                state.budget.remaining_steps,
+                child_len * FootnoteScans::STEPS_PER_BYTE
+            );
+        }
+
+        // Child content has its own cache and step budget.
+        assert_eq!(scans.memoized_end(window, 10, || Some(2)), Some(2));
+        assert_eq!(
+            scans.0.lock().unwrap().budget.remaining_steps,
+            child_len * FootnoteScans::STEPS_PER_BYTE - 1
+        );
+        while scans.step().is_some() {}
+        assert_eq!(scans.0.lock().unwrap().budget.remaining_steps, 0);
+    }
+
+    {
+        let state = scans.0.lock().unwrap();
+        assert_eq!(state.content_depth, 0);
+        assert_eq!(state.budget.remaining_steps, parent_steps);
+    }
+    assert_eq!(
+        scans.memoized_end(window, 10, || panic!("expected parent cache hit")),
+        Some(4)
     );
 }
 
@@ -101,7 +205,12 @@ fn overlapping_reference_labels_match_independent_normalization() {
 fn malformed_footnote_scan_budget_and_depth_are_bounded() {
     let source_len = 8;
     let scans = FootnoteScans::new(source_len);
-    let window = (0, source_len, 0, 0);
+    let window = FootnoteScanWindow {
+        start: 0,
+        end: source_len,
+        depth: 0,
+        link_level: 0,
+    };
     assert_eq!(
         scans.memoized_end(window, 0, || panic!("depth limit should reject the scan")),
         None

@@ -148,9 +148,36 @@ impl FootnoteEnv {
     }
 }
 
+/// Source window and inline context for one inline-footnote scan probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct FootnoteScanWindow {
+    start: usize,
+    end: usize,
+    depth: u32,
+    link_level: i32,
+}
+
+impl FootnoteScanWindow {
+    fn with_available_nesting(self, available_nesting: u32) -> FootnoteScanKey {
+        FootnoteScanKey {
+            window: self,
+            available_nesting,
+        }
+    }
+}
+
+/// Cache key for one inline-footnote scan probe.
+///
+/// The same window may yield different outcomes when fewer nested levels remain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct FootnoteScanKey {
+    window: FootnoteScanWindow,
+    available_nesting: u32,
+}
+
 #[derive(Debug)]
 struct FootnoteScanBudget {
-    ends: HashMap<(usize, usize, u32, i32, u32), Option<usize>>,
+    ends: HashMap<FootnoteScanKey, Option<usize>>,
     remaining_steps: usize,
 }
 
@@ -207,22 +234,22 @@ impl FootnoteScans {
 
     fn memoized_end(
         &self,
-        window: (usize, usize, u32, i32),
+        window: FootnoteScanWindow,
         max_nesting: u32,
         scan: impl FnOnce() -> Option<usize>,
     ) -> Option<usize> {
         let key = {
             let mut state = self.0.lock().unwrap();
-            let available = max_nesting
+            let available_nesting = max_nesting
                 .min(Self::MAX_DEPTH)
                 .saturating_sub(state.scan_depth + state.content_depth);
-            let key = (window.0, window.1, window.2, window.3, available);
+            let key = window.with_available_nesting(available_nesting);
             if let Some(end) = state.budget.ends.get(&key) {
                 return *end;
             }
             // Rejected checks count too: other rules may retry after the limit.
             state.budget.remaining_steps = state.budget.remaining_steps.checked_sub(1)?;
-            if available == 0 {
+            if available_nesting == 0 {
                 return None;
             }
             state.scan_depth += 1;
@@ -534,7 +561,12 @@ impl FootnoteInlineScanner {
             .get_or_insert_with(|| FootnoteScans::new(child.src.len()))
             .clone();
         let end = scans.memoized_end(
-            (child.pos, child.pos_max, child.depth, child.link_level),
+            FootnoteScanWindow {
+                start: child.pos,
+                end: child.pos_max,
+                depth: child.depth,
+                link_level: child.link_level,
+            },
             child.markdown_it().max_nesting,
             || Self::scan_end(&mut child, &scans),
         )?;
