@@ -1,6 +1,6 @@
 [package]
 name = "markdown-it-rs"
-version = "0.7.0"
+version = "1.0.0-rc.1"
 authors = ["Alex Kocharin <alex@kocharin.ru>", "GSGFs7"]
 description = "Rust port of popular markdown-it.js library. Forked from markdown-it-rust/markdown-it"
 documentation = "https://docs.rs/markdown-it-rs"
@@ -76,7 +76,7 @@ entities = ">= 1.0.0, < 2"
 katex-rs = { version = ">= 0.4.0, < 0.5", optional = true }
 linkify = { package = "markdown-it-rs-linkify", version = "0.1.0", path = "crates/markdown-it-rs-linkify", optional = true }
 memchr = ">= 2.6.0, < 3"
-mdurl = { package = "markdown-it-rs-url", version = "0.1.0", path = "crates/markdown-it-rs-url" }
+mdurl = { package = "markdown-it-rs-url", version = "0.2.0", path = "crates/markdown-it-rs-url" }
 regex = ">= 1.10.0, < 2"
 smallstr = { package = "markdown-it-rs-smallstr", version = "0.1.0", path = "crates/markdown-it-rs-smallstr" }
 stacker = ">= 0.1.21, < 0.2"

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.1 - 2026-12-14
 
 See the [0.7 to 1.0 migration guide](doc/migration-0.7-to-1.0.md) for upgrade instructions and examples.
 

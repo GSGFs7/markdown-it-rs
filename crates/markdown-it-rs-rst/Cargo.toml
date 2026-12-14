@@ -11,5 +11,5 @@ license = "MIT"
 name = "markdown_it_rst"
 
 [dependencies]
-markdown_it = { package = "markdown-it-rs", version = "0.7.0", path = "../..", default-features = false }
+markdown_it = { package = "markdown-it-rs", version = "1.0.0-rc.1", path = "../..", default-features = false }
 unicode-width = "0.2"

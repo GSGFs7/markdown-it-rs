@@ -2,7 +2,7 @@
 
 A Markdown parser for Rust with a typed, mutable syntax tree and a plugin API for defining custom syntax.
 
-Try the [browser demo](https://gsgfs7.github.io/markdown-it-rs/) or read the [API documentation on docs.rs](https://docs.rs/markdown-it-rs).
+Try the [browser demo](https://gsgfs7.github.io/markdown-it-rs/) or read the [API documentation on docs.rs](https://docs.rs/markdown-it-rs/1.0.0-rc.1).
 
 ## Features
 
@@ -18,7 +18,7 @@ Try the [browser demo](https://gsgfs7.github.io/markdown-it-rs/) or read the [AP
 Add the crate (imported in Rust as `markdown_it`):
 
 ```sh
-cargo add markdown-it-rs
+cargo add markdown-it-rs@1.0.0-rc.1
 ```
 
 `MarkdownIt::new()` uses the markdown-it.js default preset (use `MarkdownIt::with_preset` for `CommonMark`, `Zero`, or a custom preset):
