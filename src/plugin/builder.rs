@@ -2,6 +2,7 @@ use super::spec::install_plugins;
 use super::{Plugin, PluginSpec};
 use crate::MarkdownIt;
 use crate::presets::PresetConfig;
+use crate::render::RenderOptions;
 
 /// A parser configured with [`MarkdownIt::builder`].
 #[derive(Debug)]
@@ -28,8 +29,38 @@ impl MarkdownItBuilder {
     }
 
     /// Replace the base parser with a built-in or custom preset.
+    ///
+    /// Call this before [`Self::configure`] or [`Self::render_options`], since
+    /// it replaces the underlying [`MarkdownIt`] instance.
     pub fn preset(mut self, preset: impl PresetConfig) -> Self {
         self.md = MarkdownIt::with_preset(preset);
+        self
+    }
+
+    /// Apply an imperative configuration callback to the underlying parser
+    /// before queued [`Plugin`]s are installed.
+    ///
+    /// This is convenient for enabling bundled plugins (such as
+    /// `plugins::html::add` or `plugins::extra::tasklist::add`) alongside
+    /// declarative [`PluginSpec`] plugins in a single builder chain.
+    ///
+    /// ```rust
+    /// use markdown_it::{MarkdownIt, plugins};
+    ///
+    /// let md = MarkdownIt::builder()
+    ///     .configure(plugins::html::add)
+    ///     .configure(plugins::extra::tasklist::add)
+    ///     .build();
+    /// assert_eq!(md.render("<em>hi</em>"), "<p><em>hi</em></p>\n");
+    /// ```
+    pub fn configure(mut self, configure: impl FnOnce(&mut MarkdownIt)) -> Self {
+        configure(&mut self.md);
+        self
+    }
+
+    /// Set the default [`RenderOptions`] on the underlying parser.
+    pub fn render_options(mut self, options: RenderOptions) -> Self {
+        self.md.render_options = options;
         self
     }
 

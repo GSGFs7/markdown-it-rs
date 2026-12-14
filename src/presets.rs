@@ -149,7 +149,7 @@ mod tests {
     fn closures_can_consume_captured_preset_data() {
         let options = RenderOptions::new()
             .with_breaks(true)
-            .with_lang_prefix("language-".to_owned());
+            .with_lang_prefix("language-");
 
         let md = MarkdownIt::with_preset(move |md: &mut MarkdownIt| {
             cmark::add(md);

@@ -45,7 +45,7 @@ fn main() {
         )
     );
 
-    let mut md = MarkdownIt::new();
+    let mut md = MarkdownIt::empty();
     markdown_it::plugins::cmark::add(&mut md);
     counted::install(&mut md);
     container::install(&mut md);
@@ -54,7 +54,7 @@ fn main() {
         md.render("@{ *雪* @ }@")
     );
 
-    let mut md = MarkdownIt::new();
+    let mut md = MarkdownIt::empty();
     markdown_it::plugins::cmark::add(&mut md);
     gh_alert::install(&mut md);
     let doc = md.parse("> [!WARNING]\n> Keep *calm*.\n");
@@ -67,7 +67,7 @@ fn main() {
         md.render_document(&doc, "text")
     );
 
-    let mut md = MarkdownIt::new();
+    let mut md = MarkdownIt::empty();
     markdown_it::plugins::cmark::add(&mut md);
     wrap::install(&mut md);
     let doc = md.parse("前 *重点* 尾%");

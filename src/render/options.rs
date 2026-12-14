@@ -31,8 +31,15 @@ impl RenderOptions {
     }
 
     /// Override the CSS class prefix for fenced code block languages.
-    pub fn with_lang_prefix(mut self, lang_prefix: impl Into<Option<String>>) -> Self {
-        self.lang_prefix = lang_prefix.into();
+    pub fn with_lang_prefix(mut self, lang_prefix: impl Into<String>) -> Self {
+        self.lang_prefix = Some(lang_prefix.into());
+        self
+    }
+
+    /// Reset the fenced code block language CSS class prefix to the default
+    /// (`"language-"`).
+    pub fn without_lang_prefix(mut self) -> Self {
+        self.lang_prefix = None;
         self
     }
 }

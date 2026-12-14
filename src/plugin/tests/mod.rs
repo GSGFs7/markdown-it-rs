@@ -59,3 +59,30 @@ where
         .render_html(render)
         .finish()
 }
+
+#[test]
+fn builder_composes_configure_render_options_and_plugins() {
+    use crate::MarkdownIt;
+    use crate::plugins::{extra, html};
+    use crate::render::RenderOptions;
+
+    let md = MarkdownIt::builder()
+        .configure(html::add)
+        .configure(extra::mark::add)
+        .render_options(
+            RenderOptions::new()
+                .with_breaks(true)
+                .with_lang_prefix("code-"),
+        )
+        .plugin(Plain::plugin())
+        .build();
+
+    assert_eq!(
+        md.render("@plain ==hi==\n<span>ok</span>"),
+        "<p><i>plain</i> <mark>hi</mark><br>\n<span>ok</span></p>\n"
+    );
+    assert_eq!(
+        md.render("```rust\nfn main() {}\n```"),
+        "<pre><code class=\"code-rust\">fn main() {}\n</code></pre>\n"
+    );
+}

@@ -370,11 +370,11 @@ fn render_options_builders_and_parse_root_ext_cleanliness() {
     let options = RenderOptions::new()
         .with_xhtml_out(true)
         .with_breaks(true)
-        .with_lang_prefix("code-".to_owned());
+        .with_lang_prefix("code-");
     assert!(options.xhtml_out);
     assert!(options.breaks);
     assert_eq!(options.lang_prefix.as_deref(), Some("code-"));
-    assert_eq!(options.with_lang_prefix(None).lang_prefix, None);
+    assert_eq!(options.without_lang_prefix().lang_prefix, None);
 
     let md = MarkdownIt::new();
     let doc = md.parse("hello");
