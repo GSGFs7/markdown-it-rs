@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::parser::inline::InlineState;
-use crate::parser::inline::state::ScanLimitCache;
+use crate::parser::inline::state::{LinkContext, ScanLimitCache};
 
 /// Backslash escape policy for [`PairOptions::escape`].
 ///
@@ -249,9 +249,7 @@ struct FailedSuffix {
     position: usize,
     end: usize,
     depth: u32,
-    link_level: i32,
-    markdown_link_depth: u32,
-    html_link_depth: u32,
+    links: LinkContext,
     special_scan_disabled: bool,
     escaping: bool,
     newline_forbidden: bool,
@@ -369,7 +367,7 @@ impl<'a, 'o> PairScan<'a, 'o> {
         let child = parent.child_session_at(
             offset + options.open.len()..end,
             parent.depth.saturating_add(1),
-            parent.link_level,
+            parent.links,
         )?;
         let body_source = child.source;
         let mut session = child.state;
@@ -377,7 +375,7 @@ impl<'a, 'o> PairScan<'a, 'o> {
         session.suppress_containers_for_probe();
         // Probe sessions recognize all bracket constructs so they can skip
         // their spans; the parent's link-label scan only owns its own window.
-        session.suppress_bracket_links = false;
+        session.suppression.bracket_links = false;
         Some(Self {
             session,
             body_source,
@@ -512,9 +510,7 @@ impl<'a, 'o> PairScan<'a, 'o> {
             position: self.session.pos,
             end: self.session.pos_max,
             depth: self.session.depth,
-            link_level: self.session.link_level,
-            markdown_link_depth: self.session.markdown_link_depth,
-            html_link_depth: self.session.html_link_depth,
+            links: self.session.links,
             special_scan_disabled: self.session.special_scan_disabled(),
             escaping: self.escaping,
             newline_forbidden: self.newline_forbidden,

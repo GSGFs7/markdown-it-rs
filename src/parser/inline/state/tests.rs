@@ -42,11 +42,11 @@ impl<'a> InlineState<'a> {
             scan_limit_cache: Cow::Owned(SharedScanSlot::default()),
             scan_hooks: Cow::Owned(OnceCell::new()),
             root_ext: None,
-            link_level,
-            markdown_link_depth: 0,
-            html_link_depth: 0,
-            suppress_bracket_links: false,
-            suppress_inline_containers: false,
+            links: LinkContext {
+                link_level,
+                ..LinkContext::default()
+            },
+            suppression: ProbeSuppression::default(),
             ruleset,
             nodes: NodeChildren::new(),
             delimiters: crate::parser::inline::helpers::emph_pair::PendingDelimiters::new(),
@@ -114,11 +114,11 @@ fn parent_state<'a>(
         scan_limit_cache: Cow::Owned(SharedScanSlot::default()),
         scan_hooks: Cow::Owned(OnceCell::new()),
         root_ext: None,
-        link_level: 2,
-        markdown_link_depth: 0,
-        html_link_depth: 0,
-        suppress_bracket_links: false,
-        suppress_inline_containers: false,
+        links: LinkContext {
+            link_level: 2,
+            ..LinkContext::default()
+        },
+        suppression: ProbeSuppression::default(),
         ruleset,
         nodes: vec![document.create_node(Text::new("sentinel"))].into(),
         delimiters: crate::parser::inline::helpers::emph_pair::PendingDelimiters::new(),
@@ -147,11 +147,8 @@ fn check_state<'a>(
         scan_limit_cache: Cow::Owned(SharedScanSlot::default()),
         scan_hooks: Cow::Owned(OnceCell::new()),
         root_ext: None,
-        link_level: 0,
-        markdown_link_depth: 0,
-        html_link_depth: 0,
-        suppress_bracket_links: false,
-        suppress_inline_containers: false,
+        links: LinkContext::default(),
+        suppression: ProbeSuppression::default(),
         ruleset,
         nodes: NodeChildren::new(),
         delimiters: crate::parser::inline::helpers::emph_pair::PendingDelimiters::new(),
@@ -168,7 +165,7 @@ fn check_state_with_level<'a>(
     link_level: i32,
 ) -> InlineState<'a> {
     let mut state = check_state(document, md, ruleset, source);
-    state.link_level = link_level;
+    state.links.link_level = link_level;
     state
 }
 
@@ -186,7 +183,12 @@ struct CheckParentSnapshot {
 
 fn check_parent_snapshot(state: &InlineState<'_>) -> CheckParentSnapshot {
     CheckParentSnapshot {
-        cursor: (state.pos, state.pos_max, state.depth, state.link_level),
+        cursor: (
+            state.pos,
+            state.pos_max,
+            state.depth,
+            state.links.link_level,
+        ),
         pending_text: state.pending_text,
         source: state.src.to_string(),
         #[cfg(feature = "sourcemap")]

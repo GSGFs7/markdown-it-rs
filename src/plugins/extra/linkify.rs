@@ -380,7 +380,7 @@ enum LinkifyMode {
 
 impl LinkifyMode {
     fn can_run_inline(self, state: &InlineState<'_>, config: &LinkifyState) -> bool {
-        state.link_level <= 0
+        state.links.link_level <= 0
             && match self {
                 Self::Scheme => state.remaining().starts_with("://"),
                 Self::Fuzzy => config.fuzzy_links,

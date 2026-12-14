@@ -56,10 +56,10 @@ impl<'a> InlineContainerState<'a> {
     fn new(state: &'a mut InlineState<'_>) -> Self {
         let markdown_it = state.markdown_it();
         let depth = state.depth;
-        let link_level = state.link_level;
+        let links = state.links;
         let end = state.remaining().len();
         let session = state
-            .child_session_at(0..end, depth, link_level)
+            .child_session_at(0..end, depth, links)
             .expect("valid container source window");
         Self {
             cursor: InlinePluginState::new(session.source, markdown_it),
@@ -447,7 +447,7 @@ impl<T: NodeValue> ConfiguredInlineContainer<T> {
     }
 
     fn check(&self, state: &mut InlineState<'_>) -> Option<usize> {
-        if state.suppress_inline_containers {
+        if state.suppression.inline_containers {
             return None;
         }
 

@@ -540,11 +540,11 @@ fn pair_probe_suffix_cache_isolates_link_depths() {
     );
     let offsets: Vec<usize> = source.match_indices('«').map(|(i, _)| i).collect();
 
-    state.html_link_depth = 2;
+    state.links.html_link_depth = 2;
     assert!(scan_inline(&mut state, offsets[0], &options).is_none());
     assert!(scan_inline(&mut state, offsets[1], &options).is_none());
 
-    state.html_link_depth = 1;
+    state.links.html_link_depth = 1;
     assert!(scan_inline(&mut state, offsets[1], &options).is_some());
 
     // Likewise, `markdown_link_depth == 1` (survives `</a>`) must not share a
@@ -560,12 +560,12 @@ fn pair_probe_suffix_cache_isolates_link_depths() {
         0,
         0,
     );
-    state.markdown_link_depth = 1;
+    state.links.markdown_link_depth = 1;
     assert!(scan_inline(&mut state, offsets[0], &options).is_none());
     assert!(scan_inline(&mut state, offsets[1], &options).is_none());
 
-    state.markdown_link_depth = 0;
-    state.html_link_depth = 1;
+    state.links.markdown_link_depth = 0;
+    state.links.html_link_depth = 1;
     assert!(scan_inline(&mut state, offsets[1], &options).is_some());
 }
 
@@ -801,7 +801,7 @@ fn plain_close_distinguishes_closed_rejected_and_need_scan() {
             start,
             depth: 0,
             ctx: ProbeContext {
-                link_level: 0,
+                links: crate::parser::inline::state::LinkContext::default(),
                 special_scan_disabled: false,
             },
             enable_nested: false,
@@ -919,4 +919,102 @@ fn plain_close_distinguishes_closed_rejected_and_need_scan() {
     let outcome = env.scan_candidate_inner(&mut state, query(0, ScanRetention::None), false);
     assert!(outcome.candidate.is_some());
     assert_eq!(HOOK_CALLS.with(Cell::get), 1);
+}
+
+#[test]
+fn label_cache_isolates_in_link_depth_at_same_link_level() {
+    use crate::parser::inline::InlineRule;
+    use crate::parser::inline::state::LinkContext;
+
+    /// Consumes `@]` only when `in_link()` is true, hiding the closing `]`.
+    struct HideCloseInLink;
+
+    impl InlineRule for HideCloseInLink {
+        const MARKER: char = '@';
+        const NAMES: &'static [&'static str] = &["hide_close_in_link"];
+
+        fn check(state: &mut InlineState<'_>) -> Option<usize> {
+            (state.in_link() && state.remaining().starts_with("@]")).then_some(2)
+        }
+
+        fn run(_: &mut InlineState<'_>) -> Option<(Option<crate::document::NodeId>, usize)> {
+            None
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    md.inline.add_rule::<HideCloseInLink>();
+    let env = ScanEnv::new(None);
+    let source = "[@](u)";
+    let mut document = Document::new(Root::new());
+    let mut state = InlineState::new(
+        &mut document,
+        source,
+        0,
+        source.len(),
+        &md,
+        md.inline.rules(),
+        0,
+        0,
+    );
+
+    // Populate the label cache with `link_level == 0`, `in_link() == false`.
+    let outside = env.scan_candidate_abs(
+        &mut state,
+        CandidateQuery {
+            start: 0,
+            depth: 0,
+            ctx: ProbeContext {
+                links: LinkContext::default(),
+                special_scan_disabled: false,
+            },
+            enable_nested: false,
+            fallback: InlineTargetFallback::Reference,
+            retention: ScanRetention::Full,
+        },
+    );
+    assert!(outside.candidate.is_some());
+
+    // Same `link_level == 0`, but `html_link_depth == 1` (`in_link() == true`):
+    // must not reuse the cached close at index 2.
+    let in_html_link = env.scan_candidate_abs(
+        &mut state,
+        CandidateQuery {
+            start: 0,
+            depth: 0,
+            ctx: ProbeContext {
+                links: LinkContext {
+                    link_level: 0,
+                    markdown_link_depth: 0,
+                    html_link_depth: 1,
+                },
+                special_scan_disabled: false,
+            },
+            enable_nested: false,
+            fallback: InlineTargetFallback::Reference,
+            retention: ScanRetention::Full,
+        },
+    );
+    assert!(in_html_link.candidate.is_none());
+
+    // Same `link_level == 0` with `markdown_link_depth == 1` (`in_link() == true`).
+    let in_md_link = env.scan_candidate_abs(
+        &mut state,
+        CandidateQuery {
+            start: 0,
+            depth: 0,
+            ctx: ProbeContext {
+                links: LinkContext {
+                    link_level: 0,
+                    markdown_link_depth: 1,
+                    html_link_depth: 0,
+                },
+                special_scan_disabled: false,
+            },
+            enable_nested: false,
+            fallback: InlineTargetFallback::Reference,
+            retention: ScanRetention::Full,
+        },
+    );
+    assert!(in_md_link.candidate.is_none());
 }

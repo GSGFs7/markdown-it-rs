@@ -6,6 +6,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use super::config::InlineTargetFallback;
 use super::reference::LinkTarget;
 use crate::parser::inline::RuleSet;
+use crate::parser::inline::state::LinkContext;
 
 /// Fast non-cryptographic hasher for internal integer/tuple cache keys.
 ///
@@ -79,7 +80,7 @@ pub(super) type FastHashMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
 /// Inherited and returned inline context tracked across link/label probes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct ProbeContext {
-    pub(super) link_level: i32,
+    pub(super) links: LinkContext,
     pub(super) special_scan_disabled: bool,
 }
 
@@ -279,12 +280,12 @@ impl LinkScanCache {
                 .leading_openers
                 .get(plain.rejected_openers.checked_sub(1)?)?;
             (!key.enable_nested
-                && key.ctx.link_level == 0
+                && key.ctx.links == LinkContext::default()
                 && !key.ctx.special_scan_disabled
                 && key.end == plain.source_len
                 && (plain.leading_openers[0] + 1..=last + 1).contains(&key.start))
             .then_some(LabelOutcome::unclosed(ProbeContext {
-                link_level: 0,
+                links: LinkContext::default(),
                 special_scan_disabled: false,
             }))
         })

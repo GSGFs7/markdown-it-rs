@@ -107,19 +107,18 @@ impl InlineRule for HtmlInlineScanner {
 
     fn check(state: &mut InlineState<'_>) -> Option<usize> {
         let matched = scan_html_inline(state)?;
-        state.link_level = state
-            .link_level
-            .checked_add(matched.link_level_delta)
-            .expect("check link level overflow");
-        update_html_link_depth(state, matched.html_link_delta);
+        state
+            .links
+            .apply_html_anchor(matched.link_level_delta, matched.html_link_delta);
         Some(matched.consumed)
     }
 
     fn run(state: &mut InlineState<'_>) -> Option<(Option<crate::document::NodeId>, usize)> {
         let matched = scan_html_inline(state)?;
 
-        state.link_level += matched.link_level_delta;
-        update_html_link_depth(state, matched.html_link_delta);
+        state
+            .links
+            .apply_html_anchor(matched.link_level_delta, matched.html_link_delta);
 
         let (source, document) = state.remaining_and_document();
 
@@ -127,14 +126,6 @@ impl InlineRule for HtmlInlineScanner {
             Some(document.create_node(HtmlInline::from_str(&source[..matched.consumed]))),
             matched.consumed,
         ))
-    }
-}
-
-fn update_html_link_depth(state: &mut InlineState<'_>, delta: i32) {
-    if delta > 0 {
-        state.html_link_depth = state.html_link_depth.saturating_add(delta as u32);
-    } else if delta < 0 {
-        state.html_link_depth = state.html_link_depth.saturating_sub(delta.unsigned_abs());
     }
 }
 

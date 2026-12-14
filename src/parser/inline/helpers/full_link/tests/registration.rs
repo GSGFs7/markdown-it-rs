@@ -100,7 +100,7 @@ fn registered_link_check_does_not_require_running_the_factory() {
     let mut context = InlineState::new(&mut document, source, 0, source.len(), &md, ruleset, 0, 0);
     let token = context.skip_token().unwrap();
     assert_eq!(token, source.len());
-    assert_eq!(context.link_level, 0);
+    assert_eq!(context.links.link_level, 0);
     assert!(context.skip_token().is_none());
 }
 
@@ -116,7 +116,7 @@ fn registered_prefix_check_does_not_require_running_the_factory() {
     let mut context = InlineState::new(&mut document, source, 0, source.len(), &md, ruleset, 0, 0);
     let token = context.skip_token().unwrap();
     assert_eq!(token, source.len());
-    assert_eq!(context.link_level, 0);
+    assert_eq!(context.links.link_level, 0);
     assert!(context.skip_token().is_none());
 }
 

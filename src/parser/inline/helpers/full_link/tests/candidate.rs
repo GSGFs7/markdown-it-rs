@@ -33,7 +33,7 @@ fn candidate_combines_label_target_and_reference() {
         assert_eq!(result.end, end, "{source}");
         assert_eq!(context.remaining(), source);
         assert_eq!(context.trailing_text(), "");
-        assert_eq!(context.link_level, 0);
+        assert_eq!(context.links.link_level, 0);
     }
 
     for source in [
@@ -177,11 +177,7 @@ fn candidate_requires_reference_map_and_label_window() {
     );
 
     let mut nested = root
-        .child_state_at(
-            0..source.len(),
-            root.depth.saturating_add(2),
-            root.link_level,
-        )
+        .child_state_at(0..source.len(), root.depth.saturating_add(2), root.links)
         .unwrap();
     assert_eq!(nested.depth, 2);
     assert!(

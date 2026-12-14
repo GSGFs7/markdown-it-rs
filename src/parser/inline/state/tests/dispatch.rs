@@ -299,7 +299,10 @@ fn check_advances_pending_text_between_tokens() {
     assert_eq!(context.trailing_text(), "c");
 
     assert_eq!(state.pending_text, None);
-    assert_eq!((state.pos, state.pos_max, state.link_level), (0, 3, 0));
+    assert_eq!(
+        (state.pos, state.pos_max, state.links.link_level),
+        (0, 3, 0)
+    );
 }
 
 #[test]
@@ -328,12 +331,16 @@ fn nesting_limit_decision_is_shared_with_shallower_scans() {
     })]);
     let mut state = check_state(&mut document, &md, &ruleset, "前abc");
     {
-        let mut deep = state.child_state_at(3..6, 2, 0).unwrap();
+        let mut deep = state
+            .child_state_at(3..6, 2, LinkContext::default())
+            .unwrap();
         assert_eq!(deep.skip_token(), Some(3));
     }
     // A different start with the same end still observes the absolute cursor
     // recorded by the nested scan.
-    let mut shallow = state.child_state_at(0..6, 0, 0).unwrap();
+    let mut shallow = state
+        .child_state_at(0..6, 0, LinkContext::default())
+        .unwrap();
     shallow.pos = 3;
     assert_eq!(shallow.skip_token(), Some(3));
     assert_eq!(shallow.trailing_text(), "abc");
@@ -350,10 +357,14 @@ fn nesting_limit_decisions_are_isolated_by_range_end() {
     for (truncated_end, other_end) in [(5, 7), (7, 5)] {
         let mut state = check_state(&mut document, &md, &ruleset, "前abcd");
         {
-            let mut deep = state.child_state_at(3..truncated_end, 2, 0).unwrap();
+            let mut deep = state
+                .child_state_at(3..truncated_end, 2, LinkContext::default())
+                .unwrap();
             assert_eq!(deep.skip_token(), Some(truncated_end - 3));
         }
-        let mut shallow = state.child_state_at(3..other_end, 0, 0).unwrap();
+        let mut shallow = state
+            .child_state_at(3..other_end, 0, LinkContext::default())
+            .unwrap();
         assert_eq!(shallow.skip_token(), Some(1));
         assert_eq!(shallow.remaining().len(), other_end - 4);
     }
@@ -595,23 +606,24 @@ fn invalid_check_effect_panics_and_preserves_context() {
     let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet::new(vec![check_rule(|context| {
-        context.link_level = context
+        context.links.link_level = context
+            .links
             .link_level
             .checked_add(1)
             .expect("check link level overflow");
         Some(1)
     })]);
     let mut state = check_state(&mut document, &md, &ruleset, "x");
-    state.link_level = i32::MAX;
+    state.links.link_level = i32::MAX;
     let mut context = scan(&mut state, 0..1).unwrap();
     assert_eq!(context.remaining(), "x");
-    assert_eq!(context.link_level, i32::MAX);
+    assert_eq!(context.links.link_level, i32::MAX);
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| context.skip_token()));
     assert!(result.is_err());
     assert_eq!(context.remaining(), "x");
-    assert_eq!(context.link_level, i32::MAX);
-    assert_eq!(state.link_level, i32::MAX);
+    assert_eq!(context.links.link_level, i32::MAX);
+    assert_eq!(state.links.link_level, i32::MAX);
 }
 
 #[cfg(debug_assertions)]
@@ -641,7 +653,7 @@ fn invalid_check_length_panics_and_preserves_pending() {
         },
     ]);
     let mut state = check_state(&mut document, &md, &ruleset, "aa");
-    state.link_level = 2;
+    state.links.link_level = 2;
     state.inline_ext.insert(SessionScratch(41));
     let node = state.document.create_node(Text::new("sentinel"));
     state.nodes.push(node);
@@ -650,15 +662,15 @@ fn invalid_check_length_panics_and_preserves_pending() {
 
     assert_eq!(context.skip_token().unwrap(), 1);
     assert_eq!(context.trailing_text(), "a");
-    assert_eq!(context.link_level, 2);
+    assert_eq!(context.links.link_level, 2);
     assert_eq!(context.remaining(), "a");
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| context.skip_token()));
     assert!(result.is_err());
     assert_eq!(context.remaining(), "a");
     assert_eq!(context.trailing_text(), "a");
-    assert_eq!(context.link_level, 2);
-    assert_eq!(state.link_level, 2);
+    assert_eq!(context.links.link_level, 2);
+    assert_eq!(state.links.link_level, 2);
     assert_eq!(check_parent_snapshot(&state), before);
 }
 
@@ -667,21 +679,22 @@ fn invalid_check_effect_underflow_panics_and_preserves_context() {
     let mut document = Document::new(crate::document::Root::new());
     let md = MarkdownIt::empty();
     let ruleset = RuleSet::new(vec![check_rule(|context| {
-        context.link_level = context
+        context.links.link_level = context
+            .links
             .link_level
             .checked_add(-1)
             .expect("check link level overflow");
         Some(1)
     })]);
     let mut state = check_state(&mut document, &md, &ruleset, "x");
-    state.link_level = i32::MIN;
+    state.links.link_level = i32::MIN;
     let mut context = scan(&mut state, 0..1).unwrap();
     assert_eq!(context.remaining(), "x");
-    assert_eq!(context.link_level, i32::MIN);
+    assert_eq!(context.links.link_level, i32::MIN);
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| context.skip_token()));
     assert!(result.is_err());
     assert_eq!(context.remaining(), "x");
-    assert_eq!(context.link_level, i32::MIN);
-    assert_eq!(state.link_level, i32::MIN);
+    assert_eq!(context.links.link_level, i32::MIN);
+    assert_eq!(state.links.link_level, i32::MIN);
 }

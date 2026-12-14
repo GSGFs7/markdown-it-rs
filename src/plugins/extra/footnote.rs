@@ -28,7 +28,7 @@ use crate::common::extset::RootExtSet;
 use crate::document::{Document, Node, NodeId};
 use crate::parser::block::{BlockRule, BlockState};
 use crate::parser::core::{CoreRule, CoreState};
-use crate::parser::inline::{InlineRule, InlineState};
+use crate::parser::inline::{InlineRule, InlineState, LinkContext};
 use crate::reference::normalize_reference;
 use crate::render::{
     EmptyRenderer,
@@ -154,7 +154,7 @@ struct FootnoteScanWindow {
     start: usize,
     end: usize,
     depth: u32,
-    link_level: i32,
+    links: LinkContext,
 }
 
 impl FootnoteScanWindow {
@@ -554,7 +554,7 @@ impl FootnoteInlineScanner {
         let mut child = state.child_state_at(
             content_start..state.remaining().len(),
             state.depth,
-            state.link_level,
+            state.links,
         )?;
         let scans = child
             .shared_ext()
@@ -565,7 +565,7 @@ impl FootnoteInlineScanner {
                 start: child.pos,
                 end: child.pos_max,
                 depth: child.depth,
-                link_level: child.link_level,
+                links: child.links,
             },
             child.markdown_it().max_nesting,
             || Self::scan_end(&mut child, &scans),
@@ -590,7 +590,7 @@ impl InlineRule for FootnoteInlineScanner {
 
         #[cfg(feature = "sourcemap")]
         let srcmap = state.get_map(state.pos + content.start, state.pos + content.end);
-        let children = state.parse_child_at(content, state.depth, state.link_level, |_| {})?;
+        let children = state.parse_child_at(content, state.depth, state.links, |_| {})?;
         let paragraph = state
             .document
             .create_node(crate::plugins::cmark::block::paragraph::Paragraph);

@@ -24,6 +24,7 @@ use super::config::InlineTargetFallback;
 use super::reference::{LinkTarget, ParseLinkResult};
 use super::target::{LinkTargetScan, scan_link_target};
 use crate::common::stack;
+use crate::parser::inline::state::LinkContext;
 use crate::parser::inline::{InlineParser, InlineState};
 use crate::reference::ReferenceMap;
 
@@ -184,7 +185,7 @@ impl<'a> ScanEnv<'a> {
         // hash-map entry for every literal opener in a source without link syntax.
         let Some(may_have_reference) = self.preflight(state, query.start) else {
             return Outcome::fail(ProbeContext {
-                link_level: query.ctx.link_level,
+                links: query.ctx.links,
                 special_scan_disabled: state.special_scan_disabled(),
             });
         };
@@ -309,7 +310,7 @@ impl<'a> ScanEnv<'a> {
                 && query.depth == 0
                 && !query.enable_nested
                 && !may_have_reference
-                && query.ctx.link_level == 0
+                && query.ctx.links == LinkContext::default()
                 && !query.ctx.special_scan_disabled
                 && end_max == state.src.len()
                 && shared.link_scan.reject_leading_openers(query.start, budget)
@@ -460,11 +461,11 @@ impl<'a> ScanEnv<'a> {
         let Some(mut session) = state.child_state_at(
             query.start - state.pos..query.end_max - state.pos,
             query.depth,
-            ctx.link_level,
+            ctx.links,
         ) else {
             return LabelOutcome::unclosed(ctx);
         };
-        session.suppress_bracket_links = true;
+        session.suppression.bracket_links = true;
         let state = &mut session;
 
         let rules = state.ruleset.link_rule_flags();
@@ -530,7 +531,7 @@ impl<'a> ScanEnv<'a> {
                 return LabelOutcome::unclosed(ctx);
             }
             ctx = ProbeContext {
-                link_level: state.link_level,
+                links: state.links,
                 special_scan_disabled: state.special_scan_disabled(),
             };
         }
@@ -564,7 +565,7 @@ impl<'a> ScanEnv<'a> {
             },
         );
         *ctx = nested.ctx;
-        state.link_level = ctx.link_level;
+        state.links = ctx.links;
 
         if let Some(candidate) = nested.candidate {
             if !query.enable_nested {
@@ -608,7 +609,7 @@ impl<'a> ScanEnv<'a> {
             },
         );
         *ctx = nested.ctx;
-        state.link_level = ctx.link_level;
+        state.links = ctx.links;
 
         if let Some(candidate) = nested.candidate {
             state.advance_probe(candidate.end - pos, false);
@@ -667,7 +668,7 @@ pub(super) fn scan_candidate(
             start: base + pos,
             depth: state.depth,
             ctx: ProbeContext {
-                link_level: state.link_level,
+                links: state.links,
                 special_scan_disabled: state.special_scan_disabled(),
             },
             enable_nested,

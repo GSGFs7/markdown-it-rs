@@ -1,10 +1,8 @@
 //! Inline parsing state, source mapping, and nested parse sessions.
 
 use std::borrow::Cow;
-use std::cell::{Cell, OnceCell, RefCell, RefMut};
-use std::collections::HashSet;
+use std::cell::{OnceCell, RefMut};
 use std::ops::Range;
-use std::rc::Rc;
 
 use super::{InlineRunRunner, RuleSet, ScanHook};
 use crate::MarkdownIt;
@@ -12,35 +10,14 @@ use crate::common::extset::{InlineRootExtSet, RootExtSet};
 use crate::common::stack;
 use crate::document::{Document, NodeChildren, NodeId, Text};
 
-// TODO: adjust API visibility
+mod probe;
+mod scan_cache;
+
+pub(in crate::parser::inline) use scan_cache::ScanLimitCache;
+use scan_cache::{SharedScanCache, SharedScanSlot};
 
 /// Hooks selected once per full source and shared by child sessions.
 type ScanHookCache<'a> = Cow<'a, OnceCell<Vec<ScanHook>>>;
-
-/// Lazily initialized scan cache and preflight flag shared across a root inline
-/// session and its children.
-#[derive(Clone, Default)]
-struct SharedScanSlot {
-    preflight_seen: Cell<bool>,
-    cache: OnceCell<Rc<RefCell<ScanLimitCache>>>,
-}
-
-impl SharedScanSlot {
-    fn from_cache(cache: Rc<RefCell<ScanLimitCache>>) -> Self {
-        Self {
-            preflight_seen: Cell::new(true),
-            cache: OnceCell::from(cache),
-        }
-    }
-}
-
-type SharedScanCache<'a> = Cow<'a, SharedScanSlot>;
-
-#[cold]
-#[inline(never)]
-fn new_scan_limit_cache() -> Rc<RefCell<ScanLimitCache>> {
-    Rc::new(RefCell::new(ScanLimitCache::default()))
-}
 
 /// Mutable state for one inline parsing session.
 ///
@@ -83,23 +60,11 @@ pub struct InlineState<'a> {
 
     pub(crate) root_ext: Option<&'a RootExtSet>,
 
-    /// Counter used to disable inline linkifier execution
-    /// inside raw html and markdown links.
-    pub(crate) link_level: i32,
+    /// Link-nesting counters inherited across child sessions.
+    pub(crate) links: LinkContext,
 
-    /// Nesting depth of Markdown link labels (for `in_link()`).
-    pub(crate) markdown_link_depth: u32,
-
-    /// Clamped non-negative nesting depth of raw HTML `<a>` tags (for `in_link()`).
-    pub(crate) html_link_depth: u32,
-
-    /// When set, the bracket-based link rules decline to match. Full-link
-    /// label scanning handles `[` / `![` itself so it never re-enters the
-    /// whole inline dispatcher.
-    pub(crate) suppress_bracket_links: bool,
-
-    /// When set, inline container rules decline to match during pair probing.
-    pub(crate) suppress_inline_containers: bool,
+    /// Re-entrancy guards active during boundary probes.
+    pub(crate) suppression: ProbeSuppression,
 
     pub(crate) ruleset: &'a RuleSet,
 
@@ -116,11 +81,6 @@ pub struct InlineState<'a> {
     pub document: &'a mut Document,
 
     pending_text: Option<(usize, usize)>,
-}
-
-pub(crate) struct ChildSession<'a> {
-    pub(crate) source: &'a str,
-    pub(crate) state: InlineState<'a>,
 }
 
 impl<'a> InlineState<'a> {
@@ -154,7 +114,7 @@ impl<'a> InlineState<'a> {
     /// Whether the current inline session is nested inside a Markdown link
     /// label or an open raw HTML anchor tag (used to prevent nested anchors).
     pub fn in_link(&self) -> bool {
-        self.markdown_link_depth > 0 || self.html_link_depth > 0
+        self.links.in_link()
     }
 
     /// Document-wide extensions collected during block parsing (for example
@@ -202,7 +162,7 @@ impl<'a> InlineState<'a> {
     /// returning; document-level core transformations run later. At the nesting
     /// limit, the child range is emitted as literal text without running rules.
     pub fn parse_subrange(&mut self, range: Range<usize>) -> Option<Vec<NodeId>> {
-        self.parse_child_at(range, self.depth.saturating_add(1), self.link_level, |_| {})
+        self.parse_child_at(range, self.depth.saturating_add(1), self.links, |_| {})
             .map(NodeChildren::into_vec)
     }
 
@@ -215,10 +175,8 @@ impl<'a> InlineState<'a> {
         self.parse_child_at(
             range,
             self.depth.saturating_add(1),
-            self.link_level.saturating_add(1),
-            |child| {
-                child.markdown_link_depth = child.markdown_link_depth.saturating_add(1);
-            },
+            self.links.enter_markdown_link(),
+            |_| {},
         )
         .map(NodeChildren::into_vec)
     }
@@ -281,11 +239,8 @@ impl<'a> InlineState<'a> {
             inline_ext: InlineRootExtSet::new(),
             scan_limit_cache: Cow::Owned(SharedScanSlot::default()),
             root_ext,
-            link_level: 0,
-            markdown_link_depth: 0,
-            html_link_depth: 0,
-            suppress_bracket_links: false,
-            suppress_inline_containers: false,
+            links: LinkContext::default(),
+            suppression: ProbeSuppression::default(),
             ruleset,
             scan_hooks: Cow::Owned(OnceCell::new()),
             nodes: NodeChildren::new(),
@@ -307,17 +262,17 @@ impl<'a> InlineState<'a> {
         self.nodes.split_off(at)
     }
 
-    /// Parse `range` as a child session with explicit nesting and link levels.
+    /// Parse `range` as a child session with explicit nesting and link context.
     ///
     /// Runs directly so extensions installed by `configure` survive.
     pub(crate) fn parse_child_at(
         &mut self,
         range: Range<usize>,
         depth: u32,
-        link_level: i32,
+        links: LinkContext,
         configure: impl FnOnce(&mut InlineState<'_>),
     ) -> Option<NodeChildren> {
-        let mut child = self.child_state_at(range, depth, link_level)?;
+        let mut child = self.child_state_at(range, depth, links)?;
         configure(&mut child);
         Some(child.run_child_session())
     }
@@ -327,17 +282,17 @@ impl<'a> InlineState<'a> {
     /// The child starts with fresh scratch, nodes and pending text.
     #[cfg(test)]
     pub(crate) fn child_state(&mut self, range: Range<usize>) -> Option<InlineState<'_>> {
-        self.child_state_at(range, self.depth.saturating_add(1), self.link_level)
+        self.child_state_at(range, self.depth.saturating_add(1), self.links)
     }
 
-    /// Create a child state with explicit nesting and link levels.
+    /// Create a child state with explicit nesting and link context.
     pub(crate) fn child_state_at(
         &mut self,
         range: Range<usize>,
         depth: u32,
-        link_level: i32,
+        links: LinkContext,
     ) -> Option<InlineState<'_>> {
-        self.child_session_at(range, depth, link_level)
+        self.child_session_at(range, depth, links)
             .map(|session| session.state)
     }
 
@@ -347,7 +302,7 @@ impl<'a> InlineState<'a> {
         &mut self,
         range: Range<usize>,
         depth: u32,
-        link_level: i32,
+        links: LinkContext,
     ) -> Option<ChildSession<'_>> {
         self.remaining().get(range.clone())?;
         let start = self.pos + range.start;
@@ -369,11 +324,8 @@ impl<'a> InlineState<'a> {
             inline_ext: InlineRootExtSet::new(),
             scan_limit_cache: Cow::Borrowed(self.scan_limit_cache.as_ref()),
             root_ext: self.root_ext,
-            link_level,
-            markdown_link_depth: self.markdown_link_depth,
-            html_link_depth: self.html_link_depth,
-            suppress_bracket_links: self.suppress_bracket_links,
-            suppress_inline_containers: self.suppress_inline_containers,
+            links,
+            suppression: self.suppression,
             ruleset: self.ruleset,
             scan_hooks: Cow::Borrowed(self.scan_hooks.as_ref()),
             nodes: NodeChildren::new(),
@@ -402,187 +354,6 @@ impl<'a> InlineState<'a> {
         &mut self,
     ) -> (&mut Document, &mut NodeChildren) {
         (self.document, &mut self.nodes)
-    }
-
-    /// Disable containers and switch to probe-scoped caches shared across
-    /// pair probes.
-    pub(in crate::parser::inline) fn suppress_containers_for_probe(&mut self) {
-        if !self.suppress_inline_containers {
-            let cache = self
-                .scan_limit_cache()
-                .borrow_mut()
-                .container_probe
-                .get_or_insert_with(new_scan_limit_cache)
-                .clone();
-            self.scan_limit_cache = Cow::Owned(SharedScanSlot::from_cache(cache));
-            self.suppress_inline_containers = true;
-        }
-    }
-
-    #[inline]
-    pub(in crate::parser::inline) fn scan_limit_cache(&self) -> &Rc<RefCell<ScanLimitCache>> {
-        self.scan_limit_cache
-            .cache
-            .get_or_init(new_scan_limit_cache)
-    }
-
-    #[inline]
-    pub(in crate::parser::inline) fn scan_limit_cache_if_init(
-        &self,
-    ) -> Option<&Rc<RefCell<ScanLimitCache>>> {
-        self.scan_limit_cache.cache.get()
-    }
-
-    /// Whether link preflight should scan directly with `memchr` instead of
-    /// initializing the source-wide indexed cache. Marks the first preflight
-    /// in the shared scan slot so repeated probes on long sources build the
-    /// index once.
-    #[inline]
-    pub(in crate::parser::inline) fn try_direct_link_preflight(&self) -> bool {
-        if self.scan_limit_cache.cache.get().is_some() {
-            return false;
-        }
-        let first = !self.scan_limit_cache.preflight_seen.replace(true);
-        first || self.src.len() <= 256
-    }
-
-    /// Advance over one checked span without emitting nodes and without
-    /// consulting any scan cache or truncation history.
-    ///
-    /// Link label scanning uses this on an isolated child state. Bracket link
-    /// rules decline to match while `suppress_bracket_links` is set, so the
-    /// link scanner owns nested link/image decisions instead of recursing
-    /// through the normal dispatcher.
-    pub(in crate::parser::inline) fn probe_token(&mut self) -> Option<usize> {
-        self.probe_token_inner(None, |source| source.len())
-    }
-
-    /// Like [`probe_token`](Self::probe_token), but bounds literal-text scans to
-    /// `max_literal_len` bytes of [`remaining`](Self::remaining) so bytes past
-    /// the limit are never re-scanned; opaque constructs still see the full
-    /// window.
-    pub(in crate::parser::inline) fn probe_token_with_literal_limit(
-        &mut self,
-        max_literal_len: usize,
-    ) -> Option<usize> {
-        let limit = self.pos.saturating_add(max_literal_len).min(self.pos_max);
-        debug_assert!(self.src.is_char_boundary(limit));
-        self.probe_token_inner(Some(limit), |source| source.len())
-    }
-
-    /// Like [`probe_token`](Self::probe_token), but stops literal text at the
-    /// offset returned by `literal_length`; opaque rules keep their full span.
-    pub(in crate::parser::inline) fn probe_token_until(
-        &mut self,
-        literal_length: impl FnOnce(&str) -> usize,
-    ) -> Option<usize> {
-        self.probe_token_inner(None, literal_length)
-    }
-
-    #[inline]
-    fn probe_token_inner(
-        &mut self,
-        literal_max: Option<usize>,
-        literal_length: impl FnOnce(&str) -> usize,
-    ) -> Option<usize> {
-        if self.pos == self.pos_max {
-            return None;
-        }
-
-        let marker = self.remaining().chars().next().unwrap();
-        let ruleset = self.ruleset;
-        for &rule_index in ruleset.rules.candidates(marker) {
-            let entry = &ruleset.rules.entries[rule_index];
-            let saved_pos_max = self.pos_max;
-            if entry.literal
-                && let Some(limit) = literal_max
-                && limit < self.pos_max
-            {
-                self.pos_max = limit;
-            }
-            let check = |state: &mut InlineState<'_>| entry.check.call(state);
-            #[cfg(debug_assertions)]
-            let matched = super::validation::check_inline(self, rule_index, check);
-            #[cfg(not(debug_assertions))]
-            let matched = check(self);
-            self.pos_max = saved_pos_max;
-
-            if let Some(mut len) = matched {
-                check_progress(rule_index, self.remaining(), len);
-                // Only literal text may be shortened; opaque constructs need
-                // the full window.
-                if let Some((start, end)) = self.pending_text
-                    && entry.literal
-                    && end == self.pos + len
-                {
-                    let bounded = literal_length(&self.src[self.pos..end]);
-                    assert!(bounded > 0 && bounded <= len);
-                    assert!(self.src.is_char_boundary(self.pos + bounded));
-                    len = bounded;
-                    self.pending_text = Some((start, self.pos + len));
-                } else {
-                    self.pending_text = None;
-                }
-                self.pos += len;
-                return Some(len);
-            }
-        }
-
-        let len = marker.len_utf8();
-        self.advance_probe(len, true);
-        Some(len)
-    }
-
-    /// Advance over a matched opaque inline construct at the cursor, if any.
-    ///
-    /// Same dispatch as [`probe_token`](Self::probe_token), but literal-text
-    /// matches are declined so a boundary scanner can tell a construct apart
-    /// from ordinary text without moving the cursor on failure.
-    pub(in crate::parser::inline) fn probe_opaque_token(&mut self) -> Option<usize> {
-        if self.pos == self.pos_max {
-            return None;
-        }
-
-        let marker = self.remaining().chars().next().unwrap();
-        let ruleset = self.ruleset;
-        for &rule_index in ruleset.rules.candidates(marker) {
-            let entry = &ruleset.rules.entries[rule_index];
-            if entry.literal {
-                continue;
-            }
-
-            let check = |state: &mut InlineState<'_>| entry.check.call(state);
-            #[cfg(debug_assertions)]
-            let matched = super::validation::check_inline(self, rule_index, check);
-            #[cfg(not(debug_assertions))]
-            let matched = check(self);
-
-            if let Some(len) = matched {
-                check_progress(rule_index, self.remaining(), len);
-                self.pending_text = None;
-                self.pos += len;
-                return Some(len);
-            }
-        }
-
-        None
-    }
-
-    /// Advance syntax owned by a boundary scanner, retaining literal runs but
-    /// ending them at opaque constructs. Session scratch remains available to
-    /// subsequent checks (notably the code-span search cache).
-    pub(in crate::parser::inline) fn advance_probe(&mut self, len: usize, literal: bool) {
-        if literal {
-            self.push_text(self.pos, self.pos + len);
-        } else {
-            self.pending_text = None;
-        }
-        self.pos += len;
-    }
-
-    /// Advance over one checked span without emitting nodes, for boundary scans.
-    pub(crate) fn skip_token(&mut self) -> Option<usize> {
-        stack::maybe_grow!(self.skip_token_inner())
     }
 
     pub(crate) fn trailing_text(&self) -> &str {
@@ -663,18 +434,6 @@ impl<'a> InlineState<'a> {
         let start = source_pos(start)?;
         let end = source_pos(end)?;
         (start <= end).then(|| crate::common::sourcemap::SourcePos::new(start, end))
-    }
-
-    /// Whether a source-wide special scan has been abandoned.
-    #[inline]
-    pub(crate) fn special_scan_disabled(&self) -> bool {
-        self.scan_limit_cache_if_init()
-            .is_some_and(|cache| cache.borrow().special_scan_disabled)
-    }
-
-    /// Mark source-wide special scans as abandoned.
-    pub(crate) fn disable_special_scan(&self) {
-        self.scan_limit_cache().borrow_mut().special_scan_disabled = true;
     }
 
     pub(super) fn scan_hooks(&self) -> &[ScanHook] {
@@ -786,65 +545,6 @@ impl<'a> InlineState<'a> {
         }
     }
 
-    #[inline(always)]
-    fn skip_token_inner(&mut self) -> Option<usize> {
-        if self.pos == self.pos_max {
-            return None;
-        }
-
-        let span = (self.pos, self.pos_max);
-        let truncated = if self.depth > self.md.max_nesting {
-            // At the nesting limit every scan is treated as truncated; record it
-            // so later scans over the same window see the same cutoff.
-            self.scan_limit_cache().borrow_mut().truncated.insert(span);
-            true
-        } else {
-            self.scan_limit_cache_if_init()
-                .is_some_and(|cache| cache.borrow().truncated.contains(&span))
-        };
-        if truncated {
-            let len = self.pos_max - self.pos;
-            self.pending_text = Some((self.pos, self.pos_max));
-            self.pos += len;
-            return Some(len);
-        }
-
-        let marker = self.remaining().chars().next().unwrap();
-        let ruleset = self.ruleset;
-        for &rule_index in ruleset.rules.candidates(marker) {
-            let entry = &ruleset.rules.entries[rule_index];
-            let check = |state: &mut InlineState<'_>| entry.check.call(state);
-
-            #[cfg(debug_assertions)]
-            let matched = super::validation::check_inline(self, rule_index, check);
-            #[cfg(not(debug_assertions))]
-            let matched = check(self);
-
-            if let Some(len) = matched {
-                check_progress(rule_index, self.remaining(), len);
-                // Extend the pending text when the match is contiguous;
-                // otherwise start an opaque token.
-                if self
-                    .pending_text
-                    .is_none_or(|(_, end)| end != self.pos + len)
-                {
-                    self.pending_text = None;
-                }
-                self.pos += len;
-                return Some(len);
-            }
-        }
-
-        let len = marker.len_utf8();
-        self.pending_text = Some((
-            self.pending_text.map_or(self.pos, |(start, _)| start),
-            self.pos + len,
-        ));
-        self.pos += len;
-
-        Some(len)
-    }
-
     fn finish(&mut self) -> NodeChildren {
         // Only reuse an owned input buffer; cloning a borrowed parent source
         // for each child range would be quadratic.
@@ -878,58 +578,92 @@ impl<'a> InlineState<'a> {
     }
 }
 
+pub(crate) struct ChildSession<'a> {
+    pub(crate) source: &'a str,
+    pub(crate) state: InlineState<'a>,
+}
+
 #[derive(Debug, Default)]
 struct FinishCallbacks(Vec<fn(&mut InlineState<'_>)>);
 
-/// Per-inline state shared by nested boundary scans.
+/// Link-nesting counters tracked across an inline session.
 ///
-/// Holds the link recognizer's pure result cache, source-wide raw-marker
-/// indexes, and the nesting cutoffs that later probes must observe. The window
-/// end is part of every cutoff key so a truncated subrange does not affect a
-/// scan over a different range.
-#[derive(Debug, Default)]
-pub(in crate::parser::inline) struct ScanLimitCache {
-    /// Recognition context for probes with containers disabled.
-    container_probe: Option<Rc<RefCell<ScanLimitCache>>>,
-    /// Whether an unterminated construct disabled source-wide scans.
-    special_scan_disabled: bool,
-    pub(in crate::parser::inline) link_scan: super::helpers::full_link::LinkScanCache,
-    pub(in crate::parser::inline) pair_scan: super::helpers::paired_span::PairScanCache,
-    link_close_positions: Option<Vec<usize>>,
-    link_target_positions: Option<Vec<usize>>,
-    truncated: HashSet<(usize, usize)>,
-    /// Extension caches shared by sessions over the same source.
-    ext: InlineRootExtSet,
+/// The three fields have distinct lifecycles:
+/// - [`link_level`](Self::link_level): signed counter for `linkify` (active
+///   when `<= 0`). Adjusted by both Markdown link labels and raw HTML
+///   `<a>`/`</a>`, so unmatched `</a>` can drive it negative.
+/// - [`markdown_link_depth`](Self::markdown_link_depth): non-negative depth of
+///   enclosing Markdown link labels. Unaffected by raw `</a>`; drives
+///   [`InlineState::in_link`] and nested bracket-link rejection.
+/// - [`html_link_depth`](Self::html_link_depth): clamped non-negative depth of
+///   open raw HTML `<a>` tags (including HTML5 `<a/>`); drives
+///   [`InlineState::in_link`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub(crate) struct LinkContext {
+    /// Counter used to disable inline linkifier execution inside raw HTML and
+    /// Markdown links.
+    pub(crate) link_level: i32,
+    /// Nesting depth of Markdown link labels (for `in_link()`).
+    pub(crate) markdown_link_depth: u32,
+    /// Clamped non-negative nesting depth of raw HTML `<a>` tags (for `in_link()`).
+    pub(crate) html_link_depth: u32,
 }
 
-impl ScanLimitCache {
-    /// Whether a raw `]` exists in `start..end`. Built once per inline source.
-    pub(in crate::parser::inline) fn has_link_close(
-        &mut self,
-        source: &str,
-        start: usize,
-        end: usize,
-    ) -> bool {
-        let positions = self
-            .link_close_positions
-            .get_or_insert_with(|| memchr::memchr_iter(b']', source.as_bytes()).collect());
-        let next = positions.partition_point(|&pos| pos < start);
-        positions.get(next).is_some_and(|&pos| pos < end)
+impl LinkContext {
+    #[inline]
+    pub(crate) fn in_link(self) -> bool {
+        self.markdown_link_depth > 0 || self.html_link_depth > 0
     }
 
-    /// Whether a raw `(` exists in `start..end`. Built once per inline source.
-    pub(in crate::parser::inline) fn has_link_target(
-        &mut self,
-        source: &str,
-        start: usize,
-        end: usize,
-    ) -> bool {
-        let positions = self
-            .link_target_positions
-            .get_or_insert_with(|| memchr::memchr_iter(b'(', source.as_bytes()).collect());
-        let next = positions.partition_point(|&pos| pos < start);
-        positions.get(next).is_some_and(|&pos| pos < end)
+    /// Enter a nested Markdown link label with saturating counters.
+    #[inline]
+    pub(crate) fn enter_markdown_link(self) -> Self {
+        Self {
+            link_level: self.link_level.saturating_add(1),
+            markdown_link_depth: self.markdown_link_depth.saturating_add(1),
+            html_link_depth: self.html_link_depth,
+        }
     }
+
+    /// Enter a nested Markdown link label, panicking if `link_level` overflows.
+    #[inline]
+    pub(crate) fn enter_markdown_link_checked(self) -> Self {
+        Self {
+            link_level: self
+                .link_level
+                .checked_add(1)
+                .expect("inline link nesting level overflow"),
+            markdown_link_depth: self.markdown_link_depth.saturating_add(1),
+            html_link_depth: self.html_link_depth,
+        }
+    }
+
+    /// Apply a raw HTML anchor tag delta to `link_level` and `html_link_depth`.
+    #[inline]
+    pub(crate) fn apply_html_anchor(&mut self, link_level_delta: i32, html_link_delta: i32) {
+        self.link_level = self
+            .link_level
+            .checked_add(link_level_delta)
+            .expect("inline link level overflow");
+        if html_link_delta > 0 {
+            self.html_link_depth = self.html_link_depth.saturating_add(html_link_delta as u32);
+        } else if html_link_delta < 0 {
+            self.html_link_depth = self
+                .html_link_depth
+                .saturating_sub(html_link_delta.unsigned_abs());
+        }
+    }
+}
+
+/// Re-entrancy suppression flags set only during internal boundary probes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ProbeSuppression {
+    /// When set, bracket-based link rules decline to match. Full-link label
+    /// scanning handles `[` / `![` itself so it never re-enters the whole
+    /// inline dispatcher.
+    pub(crate) bracket_links: bool,
+    /// When set, inline container rules decline to match during pair probing.
+    pub(crate) inline_containers: bool,
 }
 
 /// Assert that a successful rule advances from `start` and stays within the
@@ -943,15 +677,6 @@ fn inline_progress(index: usize, src: &str, start: usize, pos: usize, pos_max: u
                 .checked_add(len)
                 .is_some_and(|end| end > start && end <= pos_max && src.get(pos..end).is_some()),
         "inline rule {index} reported invalid run length {len} at {pos} (started at {start})"
-    );
-}
-
-/// Assert that a successful check consumes a non-empty, in-bounds UTF-8 span.
-#[inline]
-fn check_progress(index: usize, remaining: &str, len: usize) {
-    assert!(
-        len > 0 && remaining.get(..len).is_some(),
-        "inline rule {index} reported invalid check length {len}"
     );
 }
 

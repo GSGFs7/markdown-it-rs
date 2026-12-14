@@ -62,28 +62,24 @@ pub(super) fn link_run(
     let label_range = candidate.label_start..candidate.label_end;
     // Parse the label directly (extensions survive) before allocating the node.
     let children = match options.label_context {
-        LabelContext::Independent => state.parse_child_at(label_range.clone(), 0, 0, |label| {
-            label.markdown_link_depth = 0;
-            label.html_link_depth = 0;
-            label
-                .inline_ext
-                .insert(super::super::delimiters::EmphasisSourceStart(label.pos));
-        }),
-        LabelContext::NestedLink => {
-            let child_link_level = state
-                .link_level
-                .checked_add(1)
-                .expect("inline link nesting level overflow");
-            state.parse_child_at(
-                label_range.clone(),
-                state.depth.saturating_add(1),
-                child_link_level,
-                |label| {
-                    label.markdown_link_depth = label.markdown_link_depth.saturating_add(1);
-                    label.inline_ext.insert(MarkdownLinkLabel);
-                },
-            )
-        }
+        LabelContext::Independent => state.parse_child_at(
+            label_range.clone(),
+            0,
+            crate::parser::inline::LinkContext::default(),
+            |label| {
+                label
+                    .inline_ext
+                    .insert(super::super::delimiters::EmphasisSourceStart(label.pos));
+            },
+        ),
+        LabelContext::NestedLink => state.parse_child_at(
+            label_range.clone(),
+            state.depth.saturating_add(1),
+            state.links.enter_markdown_link_checked(),
+            |label| {
+                label.inline_ext.insert(MarkdownLinkLabel);
+            },
+        ),
     };
     let Some(children) = children else {
         state.document.restore_reference_bytes(reserved);

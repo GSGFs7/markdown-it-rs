@@ -18,11 +18,11 @@ fn finishing_nodes_preserves_source_and_byte_mapping() {
         scan_limit_cache: Cow::Owned(SharedScanSlot::default()),
         scan_hooks: Cow::Owned(OnceCell::new()),
         root_ext: None,
-        link_level: 1,
-        markdown_link_depth: 0,
-        html_link_depth: 0,
-        suppress_bracket_links: false,
-        suppress_inline_containers: false,
+        links: LinkContext {
+            link_level: 1,
+            ..LinkContext::default()
+        },
+        suppression: ProbeSuppression::default(),
         ruleset: &ruleset,
         nodes: vec![document.create_node(Text::new("x"))].into(),
         delimiters: crate::parser::inline::helpers::emph_pair::PendingDelimiters::new(),
@@ -35,7 +35,10 @@ fn finishing_nodes_preserves_source_and_byte_mapping() {
     assert_eq!(state.src, "前x雪尾");
     #[cfg(feature = "sourcemap")]
     assert_eq!(state.mapping.as_ref(), &[(0, 10)]);
-    assert_eq!((state.pos, state.pos_max, state.link_level), (7, 7, 1));
+    assert_eq!(
+        (state.pos, state.pos_max, state.links.link_level),
+        (7, 7, 1)
+    );
     assert_eq!(state.nodes.len(), 2);
     assert_eq!(
         state
@@ -113,7 +116,9 @@ fn finish_callbacks_are_local_to_sessions_and_skipped_by_boundary_scans() {
         while boundary.skip_token().is_some() {}
     }
     state
-        .parse_child_at(0..5, 1, 0, |child| child.on_finish(record))
+        .parse_child_at(0..5, 1, LinkContext::default(), |child| {
+            child.on_finish(record);
+        })
         .unwrap();
     state.tokenize();
     state.finish();
@@ -196,7 +201,12 @@ fn subrange_preserves_parent_whitespace_and_multiline_mapping() {
     #[cfg(feature = "sourcemap")]
     assert_eq!(state.mapping.as_ref(), &[(0, 10), (9, 30)]);
     assert_eq!(
-        (state.pos, state.pos_max, state.depth, state.link_level),
+        (
+            state.pos,
+            state.pos_max,
+            state.depth,
+            state.links.link_level
+        ),
         (3, 14, 0, 2)
     );
     assert_eq!(state.pending_text, Some((0, 3)));

@@ -75,7 +75,9 @@ impl<const ENABLE_NESTED: bool> InlineRule for LinkScanner<ENABLE_NESTED> {
     const NAMES: &'static [&'static str] = &["link"];
 
     fn check(context: &mut InlineState<'_>) -> Option<usize> {
-        if context.suppress_bracket_links || (!ENABLE_NESTED && context.markdown_link_depth > 0) {
+        if context.suppression.bracket_links
+            || (!ENABLE_NESTED && context.links.markdown_link_depth > 0)
+        {
             return None;
         }
 
@@ -89,7 +91,9 @@ impl<const ENABLE_NESTED: bool> InlineRule for LinkScanner<ENABLE_NESTED> {
     }
 
     fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
-        if state.suppress_bracket_links || (!ENABLE_NESTED && state.markdown_link_depth > 0) {
+        if state.suppression.bracket_links
+            || (!ENABLE_NESTED && state.links.markdown_link_depth > 0)
+        {
             return None;
         }
 
@@ -111,7 +115,7 @@ impl<const PREFIX: char, const ENABLE_NESTED: bool> InlineRule
     const NAMES: &'static [&'static str] = &["link_prefix"];
 
     fn check(context: &mut InlineState<'_>) -> Option<usize> {
-        if PREFIX == '!' && context.suppress_bracket_links {
+        if PREFIX == '!' && context.suppression.bracket_links {
             return None;
         }
         if !context.remaining().starts_with(PREFIX) {
@@ -128,7 +132,7 @@ impl<const PREFIX: char, const ENABLE_NESTED: bool> InlineRule
     }
 
     fn run(state: &mut InlineState<'_>) -> Option<(Option<NodeId>, usize)> {
-        if PREFIX == '!' && state.suppress_bracket_links {
+        if PREFIX == '!' && state.suppression.bracket_links {
             return None;
         }
         if !state.remaining().starts_with(PREFIX) {

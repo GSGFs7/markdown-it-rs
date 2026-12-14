@@ -26,6 +26,7 @@ pub(crate) use self::scan_hooks::{
     select_scan_hooks,
 };
 pub use self::state::InlineState;
+pub(crate) use self::state::LinkContext;
 pub use self::text_scanner::TextScanner;
 use crate::common::RuleMark;
 use crate::common::ruler::Ruler;

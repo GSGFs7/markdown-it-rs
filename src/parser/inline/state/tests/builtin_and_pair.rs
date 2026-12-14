@@ -52,7 +52,7 @@ impl InlineRule for ExpectLinkLevelOne {
     const MARKER: char = '[';
 
     fn check(context: &mut InlineState<'_>) -> Option<usize> {
-        assert_eq!(context.link_level, 1);
+        assert_eq!(context.links.link_level, 1);
         Some(1)
     }
 
@@ -97,14 +97,17 @@ fn check_html_effects_stay_in_the_session() {
 
     let token = context.skip_token().unwrap();
     assert_eq!(token, 13);
-    assert_eq!(context.link_level, 1);
+    assert_eq!(context.links.link_level, 1);
     assert_eq!(context.skip_token().unwrap(), (14) - (13));
     assert_eq!(context.skip_token().unwrap(), (18) - (14));
-    assert_eq!(context.link_level, 0);
+    assert_eq!(context.links.link_level, 0);
     assert!(context.skip_token().is_none());
-    assert_eq!(state.link_level, 0);
+    assert_eq!(state.links.link_level, 0);
     assert_eq!(state.pos, 0);
-    assert_eq!(scan(&mut state, 0..source.len()).unwrap().link_level, 0);
+    assert_eq!(
+        scan(&mut state, 0..source.len()).unwrap().links.link_level,
+        0
+    );
 }
 
 #[test]
@@ -262,13 +265,13 @@ fn check_html_level_is_read_by_later_rules_and_inherited_from_parent() {
 
     assert_eq!(context.skip_token().unwrap(), 3);
     assert_eq!(context.skip_token().unwrap(), 1);
-    assert_eq!(context.link_level, 1);
-    assert_eq!(state.link_level, 0);
+    assert_eq!(context.links.link_level, 1);
+    assert_eq!(state.links.link_level, 0);
 
     let mut inherited = check_state_with_level(&mut document, &md, ruleset, source, 5);
     let context = scan(&mut inherited, 0..source.len()).unwrap();
-    assert_eq!(context.link_level, 5);
-    assert_eq!(inherited.link_level, 5);
+    assert_eq!(context.links.link_level, 5);
+    assert_eq!(inherited.links.link_level, 5);
 }
 
 #[test]
@@ -282,11 +285,11 @@ fn check_html_lone_closing_tag_keeps_negative_level() {
     let mut context = scan(&mut state, 0..source.len()).unwrap();
 
     assert_eq!(context.skip_token().unwrap(), 4);
-    assert_eq!(context.link_level, -1);
+    assert_eq!(context.links.link_level, -1);
     assert_eq!(context.skip_token().unwrap(), 4);
-    assert_eq!(context.link_level, -2);
+    assert_eq!(context.links.link_level, -2);
     assert!(context.skip_token().is_none());
-    assert_eq!(state.link_level, 0);
+    assert_eq!(state.links.link_level, 0);
 }
 
 #[test]
