@@ -9,10 +9,8 @@ use std::rc::Rc;
 use super::{InlineRunRunner, RuleSet, ScanHook};
 use crate::MarkdownIt;
 use crate::common::extset::{InlineRootExtSet, RootExtSet};
+use crate::common::stack;
 use crate::document::{Document, NodeChildren, NodeId, Text};
-
-const STACK_RED_ZONE: usize = 64 * 1024;
-const STACK_GROW_SIZE: usize = 1024 * 1024;
 
 // TODO: adjust API visibility
 
@@ -584,18 +582,7 @@ impl<'a> InlineState<'a> {
 
     /// Advance over one checked span without emitting nodes, for boundary scans.
     pub(crate) fn skip_token(&mut self) -> Option<usize> {
-        // Avoid `stacker::maybe_grow`: passing the check body as a closure lets
-        // LLVM outline the closure and inline `stacker::grow` into hot callers.
-        if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
-            return self.skip_token_on_new_stack();
-        }
-        self.skip_token_inner()
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn skip_token_on_new_stack(&mut self) -> Option<usize> {
-        stacker::grow(STACK_GROW_SIZE, || self.skip_token_inner())
+        stack::maybe_grow!(self.skip_token_inner())
     }
 
     pub(crate) fn trailing_text(&self) -> &str {
@@ -699,16 +686,7 @@ impl<'a> InlineState<'a> {
     ///
     /// Uses session cleanup and a fresh stack segment.
     fn run_child_session(&mut self) -> NodeChildren {
-        if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
-            return self.run_child_session_on_new_stack();
-        }
-        self.run_child_session_body()
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn run_child_session_on_new_stack(&mut self) -> NodeChildren {
-        stacker::grow(STACK_GROW_SIZE, || self.run_child_session_body())
+        stack::maybe_grow!(self.run_child_session_body())
     }
 
     #[inline(always)]

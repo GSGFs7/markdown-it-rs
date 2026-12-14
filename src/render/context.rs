@@ -3,10 +3,8 @@
 use super::protocol::{FormatRenderers, TextRendererFastPath};
 use super::{RenderOptions, Writer};
 use crate::common::extset::RenderExtSet;
+use crate::common::stack;
 use crate::document::{Document, NodeId};
-
-const STACK_RED_ZONE: usize = 64 * 1024;
-const STACK_GROW_SIZE: usize = 1024 * 1024;
 
 pub(super) struct RenderShared<'a> {
     document: &'a Document,
@@ -107,25 +105,7 @@ impl<'a> RenderContext<'a> {
             return;
         }
 
-        // Avoid `stacker::maybe_grow`: passing the render body as a closure lets
-        // LLVM outline the closure and inline `stacker::grow` into hot callers.
-        // Do not hoist the `Custom` text fast path above this check: custom
-        // renderers own arbitrary stack frames.
-        if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
-            return self.render_node_on_new_stack(id, node, output);
-        }
-        self.render_node_body(id, node, output);
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn render_node_on_new_stack(
-        &mut self,
-        id: NodeId,
-        node: &'a crate::document::Node,
-        output: &mut Writer,
-    ) {
-        stacker::grow(STACK_GROW_SIZE, || self.render_node_body(id, node, output));
+        stack::maybe_grow!(self.render_node_body(id, node, output));
     }
 
     #[inline(always)]

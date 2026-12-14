@@ -10,6 +10,7 @@ pub mod ruler;
 mod scope_guard;
 #[cfg(feature = "sourcemap")]
 pub mod sourcemap;
+pub(crate) mod stack;
 pub mod typekey;
 pub mod utils;
 

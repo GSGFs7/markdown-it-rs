@@ -5,11 +5,9 @@ use std::ops::Range;
 use super::{BlockCheckFn, BlockRuleSet, LineOffset, build_line_offsets};
 use crate::MarkdownIt;
 use crate::common::extset::RootExtSet;
+use crate::common::stack;
 use crate::document::{Document, NodeId};
 use crate::parser::pipeline::PendingInline;
-
-const STACK_RED_ZONE: usize = 64 * 1024;
-const STACK_GROW_SIZE: usize = 1024 * 1024;
 
 /// Active interruption check context on [`BlockState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,18 +125,7 @@ impl<'a> BlockState<'a> {
 
     /// Generate tokens for input range.
     pub(in crate::parser) fn tokenize(&mut self) -> NestedBlockStop {
-        // Avoid `stacker::maybe_grow`: passing the loop body as a closure lets
-        // LLVM outline the closure and inline `stacker::grow` into hot callers.
-        if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
-            return self.tokenize_on_new_stack();
-        }
-        self.tokenize_body()
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn tokenize_on_new_stack(&mut self) -> NestedBlockStop {
-        stacker::grow(STACK_GROW_SIZE, || self.tokenize_body())
+        stack::maybe_grow!(self.tokenize_body())
     }
 
     #[inline(always)]

@@ -23,11 +23,9 @@ use super::cache::{
 use super::config::InlineTargetFallback;
 use super::reference::{LinkTarget, ParseLinkResult};
 use super::target::{LinkTargetScan, scan_link_target};
+use crate::common::stack;
 use crate::parser::inline::{InlineParser, InlineState};
 use crate::reference::ReferenceMap;
-
-const STACK_RED_ZONE: usize = 64 * 1024;
-const STACK_GROW_SIZE: usize = 1024 * 1024;
 
 /// What scan results to retain in `LinkScanCache` for later probes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -430,11 +428,7 @@ impl<'a> ScanEnv<'a> {
             return outcome;
         }
 
-        let outcome = if !stacker::remaining_stack().is_some_and(|bytes| bytes >= STACK_RED_ZONE) {
-            self.scan_label_on_new_stack(state, query)
-        } else {
-            self.scan_label_inner(state, query)
-        };
+        let outcome = stack::maybe_grow!(self.scan_label_inner(state, query));
         if retain_label {
             state
                 .scan_limit_cache()
@@ -443,16 +437,6 @@ impl<'a> ScanEnv<'a> {
                 .insert_label(key, query.depth, outcome);
         }
         outcome
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn scan_label_on_new_stack(
-        &self,
-        state: &mut InlineState<'_>,
-        query: LabelQuery,
-    ) -> LabelOutcome {
-        stacker::grow(STACK_GROW_SIZE, || self.scan_label_inner(state, query))
     }
 
     fn scan_label_inner(&self, state: &mut InlineState<'_>, query: LabelQuery) -> LabelOutcome {
