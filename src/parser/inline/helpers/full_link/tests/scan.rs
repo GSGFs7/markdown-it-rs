@@ -675,3 +675,134 @@ fn link_rule_flags_track_rule_mutations_and_dynamic_plugins() {
         "<p><img src=\"img\" alt=\"[a](inner)\"></p>\n"
     );
 }
+
+#[test]
+fn plain_close_distinguishes_closed_rejected_and_need_scan() {
+    use std::cell::Cell;
+
+    use crate::parser::inline::InlineRule;
+
+    fn query(start: usize, retention: ScanRetention) -> CandidateQuery {
+        CandidateQuery {
+            start,
+            depth: 0,
+            ctx: ProbeContext {
+                link_level: 0,
+                special_scan_disabled: false,
+            },
+            enable_nested: false,
+            fallback: InlineTargetFallback::Reference,
+            retention,
+        }
+    }
+
+    let md = MarkdownIt::new();
+    let env = ScanEnv::new(None);
+
+    // 1. Direct `Closed`: plain label with no inner `(` or reference definitions.
+    {
+        let source = "[label](u)";
+        let mut document = Document::new(Root::new());
+        let mut state = InlineState::new(
+            &mut document,
+            source,
+            0,
+            source.len(),
+            &md,
+            md.inline.rules(),
+            0,
+            0,
+        );
+        let _ = state.scan_limit_cache();
+        assert_eq!(
+            env.try_plain_close(&mut state, query(0, ScanRetention::Full), false),
+            PlainClose::Closed(6)
+        );
+        // With potential references, the same non-empty label must fall back to scanning.
+        assert_eq!(
+            env.try_plain_close(&mut state, query(0, ScanRetention::Full), true),
+            PlainClose::NeedScan
+        );
+    }
+
+    // 2. Direct `Rejected`: closing `]` lies outside the truncated window, so
+    // `scan_candidate_inner` fails immediately without invoking `scan_label`.
+    {
+        let source = "[label](u)";
+        let mut document = Document::new(Root::new());
+        let mut state = InlineState::new(&mut document, source, 0, 6, &md, md.inline.rules(), 0, 0);
+        let _ = state.scan_limit_cache();
+        assert_eq!(
+            env.try_plain_close(&mut state, query(0, ScanRetention::Full), false),
+            PlainClose::Rejected
+        );
+        let outcome = env.scan_candidate_inner(&mut state, query(0, ScanRetention::Full), false);
+        assert!(outcome.candidate.is_none());
+        let shared = state.scan_limit_cache().borrow();
+        assert!(shared.link_scan.labels.is_empty());
+        assert!(shared.link_scan.failed_labels.is_empty());
+    }
+
+    // 3. `NeedScan` fallback: inner `(` or a non-plain rule marker requires
+    // token-by-token scanning, which still runs plugin hooks.
+    {
+        let source = "[a(b)](u)";
+        let mut document = Document::new(Root::new());
+        let mut state = InlineState::new(
+            &mut document,
+            source,
+            0,
+            source.len(),
+            &md,
+            md.inline.rules(),
+            0,
+            0,
+        );
+        let _ = state.scan_limit_cache();
+        assert_eq!(
+            env.try_plain_close(&mut state, query(0, ScanRetention::Full), false),
+            PlainClose::NeedScan
+        );
+    }
+
+    thread_local! {
+        static HOOK_CALLS: Cell<usize> = const { Cell::new(0) };
+    }
+    struct CountMarker;
+    impl InlineRule for CountMarker {
+        const MARKER: char = '@';
+
+        fn check(_: &mut InlineState<'_>) -> Option<usize> {
+            HOOK_CALLS.with(|calls| calls.set(calls.get() + 1));
+            None
+        }
+
+        fn run(_: &mut InlineState<'_>) -> Option<(Option<crate::document::NodeId>, usize)> {
+            None
+        }
+    }
+
+    let mut md_with_hook = MarkdownIt::new();
+    md_with_hook.inline.add_rule::<CountMarker>();
+    let source = "[a@b](u)";
+    let mut document = Document::new(Root::new());
+    let mut state = InlineState::new(
+        &mut document,
+        source,
+        0,
+        source.len(),
+        &md_with_hook,
+        md_with_hook.inline.rules(),
+        0,
+        0,
+    );
+    let _ = state.scan_limit_cache();
+    HOOK_CALLS.with(|calls| calls.set(0));
+    assert_eq!(
+        env.try_plain_close(&mut state, query(0, ScanRetention::None), false),
+        PlainClose::NeedScan
+    );
+    let outcome = env.scan_candidate_inner(&mut state, query(0, ScanRetention::None), false);
+    assert!(outcome.candidate.is_some());
+    assert_eq!(HOOK_CALLS.with(Cell::get), 1);
+}

@@ -94,9 +94,14 @@ struct LabelQuery {
     enable_nested: bool,
 }
 
+/// Fast-path result from the raw bracket index for a label's closing `]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PlainClose {
+    /// Exact closing `]` offset (empty label, or within budget with no cutoff or inner target).
     Closed(usize),
+    /// Cannot close in this window/budget (past `pos_max` or hit a cutoff); skip `scan_label`.
     Rejected,
+    /// Index cannot decide (ineligible, over budget, or inner target/reference); fall back to `scan_label`.
     NeedScan,
 }
 
@@ -222,26 +227,9 @@ impl<'a> ScanEnv<'a> {
         let end_max = state.pos_max;
         let label_start = query.start + 1;
 
-        let (close, ctx) = match self.try_plain_close(state, query, may_have_reference) {
-            PlainClose::Closed(close) => (close, query.ctx),
-            PlainClose::Rejected => return Outcome::fail(query.ctx),
-            PlainClose::NeedScan => {
-                let label = self.scan_label(
-                    state,
-                    LabelQuery {
-                        start: label_start,
-                        end_max,
-                        depth: query.depth.saturating_add(1),
-                        ctx: query.ctx,
-                        enable_nested: query.enable_nested,
-                    },
-                    query.retention.retain_label(),
-                );
-                let Some(close) = label.close() else {
-                    return Outcome::fail(label.ctx);
-                };
-                (close, label.ctx)
-            }
+        let (close, ctx) = match self.resolve_label_close(state, query, may_have_reference) {
+            Ok(resolved) => resolved,
+            Err(ctx) => return Outcome::fail(ctx),
         };
 
         let target = {
@@ -266,6 +254,37 @@ impl<'a> ScanEnv<'a> {
             LinkTargetScan::Reject => Outcome::fail(ctx),
             LinkTargetScan::Reference { resume } => {
                 self.resolve_reference_target(state, label_start..close, resume, query.depth, ctx)
+            }
+        }
+    }
+
+    /// Determine the label's closing `]` offset and resulting [`ProbeContext`],
+    /// returning `Err(ctx)` when the label cannot close.
+    fn resolve_label_close(
+        &self,
+        state: &mut InlineState<'_>,
+        query: CandidateQuery,
+        may_have_reference: bool,
+    ) -> Result<(usize, ProbeContext), ProbeContext> {
+        match self.try_plain_close(state, query, may_have_reference) {
+            PlainClose::Closed(close) => Ok((close, query.ctx)),
+            PlainClose::Rejected => Err(query.ctx),
+            PlainClose::NeedScan => {
+                let label = self.scan_label(
+                    state,
+                    LabelQuery {
+                        start: query.start + 1,
+                        end_max: state.pos_max,
+                        depth: query.depth.saturating_add(1),
+                        ctx: query.ctx,
+                        enable_nested: query.enable_nested,
+                    },
+                    query.retention.retain_label(),
+                );
+                match label.close() {
+                    Some(close) => Ok((close, label.ctx)),
+                    None => Err(label.ctx),
+                }
             }
         }
     }
