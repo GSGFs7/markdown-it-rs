@@ -475,7 +475,6 @@ fn probe_token_until_shortens_only_literal_rules() {
             }),
             marker: '\0',
             literal,
-            pair_probe_reusable: literal,
         }])
     }
 
@@ -486,7 +485,7 @@ fn probe_token_until_shortens_only_literal_rules() {
         let mut state = check_state(&mut document, &md, &ruleset, "abcd");
         assert_eq!(
             state.probe_token_until(|_| 2),
-            Some((expected_len, literal)),
+            Some(expected_len),
             "{literal}"
         );
         assert_eq!(state.trailing_text(), expected_text, "{literal}");

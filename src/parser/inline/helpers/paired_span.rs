@@ -242,14 +242,17 @@ pub(crate) struct PairScanCache {
     failed_suffixes: HashMap<String, HashSet<FailedSuffix>>,
 }
 
-/// A non-nesting probe at a token boundary with no pending text or odd
-/// backslash. The suffix only used rules that can be replayed from here.
+/// A non-nesting probe at a token boundary strictly past the start of the pair
+/// body, with no pending text or odd backslash.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 struct FailedSuffix {
     position: usize,
     end: usize,
     depth: u32,
     link_level: i32,
+    markdown_link_depth: u32,
+    html_link_depth: u32,
+    special_scan_disabled: bool,
     escaping: bool,
     newline_forbidden: bool,
 }
@@ -491,7 +494,7 @@ impl<'a, 'o> PairScan<'a, 'o> {
 
             let before = self.session.pos;
             let body_offset = before - self.origin - self.options.open.len();
-            let (_, reusable) = self.session.probe_token_until(|text| {
+            self.session.probe_token_until(|text| {
                 text.char_indices()
                     .skip(1)
                     .find(|&(pos, ch)| {
@@ -505,11 +508,6 @@ impl<'a, 'o> PairScan<'a, 'o> {
                     })
                     .map_or(text.len(), |(pos, _)| pos)
             })?;
-            if !reusable {
-                // The rule may have depended on state from before the
-                // checkpoint, even when it declined to match.
-                self.failure_checkpoints.clear();
-            }
             // Without an escape rule, PairOptions still handles marker escaping.
             self.odd_backslashes = self.escaping && ch == '\\' && self.session.pos == before + 1;
             // Opaque constructs may span lines, but the pair still forbids them.
@@ -526,10 +524,12 @@ impl<'a, 'o> PairScan<'a, 'o> {
 
     fn check_failed_suffix(&mut self) -> bool {
         // The first long failure builds the raw index. Only collect
-        // checkpoints once that index has proved insufficient.
+        // checkpoints once that index has proved insufficient, and only past
+        // the start of the pair body so `prev_char()` matches earlier openers.
         if self.nesting
             || self.closers.is_none()
             || self.odd_backslashes
+            || self.session.pos == self.session.pos_min
             || !self.session.trailing_text().is_empty()
         {
             return false;
@@ -540,6 +540,9 @@ impl<'a, 'o> PairScan<'a, 'o> {
             end: self.session.pos_max,
             depth: self.session.depth,
             link_level: self.session.link_level,
+            markdown_link_depth: self.session.markdown_link_depth,
+            html_link_depth: self.session.html_link_depth,
+            special_scan_disabled: self.session.special_scan_disabled(),
             escaping: self.escaping,
             newline_forbidden: self.newline_forbidden,
         };

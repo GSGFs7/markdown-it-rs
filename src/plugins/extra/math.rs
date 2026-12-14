@@ -33,8 +33,7 @@ use crate::render::{
 /// Register inline (`$...$`) and block (`$$`) math rules and renderers.
 pub fn add(md: &mut MarkdownIt) {
     md.block.add_rule::<MathBlockScanner>();
-    md.inline
-        .add_pair_probe_reusable_rule::<MathInlineScanner>();
+    md.inline.add_rule::<MathInlineScanner>();
     for (format, text) in [("html", false), ("text", true)] {
         md.add_renderer::<MathBlock, _>(format, MathRenderer { block: true, text });
         md.add_renderer::<MathInline, _>(format, MathRenderer { block: false, text });

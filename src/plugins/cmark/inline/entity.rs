@@ -9,7 +9,7 @@ use crate::document::{NodeId, TextSpecial};
 use crate::parser::inline::{InlineRule, InlineState};
 
 pub fn add(md: &mut MarkdownIt) {
-    md.inline.add_pair_probe_reusable_rule::<EntityScanner>();
+    md.inline.add_rule::<EntityScanner>();
 }
 
 enum EntityValue {

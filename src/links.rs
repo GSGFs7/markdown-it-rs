@@ -12,6 +12,10 @@
 use std::fmt::Debug;
 
 /// Pluggable policy for validating and normalizing link destinations during parsing.
+///
+/// Implementations must be deterministic for a given input URL: boundary
+/// scanners may cache link and paired-span probe outcomes within one inline
+/// parse session.
 pub trait LinkFormatter: Debug + Send + Sync {
     /// Validate link url, return `Some(())` if it is allowed
     /// and `None` if it is a security risk.

@@ -62,18 +62,16 @@ pub(crate) struct InlineRuleFns {
     pub(crate) marker: char,
     /// Identifies the built-in `TextScanner` for literal scans and dispatch.
     pub(crate) literal: bool,
-    pub(crate) pair_probe_reusable: bool,
 }
 
 impl InlineRuleFns {
-    pub(super) fn of<T: InlineRule>(pair_probe_reusable: bool) -> Self {
+    pub(super) fn of<T: InlineRule>() -> Self {
         let literal = std::any::TypeId::of::<T>() == std::any::TypeId::of::<TextScanner>();
         Self {
             run: InlineRunRunner::Static(T::run),
             check: InlineCheckRunner::Static(T::check),
             marker: T::MARKER,
             literal,
-            pair_probe_reusable: literal || pair_probe_reusable,
         }
     }
 

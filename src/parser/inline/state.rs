@@ -457,7 +457,6 @@ impl<'a> InlineState<'a> {
     /// through the normal dispatcher.
     pub(in crate::parser::inline) fn probe_token(&mut self) -> Option<usize> {
         self.probe_token_inner(None, |source| source.len())
-            .map(|(len, _)| len)
     }
 
     /// Like [`probe_token`](Self::probe_token), but bounds literal-text scans to
@@ -471,17 +470,14 @@ impl<'a> InlineState<'a> {
         let limit = self.pos.saturating_add(max_literal_len).min(self.pos_max);
         debug_assert!(self.src.is_char_boundary(limit));
         self.probe_token_inner(Some(limit), |source| source.len())
-            .map(|(len, _)| len)
     }
 
     /// Like [`probe_token`](Self::probe_token), but stops literal text at the
     /// offset returned by `literal_length`; opaque rules keep their full span.
-    /// Also reports whether every attempted rule permits reuse of the result
-    /// in pair probes, including rules that declined to match.
     pub(in crate::parser::inline) fn probe_token_until(
         &mut self,
         literal_length: impl FnOnce(&str) -> usize,
-    ) -> Option<(usize, bool)> {
+    ) -> Option<usize> {
         self.probe_token_inner(None, literal_length)
     }
 
@@ -490,17 +486,15 @@ impl<'a> InlineState<'a> {
         &mut self,
         literal_max: Option<usize>,
         literal_length: impl FnOnce(&str) -> usize,
-    ) -> Option<(usize, bool)> {
+    ) -> Option<usize> {
         if self.pos == self.pos_max {
             return None;
         }
 
         let marker = self.remaining().chars().next().unwrap();
-        let mut reusable = true;
         let ruleset = self.ruleset;
         for &rule_index in ruleset.rules.candidates(marker) {
             let entry = &ruleset.rules.entries[rule_index];
-            reusable &= entry.pair_probe_reusable;
             let saved_pos_max = self.pos_max;
             if entry.literal
                 && let Some(limit) = literal_max
@@ -532,13 +526,13 @@ impl<'a> InlineState<'a> {
                     self.pending_text = None;
                 }
                 self.pos += len;
-                return Some((len, reusable));
+                return Some(len);
             }
         }
 
         let len = marker.len_utf8();
         self.advance_probe(len, true);
-        Some((len, reusable))
+        Some(len)
     }
 
     /// Advance over a matched opaque inline construct at the cursor, if any.

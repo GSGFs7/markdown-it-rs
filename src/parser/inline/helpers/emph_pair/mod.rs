@@ -93,7 +93,7 @@ fn register<const MARKER: char, const LENGTH: u8, const CAN_SPLIT_WORD: bool>(
     if needs_scanner {
         let builder = md
             .inline
-            .add_pair_probe_reusable_rule::<EmphPairScanner<MARKER, CAN_SPLIT_WORD>>();
+            .add_rule::<EmphPairScanner<MARKER, CAN_SPLIT_WORD>>();
         if MARKER == '*' || MARKER == '_' {
             builder.alias_named("emphasis");
         } else if MARKER == '~' {

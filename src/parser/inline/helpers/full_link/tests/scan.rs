@@ -364,28 +364,6 @@ fn child_initialized_shared_ext_is_visible_to_parent() {
 }
 
 #[test]
-fn pure_builtin_inline_rules_are_pair_probe_reusable() {
-    let md = MarkdownIt::new();
-    let rules = md.inline.rules();
-    let registered = |marker: char| {
-        rules
-            .rules
-            .candidates(marker)
-            .iter()
-            .map(|&index| &rules.rules.entries[index])
-            .filter(move |rule| rule.marker == marker)
-    };
-    for marker in ['*', '_', '~', '\n', '&', ']', '\\', '`'] {
-        assert!(
-            registered(marker).any(|rule| rule.pair_probe_reusable),
-            "expected a reusable rule for marker {marker:?}",
-        );
-    }
-    // AutolinkScanner invokes LinkFormatter, which may be stateful, so it must stay non-reusable.
-    assert!(registered('<').all(|rule| !rule.pair_probe_reusable));
-}
-
-#[test]
 fn prefixed_link_probe_at_child_window_boundary_does_not_panic() {
     use crate::parser::inline::InlineRule;
 
@@ -459,30 +437,166 @@ fn overlapping_sibling_windows_share_link_preflight_state() {
 }
 
 #[test]
-fn stateful_link_formatter_is_not_bypassed_by_pair_probe_suffix_cache() {
+fn pair_probe_suffix_cache_keeps_custom_rules_linear() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use crate::links::LinkFormatter;
+    use crate::parser::inline::InlineRule;
     use crate::parser::inline::helpers::paired_span::{PairOptions, scan_inline};
 
-    #[derive(Debug)]
-    struct CountingFormatter(AtomicUsize);
-    impl LinkFormatter for CountingFormatter {
-        fn validate_link(&self, _url: &str) -> Option<()> {
-            (self.0.fetch_add(1, Ordering::Relaxed) < 2).then_some(())
+    #[derive(Debug, Default)]
+    struct CustomChecks(AtomicUsize);
+
+    struct CustomOpaque;
+    impl InlineRule for CustomOpaque {
+        const MARKER: char = '!';
+
+        fn check(state: &mut InlineState<'_>) -> Option<usize> {
+            state
+                .markdown_it()
+                .ext
+                .get::<CustomChecks>()
+                .unwrap()
+                .0
+                .fetch_add(1, Ordering::Relaxed);
+            state.remaining().starts_with("!}").then_some(2)
         }
-        fn normalize_link(&self, url: &str) -> String {
-            url.to_owned()
-        }
-        fn normalize_link_text(&self, url: &str) -> String {
-            url.to_owned()
+
+        fn run(_state: &mut InlineState<'_>) -> Option<(Option<crate::document::NodeId>, usize)> {
+            None
         }
     }
 
     let mut md = MarkdownIt::new();
-    md.link_formatter = Box::new(CountingFormatter(AtomicUsize::new(0)));
+    md.ext.insert(CustomChecks::default());
+    md.inline.add_rule::<CustomOpaque>().before_all();
 
-    let source = format!("&amp;{}&amp;&amp;<https://example.test/}}>", "x".repeat(64));
+    let count = 256;
+    let source = "«`a`!}".repeat(count);
+    let mut document = Document::new(Root::new());
+    let mut state = InlineState::new(
+        &mut document,
+        &source,
+        0,
+        source.len(),
+        &md,
+        md.inline.rules(),
+        0,
+        0,
+    );
+    let options = PairOptions::new("«", "}");
+    for (offset, _) in source.match_indices('«') {
+        assert!(scan_inline(&mut state, offset, &options).is_none());
+    }
+    let checks = md
+        .ext
+        .get::<CustomChecks>()
+        .unwrap()
+        .0
+        .load(Ordering::Relaxed);
+    assert!(
+        checks <= 4 * count,
+        "expected linear custom rule checks, got {checks} for {count} openers"
+    );
+}
+
+#[test]
+fn pair_probe_suffix_cache_isolates_link_depths() {
+    use crate::parser::inline::InlineRule;
+    use crate::parser::inline::helpers::paired_span::{PairOptions, scan_inline};
+
+    // Skips `!}` whenever `in_link()` is true at `!`.
+    struct OpaqueInLink;
+    impl InlineRule for OpaqueInLink {
+        const MARKER: char = '!';
+
+        fn check(state: &mut InlineState<'_>) -> Option<usize> {
+            (state.in_link() && state.remaining().starts_with("!}")).then_some(2)
+        }
+
+        fn run(_state: &mut InlineState<'_>) -> Option<(Option<crate::document::NodeId>, usize)> {
+            None
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    crate::plugins::html::add(&mut md);
+    md.inline.add_rule::<OpaqueInLink>().before_all();
+    let options = PairOptions::new("«", "}");
+
+    // At `</a>` (past `pos_min`, with empty `trailing_text`), both
+    // `html_link_depth == 2` and `html_link_depth == 1` have `in_link() == true`,
+    // but only depth 1 exits the link after `</a>` and exposes `}`.
+    let source = format!("«{}«`a`</a>!}}", "x".repeat(64));
+    let mut document = Document::new(Root::new());
+    let mut state = InlineState::new(
+        &mut document,
+        &source,
+        0,
+        source.len(),
+        &md,
+        md.inline.rules(),
+        0,
+        0,
+    );
+    let offsets: Vec<usize> = source.match_indices('«').map(|(i, _)| i).collect();
+
+    state.html_link_depth = 2;
+    assert!(scan_inline(&mut state, offsets[0], &options).is_none());
+    assert!(scan_inline(&mut state, offsets[1], &options).is_none());
+
+    state.html_link_depth = 1;
+    assert!(scan_inline(&mut state, offsets[1], &options).is_some());
+
+    // Likewise, `markdown_link_depth == 1` (survives `</a>`) must not share a
+    // cached failure with `html_link_depth == 1` (clears on `</a>`).
+    let mut document = Document::new(Root::new());
+    let mut state = InlineState::new(
+        &mut document,
+        &source,
+        0,
+        source.len(),
+        &md,
+        md.inline.rules(),
+        0,
+        0,
+    );
+    state.markdown_link_depth = 1;
+    assert!(scan_inline(&mut state, offsets[0], &options).is_none());
+    assert!(scan_inline(&mut state, offsets[1], &options).is_none());
+
+    state.markdown_link_depth = 0;
+    state.html_link_depth = 1;
+    assert!(scan_inline(&mut state, offsets[1], &options).is_some());
+}
+
+#[test]
+fn pair_probe_suffix_cache_respects_window_start_prev_char() {
+    use crate::parser::inline::InlineRule;
+    use crate::parser::inline::helpers::paired_span::{PairOptions, scan_inline};
+
+    // Skips `!}` only when immediately preceded by `;` inside the pair body.
+    struct OpaqueAfterSemicolon;
+    impl InlineRule for OpaqueAfterSemicolon {
+        const MARKER: char = '!';
+
+        fn check(state: &mut InlineState<'_>) -> Option<usize> {
+            (state.prev_char() == Some(';') && state.remaining().starts_with("!}")).then_some(2)
+        }
+
+        fn run(_state: &mut InlineState<'_>) -> Option<(Option<crate::document::NodeId>, usize)> {
+            None
+        }
+    }
+
+    let mut md = MarkdownIt::new();
+    md.inline.add_rule::<OpaqueAfterSemicolon>().before_all();
+
+    // Probes from `offsets[0]` and `offsets[1]` cross `offsets[2]` (`&amp;`) as
+    // an opaque entity (leaving `trailing_text` empty and `prev_char() == Some(';')`),
+    // so `offsets[1]` caches a failed suffix at `!`. Probing from `offsets[2]`
+    // starts its window at `!` (`pos == pos_min`, `prev_char() == None`), so it
+    // must not reuse that cached failure.
+    let source = format!("&amp;{}&amp;`a`&amp;!}}", "x".repeat(64));
     let mut document = Document::new(Root::new());
     let mut state = InlineState::new(
         &mut document,
@@ -497,9 +611,9 @@ fn stateful_link_formatter_is_not_bypassed_by_pair_probe_suffix_cache() {
     let options = PairOptions::new("&amp;", "}");
     let offsets: Vec<usize> = source.match_indices("&amp;").map(|(i, _)| i).collect();
     assert_eq!(offsets.len(), 3);
+
     assert!(scan_inline(&mut state, offsets[0], &options).is_none());
     assert!(scan_inline(&mut state, offsets[1], &options).is_none());
-    // On the 3rd probe the formatter rejects the autolink, exposing `}` as the closer.
     assert!(scan_inline(&mut state, offsets[2], &options).is_some());
 }
 

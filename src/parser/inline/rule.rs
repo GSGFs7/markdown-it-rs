@@ -29,16 +29,17 @@ pub trait InlineRule: 'static {
     ///
     /// # Contract
     ///
-    /// - Inspect only [`InlineState::remaining`] and parser/root configuration;
-    ///   never assume the full inline source extends beyond the current window.
+    /// - Inspect only [`InlineState::remaining`], [`InlineState::prev_char`],
+    ///   link/nesting context, and parser/root configuration; never assume the
+    ///   full inline source extends beyond the current window.
     /// - Return `Some(n)` only when `n > 0` and on a UTF-8 boundary.
-    /// - Keep `check` free of persistent document mutations: it may run
-    ///   multiple times during link-label or paired-span probing and its
-    ///   [`on_finish`](InlineState::on_finish) callbacks are never executed.
+    /// - Keep `check` deterministic and free of persistent document mutations:
+    ///   it may run multiple times during link-label or paired-span probing,
+    ///   its [`on_finish`](InlineState::on_finish) callbacks are never
+    ///   executed, and boundary scanners may cache failed suffixes for the
+    ///   same window and parsing context.
     /// - Child probes inherit the active link context and share the
-    ///   [`MarkdownIt::max_nesting`](crate::MarkdownIt::max_nesting) budget;
-    ///   custom rules registered via `add_rule` are never assumed to be
-    ///   result-cacheable across unrelated positions.
+    ///   [`MarkdownIt::max_nesting`](crate::MarkdownIt::max_nesting) budget.
     ///
     /// The default calls [`run`](InlineRule::run) and discards the returned
     /// node, which does **not** undo side effects in `state.document` or

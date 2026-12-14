@@ -369,14 +369,12 @@ fn check_no_match_falls_through_to_lower_priority_rules() {
             check: InlineCheckRunner::Static(|_| None),
             marker: 'x',
             literal: false,
-            pair_probe_reusable: false,
         },
         InlineRuleFns {
             run: InlineRunRunner::Static(panic_run),
             check: InlineCheckRunner::Static(|_| Some(1)),
             marker: 'x',
             literal: false,
-            pair_probe_reusable: false,
         },
     ]);
     let mut state = check_state(&mut document, &md, &ruleset, "x");
@@ -396,7 +394,6 @@ fn check_dispatch_skips_non_matching_markers() {
         check: InlineCheckRunner::Static(|_| panic!("marker must filter check dispatch")),
         marker: 'y',
         literal: false,
-        pair_probe_reusable: false,
     }]);
     let mut state = check_state(&mut document, &md, &ruleset, "x");
     let mut context = scan(&mut state, 0..1).unwrap();
@@ -418,7 +415,6 @@ fn check_dispatch_keeps_wildcard_position() {
             }),
             marker: 'x',
             literal: false,
-            pair_probe_reusable: false,
         },
     ]);
     let mut state = check_state(&mut document, &md, &ruleset, "x");
@@ -636,14 +632,12 @@ fn invalid_check_length_panics_and_preserves_pending() {
             }),
             marker: 'a',
             literal: false,
-            pair_probe_reusable: false,
         },
         InlineRuleFns {
             run: InlineRunRunner::Static(panic_run),
             check: InlineCheckRunner::Static(|_| Some(0)),
             marker: 'a',
             literal: false,
-            pair_probe_reusable: false,
         },
     ]);
     let mut state = check_state(&mut document, &md, &ruleset, "aa");

@@ -163,7 +163,6 @@ fn recursive_check_validates_ranges_and_empty_suffixes() {
         check: InlineCheckRunner::Static(|_| None),
         marker: 'x',
         literal: false,
-        pair_probe_reusable: false,
     }]);
     let mut state = check_state(&mut document, &md, &no_match, "x");
     let mut context = scan(&mut state, 0..1).unwrap();
@@ -299,7 +298,6 @@ fn recursive_check_same_range_terminates_at_depth_limit() {
         check: InlineCheckRunner::Static(same_range),
         marker: '#',
         literal: false,
-        pair_probe_reusable: false,
     }]);
     let mut state = check_state(&mut document, &md, &ruleset, "#");
     let mut context = scan(&mut state, 0..1).unwrap();
@@ -339,7 +337,6 @@ fn recursive_check_long_chain_is_linear_and_stack_safe() {
         check: InlineCheckRunner::Static(nested),
         marker: '^',
         literal: false,
-        pair_probe_reusable: false,
     }]);
     let source = "^".repeat(CHAIN) + "x";
     let mut state = check_state(&mut document, &md, &ruleset, &source);
@@ -486,7 +483,6 @@ fn recursive_skip_token_grows_stack_on_small_thread_stack() {
                 check: InlineCheckRunner::Static(nested),
                 marker: '^',
                 literal: false,
-                pair_probe_reusable: false,
             }]);
             let source = "^".repeat(CHAIN) + "x";
             let mut state = check_state(&mut document, &md, &ruleset, &source);

@@ -67,7 +67,6 @@ fn check_rule(check: InlineCheckFn) -> InlineRuleFns {
         check: InlineCheckRunner::Static(check),
         marker: '\0',
         literal: false,
-        pair_probe_reusable: false,
     }
 }
 
@@ -77,7 +76,6 @@ fn run_rule_with_marker(run: InlineRunFn, marker: char) -> InlineRuleFns {
         check: InlineCheckRunner::Static(panic_check),
         marker,
         literal: false,
-        pair_probe_reusable: false,
     }
 }
 
