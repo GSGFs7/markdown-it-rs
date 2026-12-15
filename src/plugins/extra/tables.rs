@@ -9,6 +9,8 @@
 //! assert!(html.contains(r#"<th style="text-align:left">A</th>"#));
 //! assert!(html.contains(r#"<td style="text-align:right">2</td>"#));
 //! ```
+use std::ops::ControlFlow;
+
 use crate::MarkdownIt;
 use crate::common::utils::{is_js_blank, is_js_whitespace};
 use crate::document::{Node, NodeId};
@@ -25,6 +27,7 @@ use crate::render::{
     TransparentRenderer,
     write_html_close,
     write_html_open,
+    write_html_open_with,
 };
 
 // Limit the number of empty cells synthesized for short table rows. Without
@@ -189,15 +192,18 @@ impl NodeRenderer<TableCell> for TableCellRenderer {
             .unwrap_or_default();
         table_context.index += 1;
 
-        let mut attrs = node.attrs().to_vec();
-        match alignment {
-            ColumnAlignment::None => (),
-            ColumnAlignment::Left => attrs.push(("style".into(), "text-align:left".to_owned())),
-            ColumnAlignment::Right => attrs.push(("style".into(), "text-align:right".to_owned())),
-            ColumnAlignment::Center => attrs.push(("style".into(), "text-align:center".to_owned())),
-        }
+        let style = match alignment {
+            ColumnAlignment::None => None,
+            ColumnAlignment::Left => Some("text-align:left"),
+            ColumnAlignment::Right => Some("text-align:right"),
+            ColumnAlignment::Center => Some("text-align:center"),
+        };
 
-        write_html_open(output, tag, &attrs);
+        if let Some(style) = style {
+            write_html_open_with(output, tag, node.attrs(), [("style", style)]);
+        } else {
+            write_html_open(output, tag, node.attrs());
+        }
         context.render_children(node.id(), output);
         write_html_close(output, tag);
         context.cr(output);
@@ -268,46 +274,38 @@ pub enum ColumnAlignment {
 }
 
 impl TableScanner {
-    fn scan_row(line: &str) -> Vec<RowContent> {
-        let mut result = Vec::new();
-        let mut str = String::new();
-        let mut segment_start = 0;
-        #[cfg(feature = "sourcemap")]
-        let mut srcmap = vec![(0, 0)];
-        let mut is_escaped = false;
+    /// Visit each cell slice in `line`, trimming leading and trailing JS
+    /// whitespace and skipping one empty outer cell on each end.
+    ///
+    /// Passes `(start_offset, raw_slice, escaped_pipes)` to `visit`.
+    fn for_each_raw_cell(line: &str, mut visit: impl FnMut(usize, &str, usize) -> ControlFlow<()>) {
+        let mut cell_start = 0;
         let mut is_leading = true;
+        let mut is_escaped = false;
+        let mut escaped_pipes = 0;
+        let mut is_first_cell = true;
 
         for (pos, ch) in line.char_indices() {
             match ch {
                 ch if is_leading && is_js_whitespace(ch) => {
-                    segment_start = pos + ch.len_utf8();
-                    #[cfg(feature = "sourcemap")]
-                    {
-                        srcmap[0].1 = segment_start;
-                    }
+                    cell_start = pos + ch.len_utf8();
                 }
                 '|' => {
                     is_leading = false;
                     if is_escaped {
-                        str.push_str(&line[segment_start..pos - 1]);
-                        segment_start = pos;
-                        #[cfg(feature = "sourcemap")]
-                        srcmap.push((str.len(), pos));
+                        escaped_pipes += 1;
                         is_escaped = false;
                     } else {
-                        str.push_str(&line[segment_start..pos]);
-                        result.push(RowContent {
-                            str: std::mem::take(&mut str),
-                            #[cfg(feature = "sourcemap")]
-                            srcmap: std::mem::take(&mut srcmap),
-                        });
-                        segment_start = pos + 1;
-                        #[cfg(feature = "sourcemap")]
+                        let slice = line[cell_start..pos].trim_end_matches(is_js_whitespace);
+                        let skip_leading_empty = is_first_cell && slice.is_empty();
+                        is_first_cell = false;
+                        if !skip_leading_empty && visit(cell_start, slice, escaped_pipes).is_break()
                         {
-                            srcmap = vec![(0, pos + 1)];
+                            return;
                         }
-                        is_escaped = false;
+                        cell_start = pos + 1;
                         is_leading = true;
+                        escaped_pipes = 0;
                     }
                 }
                 '\\' => {
@@ -321,45 +319,109 @@ impl TableScanner {
             }
         }
 
-        str.push_str(&line[segment_start..]);
-        result.push(RowContent {
-            str,
+        let slice = line[cell_start..].trim_end_matches(is_js_whitespace);
+        if !slice.is_empty() {
+            let _ = visit(cell_start, slice, escaped_pipes);
+        }
+    }
+
+    fn unescape_cell(cell_start: usize, slice: &str, escaped_pipes: usize) -> RowContent {
+        #[cfg(not(feature = "sourcemap"))]
+        let _ = cell_start;
+        let mut out = String::with_capacity(slice.len() - escaped_pipes);
+        #[cfg(feature = "sourcemap")]
+        let mut srcmap = {
+            let mut map = Vec::with_capacity(escaped_pipes + 1);
+            map.push((0, cell_start));
+            map
+        };
+        let mut segment_start = 0;
+        let mut is_escaped = false;
+
+        for (pos, ch) in slice.char_indices() {
+            match ch {
+                '|' if is_escaped => {
+                    out.push_str(&slice[segment_start..pos - 1]);
+                    segment_start = pos;
+                    #[cfg(feature = "sourcemap")]
+                    srcmap.push((out.len(), cell_start + pos));
+                    is_escaped = false;
+                }
+                '\\' => is_escaped = true,
+                _ => is_escaped = false,
+            }
+        }
+        out.push_str(&slice[segment_start..]);
+        RowContent {
+            str: out,
             #[cfg(feature = "sourcemap")]
             srcmap,
-        });
-
-        for content in result.iter_mut() {
-            let trimmed_len = content.str.trim_end_matches(is_js_whitespace).len();
-            content.str.truncate(trimmed_len);
         }
+    }
 
-        // remove last cell if empty
-        if let Some(RowContent { str, .. }) = result.last() {
-            if str.is_empty() {
-                result.pop();
-            }
-        }
-
-        // remove first cell if empty
-        if let Some(RowContent { str, .. }) = result.first() {
-            if str.is_empty() {
-                result.remove(0);
-            }
-        }
-
+    fn scan_row(line: &str) -> Vec<RowContent> {
+        let mut result = Vec::new();
+        Self::scan_row_into(line, None, &mut result);
         result
     }
 
-    fn scan_alignment_row(line: &str) -> Option<Vec<ColumnAlignment>> {
-        // quick check second line, only allow :-| and spaces
-        // (this is for performance only)
-        for ch in line.chars() {
-            match ch {
-                '|' | ':' | '-' | ' ' | '\t' => (),
-                _ => return None,
-            }
+    fn scan_row_into(line: &str, max_cells: Option<usize>, result: &mut Vec<RowContent>) {
+        result.clear();
+        if max_cells == Some(0) {
+            return;
         }
-        if line.len() < 2 {
+        Self::for_each_raw_cell(line, |cell_start, slice, escaped_pipes| {
+            let content = if escaped_pipes > 0 {
+                Self::unescape_cell(cell_start, slice, escaped_pipes)
+            } else {
+                RowContent {
+                    str: slice.to_owned(),
+                    #[cfg(feature = "sourcemap")]
+                    srcmap: vec![(0, cell_start)],
+                }
+            };
+            result.push(content);
+            if max_cells.is_some_and(|limit| result.len() >= limit) {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
+    }
+
+    fn count_row_cells(line: &str) -> usize {
+        let mut count = 0;
+        Self::for_each_raw_cell(line, |_, _, _| {
+            count += 1;
+            ControlFlow::Continue(())
+        });
+        count
+    }
+
+    fn parse_alignment_cell(cell: &str) -> Option<ColumnAlignment> {
+        let (left, cell) = cell.strip_prefix(':').map_or((false, cell), |r| (true, r));
+        let (right, cell) = cell.strip_suffix(':').map_or((false, cell), |r| (true, r));
+
+        // only allow '-----' in the remainder
+        if cell.is_empty() || cell.bytes().any(|b| b != b'-') {
+            return None;
+        }
+
+        Some(match (left, right) {
+            (false, false) => ColumnAlignment::None,
+            (true, false) => ColumnAlignment::Left,
+            (false, true) => ColumnAlignment::Right,
+            (true, true) => ColumnAlignment::Center,
+        })
+    }
+
+    fn visit_alignment_row(line: &str, mut on_cell: impl FnMut(ColumnAlignment)) -> Option<usize> {
+        // quick check second line, only allow :-| and spaces
+        if line.len() < 2
+            || line
+                .bytes()
+                .any(|b| !matches!(b, b'|' | b':' | b'-' | b' ' | b'\t'))
+        {
             return None;
         }
 
@@ -369,37 +431,65 @@ impl TableScanner {
             return None;
         }
 
-        let mut result = Vec::new();
-
-        for RowContent { str, .. } in Self::scan_row(line) {
-            let mut alignment: u8 = 0;
-            let mut cell = str.as_str();
-
-            if cell.starts_with(':') {
-                alignment |= 1;
-                cell = &cell[1..];
-            }
-
-            if cell.ends_with(':') {
-                alignment |= 2;
-                cell = &cell[..cell.len() - 1];
-            }
-
-            // only allow '-----' in the remainder
-            if cell.is_empty() || cell.contains(|c| c != '-') {
-                return None;
-            }
-
-            result.push(match alignment {
-                0 => ColumnAlignment::None,
-                1 => ColumnAlignment::Left,
-                2 => ColumnAlignment::Right,
-                3 => ColumnAlignment::Center,
-                _ => unreachable!(),
-            });
+        // Strip one optional outer pipe on each side; a table without any
+        // columns is not a table (markdown-it#724).
+        let rest = line.trim_matches([' ', '\t']);
+        let rest = rest.strip_prefix('|').unwrap_or(rest);
+        let rest = rest.strip_suffix('|').unwrap_or(rest);
+        if rest.is_empty() {
+            return None;
         }
 
+        let mut count = 0usize;
+        for part in rest.split('|') {
+            let cell = part.trim_matches([' ', '\t']);
+            let align = Self::parse_alignment_cell(cell)?;
+            on_cell(align);
+            count += 1;
+        }
+
+        Some(count)
+    }
+
+    fn scan_alignment_row(line: &str) -> Option<Vec<ColumnAlignment>> {
+        let mut result = Vec::new();
+        Self::visit_alignment_row(line, |align| result.push(align))?;
         Some(result)
+    }
+
+    fn header_lines<'a>(
+        line: usize,
+        line_max: usize,
+        max_indent: i32,
+        get_line: impl Fn(usize) -> (&'a str, i32),
+    ) -> Option<(&'a str, &'a str)> {
+        // should have at least two lines
+        if line + 2 > line_max {
+            return None;
+        }
+
+        let (header, header_indent) = get_line(line);
+        if header_indent >= max_indent || !header.contains('|') {
+            return None;
+        }
+
+        let (align_line, align_indent) = get_line(line + 1);
+        if align_indent < 0 || align_indent >= max_indent {
+            return None;
+        }
+
+        Some((header, align_line))
+    }
+
+    fn check_header<'a>(
+        line: usize,
+        line_max: usize,
+        max_indent: i32,
+        get_line: impl Fn(usize) -> (&'a str, i32),
+    ) -> Option<()> {
+        let (header, align_line) = Self::header_lines(line, line_max, max_indent, get_line)?;
+        let align_cols = Self::visit_alignment_row(align_line, |_| ())?;
+        (Self::count_row_cells(header) == align_cols).then_some(())
     }
 
     fn scan_header<'a>(
@@ -408,39 +498,12 @@ impl TableScanner {
         max_indent: i32,
         get_line: impl Fn(usize) -> (&'a str, i32),
     ) -> Option<(Vec<RowContent>, Vec<ColumnAlignment>)> {
-        // should have at least two lines
-        if line + 2 > line_max {
-            return None;
-        }
-
-        if get_line(line).1 >= max_indent {
-            return None;
-        }
-
-        let next_line = line + 1;
-        if get_line(next_line).1 < 0 {
-            return None;
-        }
-
-        if get_line(next_line).1 >= max_indent {
-            return None;
-        }
-
-        let header = get_line(line).0;
-        if !header.contains('|') {
-            return None;
-        }
-
-        let alignments = Self::scan_alignment_row(get_line(next_line).0)?;
+        let (header, align_line) = Self::header_lines(line, line_max, max_indent, get_line)?;
+        let alignments = Self::scan_alignment_row(align_line)?;
         let header_row = Self::scan_row(header);
 
         // header row must match the delimiter row in the number of cells
         if header_row.len() != alignments.len() {
-            return None;
-        }
-
-        // table without any columns is not a table, see markdown-it#724
-        if header_row.is_empty() {
             return None;
         }
 
@@ -457,10 +520,9 @@ impl BlockRule for TableScanner {
             return None;
         }
 
-        Self::scan_header(state.line, state.line_max, state.md.max_indent, |line| {
+        Self::check_header(state.line, state.line_max, state.md.max_indent, |line| {
             (state.get_line(line), state.line_indent(line))
         })
-        .map(|_| ())
     }
 
     fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)> {
@@ -541,6 +603,7 @@ impl BlockRule for TableScanner {
         let start_line = state.line;
         state.line += 2;
         let mut autocompleted_cells = 0usize;
+        let mut body_row = Vec::with_capacity(table_cell_count);
 
         while state.line < state.line_max {
             //
@@ -573,8 +636,8 @@ impl BlockRule for TableScanner {
             #[cfg(feature = "sourcemap")]
             let line_len = line.len();
 
-            let mut body_row = Self::scan_row(line);
-            let missing_cells = table_cell_count.saturating_sub(body_row.len());
+            Self::scan_row_into(line, Some(table_cell_count), &mut body_row);
+            let missing_cells = table_cell_count - body_row.len();
             let Some(total_autocompleted_cells) = autocompleted_cells.checked_add(missing_cells)
             else {
                 break;
@@ -592,20 +655,17 @@ impl BlockRule for TableScanner {
                 state.document.node_mut(row_node).set_srcmap(srcmap);
             }
 
-            let mut end_of_line = RowContent {
-                str: String::new(),
-                #[cfg(feature = "sourcemap")]
-                srcmap: vec![(0, line_len)],
-            };
-            for index in 0..table_cell_count {
-                let content = body_row.get_mut(index).unwrap_or(&mut end_of_line);
+            for content in body_row.drain(..) {
+                add_cell(state, row_node, content);
+            }
+            for _ in 0..missing_cells {
                 add_cell(
                     state,
                     row_node,
                     RowContent {
-                        str: content.str.clone(),
+                        str: String::new(),
                         #[cfg(feature = "sourcemap")]
-                        srcmap: content.srcmap.clone(),
+                        srcmap: vec![(0, line_len)],
                     },
                 );
             }
@@ -819,5 +879,39 @@ mod tests {
 
         assert_eq!(html.matches("<td>").count(), column_count * accepted_rows);
         assert!(html.ends_with("<p>x|\nx|</p>\n"));
+    }
+
+    #[test]
+    fn escaped_cells_use_exact_text_and_mapping_capacity() {
+        let row = TableScanner::scan_row(r"| 中\|\|x | plain | a\|b  ");
+        assert_eq!(row.len(), 3);
+        assert_eq!(row[0].str, "中||x");
+        assert_eq!(row[1].str, "plain");
+        assert_eq!(row[2].str, "a|b");
+        for cell in &row {
+            assert_eq!(cell.str.capacity(), cell.str.len());
+            #[cfg(feature = "sourcemap")]
+            assert_eq!(cell.srcmap.capacity(), cell.srcmap.len());
+        }
+        #[cfg(feature = "sourcemap")]
+        assert_eq!(row[0].srcmap, [(0, 2), (3, 6), (4, 8)]);
+    }
+
+    #[test]
+    fn scan_row_into_uses_exact_cell_capacity_and_respects_max_cells() {
+        let mut row = Vec::with_capacity(2);
+        TableScanner::scan_row_into("x | y   ", Some(2), &mut row);
+        assert_eq!(row.len(), 2);
+        assert_eq!(row[0].str, "x");
+        assert_eq!(row[1].str, "y");
+        assert_eq!(row[0].str.capacity(), row[0].str.len());
+        assert_eq!(row[1].str.capacity(), row[1].str.len());
+
+        let wide = format!("| a | b |{}", "x|".repeat(5_000));
+        TableScanner::scan_row_into(&wide, Some(2), &mut row);
+        assert_eq!(row.len(), 2);
+        assert_eq!(row.capacity(), 2);
+        assert_eq!(row[0].str, "a");
+        assert_eq!(row[1].str, "b");
     }
 }
