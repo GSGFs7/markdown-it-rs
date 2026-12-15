@@ -215,16 +215,20 @@ impl crate::render::NodeRenderer<TaskListMarker> for TaskListMarkerRenderer {
         context: &mut crate::render::RenderContext<'_>,
         output: &mut crate::render::Writer,
     ) {
-        let mut attrs = vec![
-            ("class".into(), "task-list-item-checkbox".into()),
-            ("disabled".into(), String::new()),
-            ("type".into(), "checkbox".into()),
-        ];
-        if marker.checked {
-            attrs.push(("checked".into(), String::new()));
-        }
-        crate::render::write_html_self_close(output, "input", &attrs, context.options().xhtml_out);
-        output.write_str(" ");
+        output.write_str(match (marker.checked, context.options().xhtml_out) {
+            (false, false) => {
+                r#"<input class="task-list-item-checkbox" disabled="" type="checkbox"> "#
+            }
+            (false, true) => {
+                r#"<input class="task-list-item-checkbox" disabled="" type="checkbox" /> "#
+            }
+            (true, false) => {
+                r#"<input class="task-list-item-checkbox" disabled="" type="checkbox" checked=""> "#
+            }
+            (true, true) => {
+                r#"<input class="task-list-item-checkbox" disabled="" type="checkbox" checked="" /> "#
+            }
+        });
     }
 }
 

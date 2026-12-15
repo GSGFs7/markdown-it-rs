@@ -6,13 +6,7 @@
 use crate::MarkdownIt;
 use crate::document::{Node, NodeId};
 use crate::parser::block::{BlockRule, BlockState};
-use crate::render::{
-    NodeRenderer,
-    RenderContext,
-    write_html_close,
-    write_html_open,
-    write_html_text,
-};
+use crate::render::{NodeRenderer, RenderContext, write_html_close, write_html_open};
 
 const CODE_INDENT: i32 = 4;
 
@@ -53,7 +47,7 @@ impl NodeRenderer<CodeBlock> for CodeBlockRenderer {
         context.cr(output);
         write_html_open(output, "pre", &[]);
         write_html_open(output, "code", node.attrs());
-        write_html_text(output, &code.content);
+        output.write_escaped_html(&code.content);
         write_html_close(output, "code");
         write_html_close(output, "pre");
         context.cr(output);

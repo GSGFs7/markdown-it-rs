@@ -34,12 +34,13 @@ pub use html::escape_html;
 pub(crate) use html::{
     LinkHtmlRenderer,
     LinkValue,
+    U64Buf,
     write_escaped_html_to,
-    write_html_attrs_with,
     write_html_close,
     write_html_open,
+    write_html_open_with,
     write_html_self_close,
-    write_html_text,
+    write_html_self_close_with,
 };
 pub use options::RenderOptions;
 pub use protocol::NodeRenderer;

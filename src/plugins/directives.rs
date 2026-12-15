@@ -56,8 +56,8 @@ use crate::render::{
     Writer,
     write_html_close,
     write_html_open,
+    write_html_open_with,
     write_html_self_close,
-    write_html_text,
 };
 
 // --- render ---
@@ -406,7 +406,7 @@ impl DirectiveRenderer<'_, '_> {
 
     /// Write HTML-escaped text (safe for untrusted user text).
     pub fn text(&mut self, text: &str) {
-        write_html_text(self.output, text);
+        self.output.write_escaped_html(text);
     }
 
     /// Write raw HTML verbatim without escaping (trusted HTML only).
@@ -637,14 +637,18 @@ fn render_directive(
 
     let block = kind != DirectiveKind::Text;
     let tag = if block { "div" } else { "span" };
-    let mut html_attrs = node.attrs().to_vec();
-    html_attrs.push(("class".into(), format!("directive {name}")));
-    html_attrs.extend_from_slice(attrs);
 
     if block {
         fmt.cr();
     }
-    fmt.open(tag, &html_attrs);
+    write_html_open_with(
+        fmt.output,
+        tag,
+        node.attrs(),
+        [("class", "directive"), ("class", name)]
+            .into_iter()
+            .chain(attrs.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
+    );
     fmt.contents(node.children());
     fmt.close(tag);
     if block {

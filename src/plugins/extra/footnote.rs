@@ -35,11 +35,10 @@ use crate::render::{
     NodeRenderer,
     PlainTextBlockRenderer,
     RenderContext,
+    U64Buf,
     Writer,
     write_html_close,
-    write_html_open,
-    write_html_self_close,
-    write_html_text,
+    write_html_open_with,
 };
 
 const FOOTNOTE_INDENT: i32 = 4;
@@ -62,28 +61,6 @@ pub struct FootnoteReference {
     pub sub_id: usize,
 }
 
-impl FootnoteReference {
-    fn item_id(number: usize) -> String {
-        format!("fn{number}")
-    }
-
-    fn ref_id(number: usize, sub_id: usize) -> String {
-        if sub_id == 1 {
-            format!("fnref{number}")
-        } else {
-            format!("fnref{number}:{sub_id}")
-        }
-    }
-
-    fn href(&self) -> String {
-        format!("#{}", Self::item_id(self.number))
-    }
-
-    fn id(&self) -> String {
-        Self::ref_id(self.number, self.sub_id)
-    }
-}
-
 /// Block AST container for the rendered footnotes section at the end of a document.
 #[derive(Debug)]
 pub struct FootnoteSection;
@@ -95,12 +72,6 @@ pub struct FootnoteItem {
     pub number: usize,
 }
 
-impl FootnoteItem {
-    fn id(&self) -> String {
-        FootnoteReference::item_id(self.number)
-    }
-}
-
 /// Inline AST node for a back-reference link from a [`FootnoteItem`] to a [`FootnoteReference`].
 #[derive(Debug)]
 pub struct FootnoteBackref {
@@ -108,12 +79,6 @@ pub struct FootnoteBackref {
     pub number: usize,
     /// One-based occurrence index matching [`FootnoteReference::sub_id`].
     pub sub_id: usize,
-}
-
-impl FootnoteBackref {
-    fn href(&self) -> String {
-        format!("#{}", FootnoteReference::ref_id(self.number, self.sub_id))
-    }
 }
 
 // --- plugin state ---
@@ -735,6 +700,15 @@ impl CoreRule for FootnotePreparation {
 
 // --- renderers ---
 
+fn write_ref_id(output: &mut Writer, number: usize, sub_id: usize) {
+    output.write_str("fnref");
+    output.write_u64(number as u64);
+    if sub_id != 1 {
+        output.write_char(':');
+        output.write_u64(sub_id as u64);
+    }
+}
+
 struct FootnoteReferenceRenderer;
 
 impl NodeRenderer<FootnoteReference> for FootnoteReferenceRenderer {
@@ -745,18 +719,17 @@ impl NodeRenderer<FootnoteReference> for FootnoteReferenceRenderer {
         _context: &mut RenderContext<'_>,
         output: &mut Writer,
     ) {
-        let mut attrs = node.attrs().to_vec();
-        attrs.push(("class".into(), "footnote-ref".into()));
+        let mut buf = U64Buf::new();
+        let num_str = buf.format(value.number as u64);
 
-        write_html_open(output, "sup", &attrs);
-        write_html_open(
-            output,
-            "a",
-            &[("href".into(), value.href()), ("id".into(), value.id())],
-        );
-        write_html_text(output, &format!("[{}]", value.number));
-        write_html_close(output, "a");
-        write_html_close(output, "sup");
+        write_html_open_with(output, "sup", node.attrs(), [("class", "footnote-ref")]);
+        output.write_str("<a href=\"#fn");
+        output.write_str(num_str);
+        output.write_str("\" id=\"");
+        write_ref_id(output, value.number, value.sub_id);
+        output.write_str("\">[");
+        output.write_str(num_str);
+        output.write_str("]</a></sup>");
     }
 }
 
@@ -771,16 +744,15 @@ impl NodeRenderer<FootnoteSection> for FootnoteSectionRenderer {
         output: &mut Writer,
     ) {
         context.cr(output);
-        write_html_self_close(
-            output,
-            "hr",
-            &[("class".into(), "footnotes-sep".into())],
-            context.options().xhtml_out,
-        );
+        if context.options().xhtml_out {
+            output.write_str("<hr class=\"footnotes-sep\" />");
+        } else {
+            output.write_str("<hr class=\"footnotes-sep\">");
+        }
         context.cr(output);
-        write_html_open(output, "section", &[("class".into(), "footnotes".into())]);
+        output.write_str("<section class=\"footnotes\">");
         context.cr(output);
-        write_html_open(output, "ol", &[("class".into(), "footnotes-list".into())]);
+        output.write_str("<ol class=\"footnotes-list\">");
         context.cr(output);
         context.render_children(node.id(), output);
         context.cr(output);
@@ -801,12 +773,9 @@ impl NodeRenderer<FootnoteItem> for FootnoteItemRenderer {
         context: &mut RenderContext<'_>,
         output: &mut Writer,
     ) {
-        let attrs = [
-            ("id".into(), value.id()),
-            ("class".into(), "footnote-item".into()),
-        ];
-
-        write_html_open(output, "li", &attrs);
+        output.write_str("<li id=\"fn");
+        output.write_u64(value.number as u64);
+        output.write_str("\" class=\"footnote-item\">");
         context.render_children(node.id(), output);
         write_html_close(output, "li");
         context.cr(output);
@@ -823,20 +792,17 @@ impl NodeRenderer<FootnoteBackref> for FootnoteBackrefRenderer {
         _context: &mut RenderContext<'_>,
         output: &mut Writer,
     ) {
-        write_html_text(output, " ");
-        let href = ("href".into(), value.href());
-        let class = ("class".into(), "footnote-backref".into());
+        output.write_str(" <a href=\"#");
+        write_ref_id(output, value.number, value.sub_id);
+        output.write_str("\" class=\"footnote-backref\"");
         if let Some(label) = &self.0.backref_aria_label {
-            write_html_open(
-                output,
-                "a",
-                &[href, class, ("aria-label".into(), label.clone())],
-            );
-        } else {
-            write_html_open(output, "a", &[href, class]);
+            output.write_str(" aria-label=\"");
+            output.write_escaped_html(label);
+            output.write_char('"');
         }
+        output.write_char('>');
         if let Some(text) = &self.0.backref_text {
-            write_html_text(output, text);
+            output.write_escaped_html(text);
         } else {
             output.write_str("&#8617;");
         }

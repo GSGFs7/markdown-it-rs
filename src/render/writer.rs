@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::write_escaped_html_to;
+use super::{U64Buf, write_escaped_html_to};
 
 /// Output buffer supplied to [`NodeRenderer`](super::NodeRenderer) implementations.
 ///
@@ -65,6 +65,13 @@ impl Writer {
     #[inline]
     pub(crate) fn write_escaped_html(&mut self, value: &str) {
         write_escaped_html_to(value, &mut self.output);
+    }
+
+    /// Append a decimal unsigned integer without heap allocation.
+    #[inline]
+    pub(crate) fn write_u64(&mut self, value: u64) {
+        let mut buf = U64Buf::new();
+        self.output.push_str(buf.format(value));
     }
 
     /// Append formatted output.

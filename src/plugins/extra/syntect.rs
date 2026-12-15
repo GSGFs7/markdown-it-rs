@@ -66,22 +66,26 @@ pub struct SyntectSnippet {
 }
 
 impl SyntectSnippet {
-    fn code_attrs(&self, lang_prefix: Option<&str>) -> Vec<(String, String)> {
+    fn write_code_open(&self, lang_prefix: Option<&str>, output: &mut Writer) {
         let lang_prefix = lang_prefix.unwrap_or(DEFAULT_LANG_PREFIX);
-        let mut classes = Vec::new();
-        if let Some(class) = &self.code_class {
-            classes.push(class.clone());
+        let language = self.language.as_deref().filter(|lang| !lang.is_empty());
+        if self.code_class.is_none() && language.is_none() {
+            output.write_str("<code>");
+            return;
         }
-        if let Some(language) = &self.language {
-            if !language.is_empty() {
-                classes.push(format!("{lang_prefix}{language}"));
+
+        output.write_str("<code class=\"");
+        if let Some(class) = &self.code_class {
+            output.write_escaped_html(class);
+            if language.is_some() {
+                output.write_char(' ');
             }
         }
-        if classes.is_empty() {
-            Vec::new()
-        } else {
-            vec![("class".into(), classes.join(" "))]
+        if let Some(language) = language {
+            output.write_escaped_html(lang_prefix);
+            output.write_escaped_html(language);
         }
+        output.write_str("\">");
     }
 }
 
@@ -96,11 +100,7 @@ impl NodeRenderer<SyntectSnippet> for SyntectHtmlRenderer {
         output: &mut Writer,
     ) {
         write_html_open(output, "pre", &[]);
-        write_html_open(
-            output,
-            "code",
-            &value.code_attrs(context.options().lang_prefix.as_deref()),
-        );
+        value.write_code_open(context.options().lang_prefix.as_deref(), output);
         output.write_str(&value.html);
         write_html_close(output, "code");
         write_html_close(output, "pre");

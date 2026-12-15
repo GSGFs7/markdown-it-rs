@@ -10,10 +10,9 @@ use crate::parser::block::{BlockRule, BlockState};
 use crate::render::{
     NodeRenderer,
     RenderContext,
-    write_html_attrs_with,
     write_html_close,
     write_html_open,
-    write_html_text,
+    write_html_open_with,
 };
 
 pub(crate) const DEFAULT_LANG_PREFIX: &str = "language-";
@@ -92,7 +91,7 @@ impl NodeRenderer<CodeFence> for CodeFenceRenderer {
             }
         }
 
-        write_html_text(output, &fence.content);
+        output.write_escaped_html(&fence.content);
         write_html_close(output, "code");
         write_html_close(output, "pre");
         context.cr(output);
@@ -110,9 +109,8 @@ fn render_code_fence_open_with_attrs(
     let mut class_value = String::with_capacity(lang_prefix.len() + lang_name.len());
     class_value.push_str(lang_prefix);
     class_value.push_str(lang_name);
-    output.write_str("<pre><code");
-    write_html_attrs_with(output, attrs, &[("class", &class_value)]);
-    output.write_char('>');
+    output.write_str("<pre>");
+    write_html_open_with(output, "code", attrs, [("class", class_value.as_str())]);
 }
 
 struct CodeFenceTextRenderer;

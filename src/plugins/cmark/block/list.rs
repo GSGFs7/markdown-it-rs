@@ -15,9 +15,10 @@ use crate::render::{
     NodeRenderer,
     PlainTextBlockRenderer,
     RenderContext,
-    write_html_attrs_with,
+    U64Buf,
     write_html_close,
     write_html_open,
+    write_html_open_with,
 };
 
 #[derive(Debug)]
@@ -41,38 +42,16 @@ impl NodeRenderer<OrderedList> for OrderedListRenderer {
             return;
         }
 
-        let mut buf = [0u8; 10];
-        let start_str = format_u32_stack(list.start, &mut buf);
+        let mut buf = U64Buf::new();
+        let start_str = buf.format(u64::from(list.start));
         context.cr(output);
-        let attrs = node.attrs();
-        if attrs.is_empty() {
-            output.write_str("<ol start=\"");
-            output.write_str(start_str);
-            output.write_str("\">");
-        } else {
-            output.write_str("<ol");
-            write_html_attrs_with(output, attrs, &[("start", start_str)]);
-            output.write_char('>');
-        }
+        write_html_open_with(output, "ol", node.attrs(), [("start", start_str)]);
         context.cr(output);
         context.render_children(node.id(), output);
         context.cr(output);
         write_html_close(output, "ol");
         context.cr(output);
     }
-}
-
-fn format_u32_stack(mut value: u32, buf: &mut [u8; 10]) -> &str {
-    let mut pos = buf.len();
-    loop {
-        pos -= 1;
-        buf[pos] = b'0' + (value % 10) as u8;
-        value /= 10;
-        if value == 0 {
-            break;
-        }
-    }
-    std::str::from_utf8(&buf[pos..]).expect("ASCII decimal digits are valid UTF-8")
 }
 
 #[derive(Debug)]

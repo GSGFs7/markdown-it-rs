@@ -50,43 +50,47 @@ fn render_html_link(
         output.write_str("\">");
     } else {
         let extra = [("href", url), ("title", title.unwrap_or_default())];
-        output.write_str("<a");
-        write_html_attrs_with(
+        write_html_open_with(
             output,
+            "a",
             node.attrs(),
-            &extra[..1 + usize::from(title.is_some())],
+            extra[..1 + usize::from(title.is_some())].iter().copied(),
         );
-        output.write_char('>');
     }
     context.render_children(node.id(), output);
     write_html_close(output, "a");
-}
-
-fn write_html_attrs(output: &mut Writer, attrs: &[HtmlAttribute]) {
-    write_html_attrs_with(output, attrs, &[]);
 }
 
 /// Write attributes, merging same-named `class`/`style` values and keeping every
 /// other duplicate as its own attribute.
 ///
 /// Values in `extra` are appended after `attrs` without cloning either list.
-pub(crate) fn write_html_attrs_with(
-    output: &mut Writer,
-    attrs: &[HtmlAttribute],
-    extra: &[(&str, &str)],
-) {
+fn write_html_attrs<'a, I>(output: &mut Writer, attrs: &'a [HtmlAttribute], extra: I)
+where
+    I: IntoIterator<Item = (&'a str, &'a str)>,
+    I::IntoIter: Clone,
+{
     /// Below this many attributes a linear scan beats building a map.
     const LINEAR_SCAN_LIMIT: usize = 8;
 
-    let count = attrs.len() + extra.len();
+    let extra = extra.into_iter();
+    let exact_extra = match extra.size_hint() {
+        (lo, Some(hi)) if lo == hi => Some(lo),
+        _ => None,
+    };
+    let attrs_len = attrs.len();
+    let attrs = attrs
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .chain(extra);
+    let count = match exact_extra {
+        Some(extra_len) => attrs_len + extra_len,
+        None => attrs.clone().take(LINEAR_SCAN_LIMIT + 1).count(),
+    };
     if count == 0 {
         return;
     }
 
-    let attrs = attrs
-        .iter()
-        .map(|(name, value)| (name.as_str(), value.as_str()))
-        .chain(extra.iter().copied());
     if count <= LINEAR_SCAN_LIMIT {
         // O(n^2), but with no allocation and a tiny `n`.
         for (index, (name, _)) in attrs.clone().enumerate() {
@@ -111,7 +115,11 @@ pub(crate) fn write_html_attrs_with(
 
     // Large lists: group by name in one pass, remembering first-seen order.
     let mut values = HashMap::<&str, Vec<&str>>::new();
-    let mut order = Vec::with_capacity(count);
+    let mut order = Vec::with_capacity(if exact_extra.is_some() {
+        count
+    } else {
+        attrs.size_hint().0
+    });
     for (name, value) in attrs {
         values
             .entry(name)
@@ -163,17 +171,78 @@ pub(crate) fn write_html_open(output: &mut Writer, tag: &str, attrs: &[HtmlAttri
         output.write_str(tag);
         output.write_char('>');
     } else {
-        write_html_open_with_attrs(output, tag, attrs);
+        write_html_open_with_slow(output, tag, attrs, std::iter::empty());
     }
+}
+
+/// Write an opening HTML tag with `attrs` followed by `extra`.
+///
+/// Fast-paths the common case of a single extra attribute with empty `attrs`.
+#[inline]
+pub(crate) fn write_html_open_with<'a, I>(
+    output: &mut Writer,
+    tag: &str,
+    attrs: &'a [HtmlAttribute],
+    extra: I,
+) where
+    I: IntoIterator<Item = (&'a str, &'a str)>,
+    I::IntoIter: Clone,
+{
+    let mut extra = extra.into_iter();
+    if attrs.is_empty()
+        && extra.size_hint() == (1, Some(1))
+        && let Some((name, value)) = extra.next()
+    {
+        output.write_char('<');
+        output.write_str(tag);
+        output.write_char(' ');
+        output.write_escaped_html(name);
+        output.write_str("=\"");
+        output.write_escaped_html(value);
+        output.write_str("\">");
+        return;
+    }
+    write_html_open_with_slow(output, tag, attrs, extra);
 }
 
 #[cold]
 #[inline(never)]
-fn write_html_open_with_attrs(output: &mut Writer, tag: &str, attrs: &[HtmlAttribute]) {
+fn write_html_open_with_slow<'a, I>(
+    output: &mut Writer,
+    tag: &str,
+    attrs: &'a [HtmlAttribute],
+    extra: I,
+) where
+    I: Iterator<Item = (&'a str, &'a str)> + Clone,
+{
     output.write_char('<');
     output.write_str(tag);
-    write_html_attrs(output, attrs);
+    write_html_attrs(output, attrs, extra);
     output.write_char('>');
+}
+
+/// Stack buffer for formatting an unsigned integer without heap allocation.
+pub(crate) struct U64Buf([u8; 20]);
+
+impl U64Buf {
+    #[inline]
+    pub(crate) fn new() -> Self {
+        Self([0u8; 20])
+    }
+
+    #[inline]
+    pub(crate) fn format(&mut self, mut value: u64) -> &str {
+        let mut pos = self.0.len();
+        loop {
+            pos -= 1;
+            self.0[pos] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
+        std::str::from_utf8(&self.0[pos..]).expect("ASCII decimal digits are valid UTF-8")
+    }
 }
 
 #[inline]
@@ -198,30 +267,53 @@ pub(crate) fn write_html_self_close(
         }
         output.write_char('>');
     } else {
-        write_html_self_close_with_attrs(output, tag, attrs, xhtml);
+        write_html_self_close_with_slow(output, tag, attrs, std::iter::empty(), xhtml);
+    }
+}
+
+/// Write a self-closing HTML tag with `attrs` followed by `extra`.
+#[inline]
+pub(crate) fn write_html_self_close_with<'a, I>(
+    output: &mut Writer,
+    tag: &str,
+    attrs: &'a [HtmlAttribute],
+    extra: I,
+    xhtml: bool,
+) where
+    I: IntoIterator<Item = (&'a str, &'a str)>,
+    I::IntoIter: Clone,
+{
+    let extra = extra.into_iter();
+    if attrs.is_empty() && extra.size_hint() == (0, Some(0)) {
+        output.write_char('<');
+        output.write_str(tag);
+        if xhtml {
+            output.write_str(" /");
+        }
+        output.write_char('>');
+    } else {
+        write_html_self_close_with_slow(output, tag, attrs, extra, xhtml);
     }
 }
 
 #[cold]
 #[inline(never)]
-fn write_html_self_close_with_attrs(
+fn write_html_self_close_with_slow<'a, I>(
     output: &mut Writer,
     tag: &str,
-    attrs: &[HtmlAttribute],
+    attrs: &'a [HtmlAttribute],
+    extra: I,
     xhtml: bool,
-) {
+) where
+    I: Iterator<Item = (&'a str, &'a str)> + Clone,
+{
     output.write_char('<');
     output.write_str(tag);
-    write_html_attrs(output, attrs);
+    write_html_attrs(output, attrs, extra);
     if xhtml {
         output.write_str(" /");
     }
     output.write_char('>');
-}
-
-#[inline]
-pub(crate) fn write_html_text(output: &mut Writer, value: &str) {
-    output.write_escaped_html(value);
 }
 
 /// Escape `" < > &` with corresponding HTML entities.
@@ -309,7 +401,7 @@ mod tests {
             ("id".into(), "two".into()),
         ];
         let mut output = Writer::new();
-        write_html_attrs(&mut output, &small);
+        write_html_attrs(&mut output, &small, []);
         assert_eq!(
             output.finish(),
             " class=\"first second\" id=\"one\" id=\"two\" style=\"color:&lt;red&gt;;display:block\" title=\"&lt;&amp;&gt;\""
@@ -318,7 +410,7 @@ mod tests {
         let mut large = small;
         large.extend([("data-a".into(), "a".into()), ("data-b".into(), "b".into())]);
         let mut output = Writer::new();
-        write_html_attrs(&mut output, &large);
+        write_html_attrs(&mut output, &large, []);
         assert_eq!(
             output.finish(),
             " class=\"first second\" id=\"one\" id=\"two\" style=\"color:&lt;red&gt;;display:block\" title=\"&lt;&amp;&gt;\" data-a=\"a\" data-b=\"b\""

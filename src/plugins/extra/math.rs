@@ -21,14 +21,7 @@ use crate::MarkdownIt;
 use crate::document::{Node, NodeId, NodeValue};
 use crate::parser::block::{BlockRule, BlockState};
 use crate::parser::inline::{InlineRule, InlineState};
-use crate::render::{
-    NodeRenderer,
-    RenderContext,
-    Writer,
-    write_html_close,
-    write_html_open,
-    write_html_text,
-};
+use crate::render::{NodeRenderer, RenderContext, Writer, write_html_close, write_html_open_with};
 
 /// Register inline (`$...$`) and block (`$$`) math rules and renderers.
 pub fn add(md: &mut MarkdownIt) {
@@ -328,7 +321,7 @@ struct MathRenderer {
 impl MathRenderer {
     fn write_tex_html(&self, tex: &str, output: &mut Writer) {
         #[cfg(not(feature = "katex"))]
-        write_html_text(output, tex);
+        output.write_escaped_html(tex);
         #[cfg(feature = "katex")]
         {
             static KATEX_CONTEXT: std::sync::LazyLock<katex::KatexContext> =
@@ -336,7 +329,7 @@ impl MathRenderer {
             let setting = katex::Settings::builder().display_mode(self.block).build();
             match katex::render_to_string(&KATEX_CONTEXT, tex, &setting) {
                 Ok(html) => output.write_str(&html),
-                Err(_) => write_html_text(output, tex),
+                Err(_) => output.write_escaped_html(tex),
             }
         }
     }
@@ -355,9 +348,7 @@ impl<T: NodeValue + AsRef<str>> NodeRenderer<T> for MathRenderer {
             } else {
                 ("span", "math-inline")
             };
-            let mut attrs = node.attrs().clone();
-            attrs.push(("class".into(), class.into()));
-            write_html_open(output, tag, &attrs);
+            write_html_open_with(output, tag, node.attrs(), [("class", class)]);
             self.write_tex_html(value.as_ref(), output);
             write_html_close(output, tag);
         }
