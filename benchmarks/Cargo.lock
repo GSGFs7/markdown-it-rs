@@ -782,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "markdown-it-rs"
-version = "0.7.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "downcast-rs 2.0.2",
  "entities",
@@ -805,7 +805,7 @@ version = "0.1.0"
 
 [[package]]
 name = "markdown-it-rs-url"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "mdurl"
