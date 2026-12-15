@@ -285,11 +285,23 @@ fn tokenize_nested_range_with_prefix_handles_hanging_indent_and_validation() {
         state
             .line_offsets
             .iter()
-            .map(|o| (o.content_start(), o.first_nonspace(), o.indent_nonspace))
+            .map(|o| (
+                o.content_start(),
+                o.first_nonspace(),
+                o.indent_nonspace,
+                o.inline_content_indent(),
+                o.tab_offset(),
+            ))
             .collect::<Vec<_>>(),
         before
             .iter()
-            .map(|o| (o.content_start(), o.first_nonspace(), o.indent_nonspace))
+            .map(|o| (
+                o.content_start(),
+                o.first_nonspace(),
+                o.indent_nonspace,
+                o.inline_content_indent(),
+                o.tab_offset(),
+            ))
             .collect::<Vec<_>>()
     );
 
@@ -329,6 +341,88 @@ fn tokenize_nested_range_with_prefix_handles_hanging_indent_and_validation() {
             .unwrap()
             .content,
         "  x"
+    );
+
+    // Zero, multi-line, and late-failing prefix edits restore offsets cleanly.
+    let source = "| a\n| b\n| c";
+    let mut doc = Document::new(Root::new());
+    let mut state = BlockState::new(source, &md, rules, &mut doc);
+    let parent = state.parent_node();
+    // Seed non-zero tab offsets so restoration is checked for all packed fields.
+    for (index, offsets) in state.line_offsets.iter_mut().enumerate() {
+        offsets.set_tab_offset((index + 1) as i32);
+    }
+    let snapshot = |state: &BlockState<'_>| {
+        state
+            .line_offsets
+            .iter()
+            .map(|o| {
+                (
+                    o.content_start(),
+                    o.first_nonspace(),
+                    o.indent_nonspace,
+                    o.inline_content_indent(),
+                    o.tab_offset(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let original = snapshot(&state);
+
+    // 0 lines stripped
+    assert_eq!(
+        state.tokenize_nested_range_with_prefix(parent, 0..3, 0, |_, _| None),
+        Some(NestedBlockStop::Completed)
+    );
+    assert_eq!(snapshot(&state), original);
+
+    // Failure on a later line leaves all earlier offsets untouched.
+    assert_eq!(
+        state.tokenize_nested_range_with_prefix(parent, 0..3, 0, |line, _| {
+            Some(if line == 2 { 99 } else { 2 })
+        }),
+        None
+    );
+    assert_eq!(snapshot(&state), original);
+
+    // Multi-line prefix stripping (Many path) restores all offsets on exit.
+    let multi_parent = state.document.create_node(Root::new());
+    assert_eq!(
+        state.tokenize_nested_range_with_prefix(multi_parent, 0..3, 0, |_, text| {
+            text.starts_with("| ").then_some(2)
+        }),
+        Some(NestedBlockStop::Completed)
+    );
+    assert_eq!(snapshot(&state), original);
+    let para = state.document.children(multi_parent)[0];
+    let pending = state.document.children(para)[0];
+    assert_eq!(
+        state
+            .document
+            .value::<crate::parser::pipeline::PendingInline>(pending)
+            .unwrap()
+            .content,
+        "a\nb\nc"
+    );
+
+    // Non-zero indent multi-line stripping restores content_indent as well.
+    let indented_parent = state.document.create_node(Root::new());
+    assert_eq!(
+        state.tokenize_nested_range_with_prefix(indented_parent, 0..3, 4, |_, text| {
+            text.starts_with("| ").then_some(2)
+        }),
+        Some(NestedBlockStop::Completed)
+    );
+    assert_eq!(snapshot(&state), original);
+    let para = state.document.children(indented_parent)[0];
+    let pending = state.document.children(para)[0];
+    assert_eq!(
+        state
+            .document
+            .value::<crate::parser::pipeline::PendingInline>(pending)
+            .unwrap()
+            .content,
+        "a\nb\nc"
     );
 }
 
