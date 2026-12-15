@@ -209,6 +209,24 @@ impl ListScanner {
     }
 
     fn mark_tight_paragraphs(document: &mut Document, item: NodeId) {
+        let children = document.children(item);
+        if children.len() == 1 {
+            let only = children[0];
+            if document.node(only).is::<Paragraph>() {
+                let _ = document.take_children_inline(item);
+                let inner = document.take_children_inline(only);
+                document.discard_node(only);
+                document.attach_children(item, inner);
+            }
+            return;
+        }
+        if !children
+            .iter()
+            .any(|&child| document.node(child).is::<Paragraph>())
+        {
+            return;
+        }
+
         document.rewrite_children(item, |document, nodes| {
             let mut index = 0;
             let mut after_paragraph = false;
@@ -216,9 +234,9 @@ impl ListScanner {
                 let node = nodes[index];
                 let block = document.node(node);
                 if block.is::<Paragraph>() {
-                    let children = document.take_children(node);
+                    let children = document.take_children_inline(node);
                     let count = children.len();
-                    nodes.splice(index..index + 1, children);
+                    nodes.splice(index..index + 1, children.as_slice().iter().copied());
                     document.discard_node(node);
                     after_paragraph = true;
                     index += count;
@@ -536,8 +554,9 @@ impl BlockRule for ListScanner {
 
         // mark paragraphs tight if needed
         if tight {
-            let items = state.document.children(state.node).to_vec();
-            for child in items {
+            let item_count = state.document.children(state.node).len();
+            for index in 0..item_count {
+                let child = state.document.children(state.node)[index];
                 debug_assert!(state.document.node(child).is::<ListItem>());
                 Self::mark_tight_paragraphs(state.document, child);
             }

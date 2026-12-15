@@ -307,9 +307,17 @@ impl Document {
     /// # Panics
     ///
     /// Panics if `parent` is invalid or stale.
+    #[track_caller]
     pub fn take_children(&mut self, parent: NodeId) -> Vec<NodeId> {
-        let children = std::mem::take(&mut self.node_mut_untracked(parent).children).into_vec();
-        for &child in &children {
+        self.take_children_inline(parent).into_vec()
+    }
+
+    /// Detach all children of `parent` without converting inline 0/1 storage
+    /// to a heap `Vec`.
+    #[track_caller]
+    pub(crate) fn take_children_inline(&mut self, parent: NodeId) -> NodeChildren {
+        let children = std::mem::take(&mut self.node_mut_untracked(parent).children);
+        for &child in children.as_slice() {
             self.node_mut_untracked(child).parent = None;
         }
         children

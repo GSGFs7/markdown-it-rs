@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::MarkdownIt;
 use crate::common::extset::RootExtSet;
-use crate::document::{Document, Node, NodeId};
+use crate::document::{Document, Node, NodeChildren, NodeId};
 use crate::parser::block::{BlockRule, BlockState};
 use crate::parser::core::{CoreRule, CoreState};
 use crate::parser::inline::{InlineRule, InlineState, LinkContext};
@@ -595,7 +595,7 @@ struct FootnoteFinalizeRule;
 
 impl FootnoteFinalizeRule {
     /// Collect definitions in postorder so nested inline footnotes remain discoverable.
-    fn collect(document: &mut Document, env: &FootnoteEnv) -> Vec<Option<Vec<NodeId>>> {
+    fn collect(document: &mut Document, env: &FootnoteEnv) -> Vec<Option<NodeChildren>> {
         let mut definitions = Vec::new();
         document.walk_postorder(document.root(), |node| {
             if node.is::<FootnoteDefinition>() {
@@ -603,7 +603,8 @@ impl FootnoteFinalizeRule {
             }
         });
 
-        let mut collected = vec![None; env.ref_counts.len()];
+        let mut collected = Vec::new();
+        collected.resize_with(env.ref_counts.len(), || None);
         for id in definitions {
             let definition = document
                 .node(id)
@@ -616,15 +617,20 @@ impl FootnoteFinalizeRule {
             if let Some(index) = index {
                 let slot = &mut collected[index];
                 if slot.is_none() {
-                    *slot = Some(document.take_children(id));
+                    *slot = Some(document.take_children_inline(id));
                 }
             }
 
             // Detach all sibling definitions at once. Each stays alive until its turn.
             if let Some(parent) = document.parent(id) {
-                let mut children = document.take_children(parent);
-                children.retain(|&child| !document.node(child).is::<FootnoteDefinition>());
-                document.attach_children(parent, children);
+                if document.children(parent).len() == 1 {
+                    debug_assert_eq!(document.children(parent)[0], id);
+                    let _ = document.take_children_inline(parent);
+                } else {
+                    let mut children = document.take_children(parent);
+                    children.retain(|&child| !document.node(child).is::<FootnoteDefinition>());
+                    document.attach_children(parent, children);
+                }
             }
             document.discard_node(id);
         }
