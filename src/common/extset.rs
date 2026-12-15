@@ -4,7 +4,7 @@
 //!
 
 use std::collections::HashMap;
-use std::fmt::Debug;
+use std::fmt::{self, Debug};
 use std::hash::BuildHasherDefault;
 
 use downcast_rs::{Downcast, impl_downcast};
@@ -19,32 +19,146 @@ pub trait Extension: Debug + Downcast + Send + Sync {}
 impl<T: Debug + Downcast + Send + Sync> Extension for T {}
 impl_downcast!(Extension);
 
+type Entry = (TypeKey, Box<dyn Extension>);
 type ExtMap = HashMap<TypeKey, Box<dyn Extension>, BuildHasherDefault<TypeIdHasher>>;
 
+/// Type-erased storage backing every `*ExtSet` wrapper.
+///
+/// Keeping storage operations non-generic avoids monomorphizing state transitions
+/// for every extension type `T` while preserving thin `#[inline]` downcast wrappers.
+trait ExtStorage: Default {
+    fn is_empty(&self) -> bool;
+    fn len(&self) -> usize;
+    fn clear(&mut self);
+    fn contains_key(&self, key: TypeKey) -> bool;
+    fn get_raw(&self, key: TypeKey) -> Option<&dyn Extension>;
+    fn get_raw_mut(&mut self, key: TypeKey) -> Option<&mut dyn Extension>;
+    fn get_or_insert_raw_with(
+        &mut self,
+        key: TypeKey,
+        make: impl FnOnce() -> Box<dyn Extension>,
+    ) -> &mut dyn Extension;
+    fn insert_raw(&mut self, key: TypeKey, value: Box<dyn Extension>)
+    -> Option<Box<dyn Extension>>;
+    fn remove_raw(&mut self, key: TypeKey) -> Option<Box<dyn Extension>>;
+    fn fmt_map(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result;
+}
+
+impl ExtStorage for ExtMap {
+    #[inline]
+    fn is_empty(&self) -> bool {
+        HashMap::is_empty(self)
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        HashMap::len(self)
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        HashMap::clear(self);
+    }
+
+    #[inline]
+    fn contains_key(&self, key: TypeKey) -> bool {
+        HashMap::contains_key(self, &key)
+    }
+
+    #[inline]
+    fn get_raw(&self, key: TypeKey) -> Option<&dyn Extension> {
+        HashMap::get(self, &key).map(Box::as_ref)
+    }
+
+    #[inline]
+    fn get_raw_mut(&mut self, key: TypeKey) -> Option<&mut dyn Extension> {
+        HashMap::get_mut(self, &key).map(Box::as_mut)
+    }
+
+    #[inline]
+    fn get_or_insert_raw_with(
+        &mut self,
+        key: TypeKey,
+        make: impl FnOnce() -> Box<dyn Extension>,
+    ) -> &mut dyn Extension {
+        self.entry(key).or_insert_with(make).as_mut()
+    }
+
+    #[inline]
+    fn insert_raw(
+        &mut self,
+        key: TypeKey,
+        value: Box<dyn Extension>,
+    ) -> Option<Box<dyn Extension>> {
+        HashMap::insert(self, key, value)
+    }
+
+    #[inline]
+    fn remove_raw(&mut self, key: TypeKey) -> Option<Box<dyn Extension>> {
+        HashMap::remove(self, &key)
+    }
+
+    fn fmt_map(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_map().entries(self.iter()).finish()
+    }
+}
+
 /// Session extension storage (`InlineRootExtSet`): sessions hold <= 2 entries
-/// across measured corpora and live off-arena, so inlining 2 entries avoids
+/// across measured corpora and live off-arena, so inlining 2 packed slots avoids
 /// per-session `HashMap` allocations without growing `Node`.
-#[derive(Default)]
+///
+/// Invariant for `Inline([s0, s1])`: entries are packed from the front, so
+/// `s0.is_none()` implies `s1.is_none()`.
 enum SessionExtStorage {
-    #[default]
-    Empty,
-    One(TypeKey, Box<dyn Extension>),
-    Two([(TypeKey, Box<dyn Extension>); 2]),
+    Inline([Option<Entry>; 2]),
     Map(Box<ExtMap>),
 }
 
+impl Default for SessionExtStorage {
+    #[inline]
+    fn default() -> Self {
+        Self::Inline([None, None])
+    }
+}
+
 impl SessionExtStorage {
+    #[cold]
+    #[inline(never)]
+    fn promote_and_insert(
+        &mut self,
+        key: TypeKey,
+        value: Box<dyn Extension>,
+    ) -> &mut dyn Extension {
+        let mut map = Box::new(ExtMap::with_capacity_and_hasher(3, Default::default()));
+        if let Self::Inline(slots) = std::mem::take(self) {
+            for (k, v) in slots.into_iter().flatten() {
+                map.insert(k, v);
+            }
+        }
+        map.insert(key, value);
+        *self = Self::Map(map);
+        match self {
+            Self::Map(map) => map.get_mut(&key).unwrap().as_mut(),
+            Self::Inline(_) => unreachable!(),
+        }
+    }
+}
+
+impl ExtStorage for SessionExtStorage {
     #[inline]
     fn is_empty(&self) -> bool {
-        self.len() == 0
+        match self {
+            Self::Inline([slot0, _]) => slot0.is_none(),
+            Self::Map(map) => map.is_empty(),
+        }
     }
 
     #[inline]
     fn len(&self) -> usize {
         match self {
-            Self::Empty => 0,
-            Self::One(..) => 1,
-            Self::Two(_) => 2,
+            Self::Inline([None, _]) => 0,
+            Self::Inline([Some(_), None]) => 1,
+            Self::Inline([Some(_), Some(_)]) => 2,
             Self::Map(map) => map.len(),
         }
     }
@@ -52,198 +166,121 @@ impl SessionExtStorage {
     #[inline]
     fn clear(&mut self) {
         match self {
-            Self::Empty => {}
-            Self::One(..) | Self::Two(_) => *self = Self::Empty,
+            Self::Inline(slots) => *slots = [None, None],
             Self::Map(map) => map.clear(),
         }
     }
 
     #[inline]
-    fn contains<T: Extension>(&self) -> bool {
-        let key = TypeKey::of::<T>();
+    fn contains_key(&self, key: TypeKey) -> bool {
         match self {
-            Self::Empty => false,
-            Self::One(k, _) => *k == key,
-            Self::Two([e0, e1]) => e0.0 == key || e1.0 == key,
+            Self::Inline([Some((k0, _)), s1]) => {
+                *k0 == key || s1.as_ref().is_some_and(|(k1, _)| *k1 == key)
+            }
+            Self::Inline([None, _]) => false,
             Self::Map(map) => map.contains_key(&key),
         }
     }
 
     #[inline]
-    fn get<T: Extension>(&self) -> Option<&T> {
-        let key = TypeKey::of::<T>();
+    fn get_raw(&self, key: TypeKey) -> Option<&dyn Extension> {
         match self {
-            Self::Empty => None,
-            Self::One(k, v) => (*k == key).then(|| v.downcast_ref::<T>()).flatten(),
-            Self::Two([e0, e1]) => {
-                if e0.0 == key {
-                    e0.1.downcast_ref::<T>()
-                } else if e1.0 == key {
-                    e1.1.downcast_ref::<T>()
+            Self::Inline([Some((k0, v0)), s1]) => {
+                if *k0 == key {
+                    Some(v0.as_ref())
                 } else {
-                    None
+                    s1.as_ref()
+                        .filter(|(k1, _)| *k1 == key)
+                        .map(|(_, v1)| v1.as_ref())
                 }
             }
-            Self::Map(map) => map.get(&key)?.downcast_ref::<T>(),
+            Self::Inline([None, _]) => None,
+            Self::Map(map) => map.get(&key).map(Box::as_ref),
         }
     }
 
     #[inline]
-    fn get_mut<T: Extension>(&mut self) -> Option<&mut T> {
-        let key = TypeKey::of::<T>();
+    fn get_raw_mut(&mut self, key: TypeKey) -> Option<&mut dyn Extension> {
         match self {
-            Self::Empty => None,
-            Self::One(k, v) => (*k == key).then(|| v.downcast_mut::<T>()).flatten(),
-            Self::Two([e0, e1]) => {
-                if e0.0 == key {
-                    e0.1.downcast_mut::<T>()
-                } else if e1.0 == key {
-                    e1.1.downcast_mut::<T>()
+            Self::Inline([Some((k0, v0)), s1]) => {
+                if *k0 == key {
+                    Some(v0.as_mut())
+                } else {
+                    s1.as_mut()
+                        .filter(|(k1, _)| *k1 == key)
+                        .map(|(_, v1)| v1.as_mut())
+                }
+            }
+            Self::Inline([None, _]) => None,
+            Self::Map(map) => map.get_mut(&key).map(Box::as_mut),
+        }
+    }
+
+    fn get_or_insert_raw_with(
+        &mut self,
+        key: TypeKey,
+        make: impl FnOnce() -> Box<dyn Extension>,
+    ) -> &mut dyn Extension {
+        match self {
+            Self::Inline([Some((k0, v0)), _]) if *k0 == key => v0.as_mut(),
+            Self::Inline([_, Some((k1, v1))]) if *k1 == key => v1.as_mut(),
+            Self::Inline([slot @ None, _]) | Self::Inline([_, slot @ None]) => {
+                // Evaluate `make` before mutating `self` so panics leave existing entries intact.
+                let value = make();
+                slot.insert((key, value)).1.as_mut()
+            }
+            Self::Inline(_) => {
+                let value = make();
+                self.promote_and_insert(key, value)
+            }
+            Self::Map(map) => map.entry(key).or_insert_with(make).as_mut(),
+        }
+    }
+
+    fn insert_raw(
+        &mut self,
+        key: TypeKey,
+        value: Box<dyn Extension>,
+    ) -> Option<Box<dyn Extension>> {
+        match self {
+            Self::Inline([Some((k0, v0)), _]) if *k0 == key => Some(std::mem::replace(v0, value)),
+            Self::Inline([_, Some((k1, v1))]) if *k1 == key => Some(std::mem::replace(v1, value)),
+            Self::Inline([slot @ None, _]) | Self::Inline([_, slot @ None]) => {
+                *slot = Some((key, value));
+                None
+            }
+            Self::Inline(_) => {
+                self.promote_and_insert(key, value);
+                None
+            }
+            Self::Map(map) => map.insert(key, value),
+        }
+    }
+
+    fn remove_raw(&mut self, key: TypeKey) -> Option<Box<dyn Extension>> {
+        match self {
+            Self::Inline([s0, s1]) => {
+                if s0.as_ref().is_some_and(|(k, _)| *k == key) {
+                    let removed = s0.take().map(|(_, v)| v);
+                    *s0 = s1.take();
+                    removed
+                } else if s1.as_ref().is_some_and(|(k, _)| *k == key) {
+                    s1.take().map(|(_, v)| v)
                 } else {
                     None
                 }
             }
-            Self::Map(map) => map.get_mut(&key)?.downcast_mut::<T>(),
+            Self::Map(map) => map.remove(&key),
         }
     }
 
-    fn get_or_insert_with<T: Extension>(&mut self, f: impl FnOnce() -> T) -> &mut T {
-        let key = TypeKey::of::<T>();
-        match &*self {
-            Self::One(k, _) if *k == key => {
-                let Self::One(_, v) = self else {
-                    unreachable!()
-                };
-                return v.downcast_mut::<T>().unwrap();
-            }
-            Self::Two([e0, e1]) if e0.0 == key || e1.0 == key => {
-                let first = e0.0 == key;
-                let Self::Two([e0, e1]) = self else {
-                    unreachable!()
-                };
-                let target = if first { &mut e0.1 } else { &mut e1.1 };
-                return target.downcast_mut::<T>().unwrap();
-            }
-            Self::Map(_) => {
-                let Self::Map(map) = self else { unreachable!() };
-                let result = map.entry(key).or_insert_with(|| Box::new(f()));
-                return result.downcast_mut::<T>().unwrap();
-            }
-            _ => {}
-        }
-
-        // Evaluate `f` before mutating `self` so panics leave existing entries intact.
-        let value: Box<dyn Extension> = Box::new(f());
-        match std::mem::replace(self, Self::Empty) {
-            Self::Empty => {
-                *self = Self::One(key, value);
-                let Self::One(_, v) = self else {
-                    unreachable!()
-                };
-                v.downcast_mut::<T>().unwrap()
-            }
-            Self::One(k1, v1) => {
-                *self = Self::Two([(k1, v1), (key, value)]);
-                let Self::Two([_, e1]) = self else {
-                    unreachable!()
-                };
-                e1.1.downcast_mut::<T>().unwrap()
-            }
-            Self::Two([e0, e1]) => {
-                let mut map = Box::new(ExtMap::default());
-                map.reserve(3);
-                map.insert(e0.0, e0.1);
-                map.insert(e1.0, e1.1);
-                map.insert(key, value);
-                *self = Self::Map(map);
-                let Self::Map(map) = self else { unreachable!() };
-                map.get_mut(&key).unwrap().downcast_mut::<T>().unwrap()
-            }
-            Self::Map(_) => unreachable!(),
-        }
-    }
-
-    fn insert<T: Extension>(&mut self, value: T) -> Option<T> {
-        let key = TypeKey::of::<T>();
-        match self {
-            Self::One(k, v) if *k == key => {
-                let old = std::mem::replace(v, Box::new(value));
-                return Some(*old.downcast::<T>().unwrap());
-            }
-            Self::Two([e0, e1]) if e0.0 == key || e1.0 == key => {
-                let target = if e0.0 == key { &mut e0.1 } else { &mut e1.1 };
-                let old = std::mem::replace(target, Box::new(value));
-                return Some(*old.downcast::<T>().unwrap());
-            }
-            Self::Map(map) => {
-                let old = map.insert(key, Box::new(value))?;
-                return Some(*old.downcast::<T>().unwrap());
-            }
-            _ => {}
-        }
-
-        let boxed: Box<dyn Extension> = Box::new(value);
-        match std::mem::replace(self, Self::Empty) {
-            Self::Empty => {
-                *self = Self::One(key, boxed);
-            }
-            Self::One(k1, v1) => {
-                *self = Self::Two([(k1, v1), (key, boxed)]);
-            }
-            Self::Two([e0, e1]) => {
-                let mut map = Box::new(ExtMap::default());
-                map.reserve(3);
-                map.insert(e0.0, e0.1);
-                map.insert(e1.0, e1.1);
-                map.insert(key, boxed);
-                *self = Self::Map(map);
-            }
-            Self::Map(_) => unreachable!(),
-        }
-        None
-    }
-
-    fn remove<T: Extension>(&mut self) -> Option<T> {
-        let key = TypeKey::of::<T>();
-        match self {
-            Self::Empty => None,
-            Self::One(k, _) if *k == key => {
-                let Self::One(_, v) = std::mem::replace(self, Self::Empty) else {
-                    unreachable!()
-                };
-                Some(*v.downcast::<T>().unwrap())
-            }
-            Self::One(..) => None,
-            Self::Two([e0, e1]) if e0.0 == key || e1.0 == key => {
-                let Self::Two([e0, e1]) = std::mem::replace(self, Self::Empty) else {
-                    unreachable!()
-                };
-                if e0.0 == key {
-                    *self = Self::One(e1.0, e1.1);
-                    Some(*e0.1.downcast::<T>().unwrap())
-                } else {
-                    *self = Self::One(e0.0, e0.1);
-                    Some(*e1.1.downcast::<T>().unwrap())
-                }
-            }
-            Self::Two(_) => None,
-            Self::Map(map) => {
-                let old = map.remove(&key)?;
-                Some(*old.downcast::<T>().unwrap())
-            }
-        }
-    }
-
-    fn fmt_map(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt_map(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut m = f.debug_map();
         match self {
-            Self::Empty => {}
-            Self::One(k, v) => {
-                m.entry(k, v);
-            }
-            Self::Two([e0, e1]) => {
-                m.entry(&e0.0, &e0.1);
-                m.entry(&e1.0, &e1.1);
+            Self::Inline(slots) => {
+                for (k, v) in slots.iter().flatten() {
+                    m.entry(k, v);
+                }
             }
             Self::Map(map) => {
                 for (k, v) in map.iter() {
@@ -259,14 +296,35 @@ impl SessionExtStorage {
 /// no extensions (`max = 1` in measured corpora), so boxing shrinks `Node` by
 /// 24 B and avoids a `HashMap` table for single-entry nodes.
 enum NodeExtInner {
-    One(TypeKey, Box<dyn Extension>),
+    One(Entry),
     Map(ExtMap),
+}
+
+impl NodeExtInner {
+    #[cold]
+    #[inline(never)]
+    fn promote_and_insert(
+        &mut self,
+        key: TypeKey,
+        value: Box<dyn Extension>,
+    ) -> &mut dyn Extension {
+        let mut map = ExtMap::with_capacity_and_hasher(2, Default::default());
+        if let Self::One((k1, v1)) = std::mem::replace(self, Self::Map(ExtMap::default())) {
+            map.insert(k1, v1);
+        }
+        map.insert(key, value);
+        *self = Self::Map(map);
+        match self {
+            Self::Map(map) => map.get_mut(&key).unwrap().as_mut(),
+            Self::One(_) => unreachable!(),
+        }
+    }
 }
 
 #[derive(Default)]
 struct NodeExtSlimStorage(Option<Box<NodeExtInner>>);
 
-impl NodeExtSlimStorage {
+impl ExtStorage for NodeExtSlimStorage {
     #[inline]
     fn is_empty(&self) -> bool {
         self.len() == 0
@@ -276,7 +334,7 @@ impl NodeExtSlimStorage {
     fn len(&self) -> usize {
         match self.0.as_deref() {
             None => 0,
-            Some(NodeExtInner::One(..)) => 1,
+            Some(NodeExtInner::One(_)) => 1,
             Some(NodeExtInner::Map(map)) => map.len(),
         }
     }
@@ -285,156 +343,102 @@ impl NodeExtSlimStorage {
     fn clear(&mut self) {
         if let Some(inner) = self.0.as_deref_mut() {
             match inner {
-                NodeExtInner::One(..) => self.0 = None,
+                NodeExtInner::One(_) => self.0 = None,
                 NodeExtInner::Map(map) => map.clear(),
             }
         }
     }
 
     #[inline]
-    fn contains<T: Extension>(&self) -> bool {
-        let Some(inner) = self.0.as_deref() else {
-            return false;
-        };
-        let key = TypeKey::of::<T>();
-        match inner {
-            NodeExtInner::One(k, _) => *k == key,
-            NodeExtInner::Map(map) => map.contains_key(&key),
-        }
-    }
-
-    #[inline]
-    fn get<T: Extension>(&self) -> Option<&T> {
-        let inner = self.0.as_deref()?;
-        let key = TypeKey::of::<T>();
-        match inner {
-            NodeExtInner::One(k, v) => (*k == key).then(|| v.downcast_ref::<T>()).flatten(),
-            NodeExtInner::Map(map) => map.get(&key)?.downcast_ref::<T>(),
-        }
-    }
-
-    #[inline]
-    fn get_mut<T: Extension>(&mut self) -> Option<&mut T> {
-        let inner = self.0.as_deref_mut()?;
-        let key = TypeKey::of::<T>();
-        match inner {
-            NodeExtInner::One(k, v) => (*k == key).then(|| v.downcast_mut::<T>()).flatten(),
-            NodeExtInner::Map(map) => map.get_mut(&key)?.downcast_mut::<T>(),
-        }
-    }
-
-    fn get_or_insert_with<T: Extension>(&mut self, f: impl FnOnce() -> T) -> &mut T {
-        let key = TypeKey::of::<T>();
+    fn contains_key(&self, key: TypeKey) -> bool {
         match self.0.as_deref() {
-            Some(NodeExtInner::One(k, _)) if *k == key => {
-                let Some(NodeExtInner::One(_, v)) = self.0.as_deref_mut() else {
-                    unreachable!()
-                };
-                return v.downcast_mut::<T>().unwrap();
-            }
-            Some(NodeExtInner::Map(_)) => {
-                let Some(NodeExtInner::Map(map)) = self.0.as_deref_mut() else {
-                    unreachable!()
-                };
-                let result = map.entry(key).or_insert_with(|| Box::new(f()));
-                return result.downcast_mut::<T>().unwrap();
-            }
-            _ => {}
-        }
-
-        // Evaluate `f` before mutating `self` so panics leave existing entries intact.
-        let value: Box<dyn Extension> = Box::new(f());
-        match self.0.take() {
-            None => {
-                self.0 = Some(Box::new(NodeExtInner::One(key, value)));
-                let Some(NodeExtInner::One(_, v)) = self.0.as_deref_mut() else {
-                    unreachable!()
-                };
-                v.downcast_mut::<T>().unwrap()
-            }
-            Some(mut boxed) => {
-                match std::mem::replace(&mut *boxed, NodeExtInner::Map(ExtMap::default())) {
-                    NodeExtInner::One(k1, v1) => {
-                        let NodeExtInner::Map(map) = &mut *boxed else {
-                            unreachable!()
-                        };
-                        map.reserve(2);
-                        map.insert(k1, v1);
-                        map.insert(key, value);
-                        self.0 = Some(boxed);
-                        let Some(NodeExtInner::Map(map)) = self.0.as_deref_mut() else {
-                            unreachable!()
-                        };
-                        map.get_mut(&key).unwrap().downcast_mut::<T>().unwrap()
-                    }
-                    NodeExtInner::Map(_) => unreachable!(),
-                }
-            }
+            None => false,
+            Some(NodeExtInner::One((k, _))) => *k == key,
+            Some(NodeExtInner::Map(map)) => map.contains_key(&key),
         }
     }
 
-    fn insert<T: Extension>(&mut self, value: T) -> Option<T> {
-        let key = TypeKey::of::<T>();
-        match self.0.as_deref_mut() {
-            Some(NodeExtInner::One(k, v)) if *k == key => {
-                let old = std::mem::replace(v, Box::new(value));
-                return Some(*old.downcast::<T>().unwrap());
-            }
-            Some(NodeExtInner::Map(map)) => {
-                let old = map.insert(key, Box::new(value))?;
-                return Some(*old.downcast::<T>().unwrap());
-            }
-            _ => {}
+    #[inline]
+    fn get_raw(&self, key: TypeKey) -> Option<&dyn Extension> {
+        match self.0.as_deref()? {
+            NodeExtInner::One((k, v)) => (*k == key).then_some(v.as_ref()),
+            NodeExtInner::Map(map) => map.get(&key).map(Box::as_ref),
         }
-
-        let val: Box<dyn Extension> = Box::new(value);
-        match self.0.take() {
-            None => {
-                self.0 = Some(Box::new(NodeExtInner::One(key, val)));
-            }
-            Some(mut boxed) => {
-                match std::mem::replace(&mut *boxed, NodeExtInner::Map(ExtMap::default())) {
-                    NodeExtInner::One(k1, v1) => {
-                        let NodeExtInner::Map(map) = &mut *boxed else {
-                            unreachable!()
-                        };
-                        map.reserve(2);
-                        map.insert(k1, v1);
-                        map.insert(key, val);
-                        self.0 = Some(boxed);
-                    }
-                    NodeExtInner::Map(_) => unreachable!(),
-                }
-            }
-        }
-        None
     }
 
-    fn remove<T: Extension>(&mut self) -> Option<T> {
-        let key = TypeKey::of::<T>();
+    #[inline]
+    fn get_raw_mut(&mut self, key: TypeKey) -> Option<&mut dyn Extension> {
         match self.0.as_deref_mut()? {
-            NodeExtInner::One(k, _) if *k == key => {
-                let Some(boxed) = self.0.take() else {
-                    unreachable!()
-                };
-                let NodeExtInner::One(_, v) = *boxed else {
-                    unreachable!()
-                };
-                Some(*v.downcast::<T>().unwrap())
-            }
-            NodeExtInner::One(..) => None,
-            NodeExtInner::Map(map) => {
-                let old = map.remove(&key)?;
-                Some(*old.downcast::<T>().unwrap())
-            }
+            NodeExtInner::One((k, v)) => (*k == key).then_some(v.as_mut()),
+            NodeExtInner::Map(map) => map.get_mut(&key).map(Box::as_mut),
         }
     }
 
-    fn fmt_map(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn get_or_insert_raw_with(
+        &mut self,
+        key: TypeKey,
+        make: impl FnOnce() -> Box<dyn Extension>,
+    ) -> &mut dyn Extension {
+        match &mut self.0 {
+            slot @ None => {
+                // Evaluate `make` before mutating `self` so panics leave existing entries intact.
+                let value = make();
+                match slot
+                    .insert(Box::new(NodeExtInner::One((key, value))))
+                    .as_mut()
+                {
+                    NodeExtInner::One((_, v)) => v.as_mut(),
+                    NodeExtInner::Map(_) => unreachable!(),
+                }
+            }
+            Some(boxed) => match boxed.as_mut() {
+                NodeExtInner::One((k, v)) if *k == key => v.as_mut(),
+                inner @ NodeExtInner::One(_) => {
+                    let value = make();
+                    inner.promote_and_insert(key, value)
+                }
+                NodeExtInner::Map(map) => map.entry(key).or_insert_with(make).as_mut(),
+            },
+        }
+    }
+
+    fn insert_raw(
+        &mut self,
+        key: TypeKey,
+        value: Box<dyn Extension>,
+    ) -> Option<Box<dyn Extension>> {
+        match &mut self.0 {
+            slot @ None => {
+                *slot = Some(Box::new(NodeExtInner::One((key, value))));
+                None
+            }
+            Some(boxed) => match boxed.as_mut() {
+                NodeExtInner::One((k, v)) if *k == key => Some(std::mem::replace(v, value)),
+                inner @ NodeExtInner::One(_) => {
+                    inner.promote_and_insert(key, value);
+                    None
+                }
+                NodeExtInner::Map(map) => map.insert(key, value),
+            },
+        }
+    }
+
+    fn remove_raw(&mut self, key: TypeKey) -> Option<Box<dyn Extension>> {
+        match self.0.as_deref_mut()? {
+            NodeExtInner::One((k, _)) if *k == key => match *self.0.take()? {
+                NodeExtInner::One((_, v)) => Some(v),
+                NodeExtInner::Map(_) => None,
+            },
+            NodeExtInner::One(_) => None,
+            NodeExtInner::Map(map) => map.remove(&key),
+        }
+    }
+
+    fn fmt_map(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut m = f.debug_map();
         if let Some(inner) = self.0.as_deref() {
             match inner {
-                NodeExtInner::One(k, v) => {
+                NodeExtInner::One((k, v)) => {
                     m.entry(k, v);
                 }
                 NodeExtInner::Map(map) => {
@@ -448,18 +452,23 @@ impl NodeExtSlimStorage {
     }
 }
 
-macro_rules! custom_extension_set {
-    ($(#[$meta:meta])* $name: ident, $storage: ty) => {
+// see https://github.com/malobre/erased_set for inspiration and API
+// see https://lucumr.pocoo.org/2022/1/7/as-any-hack/ for additional impl details
+macro_rules! extension_set {
+    ($(#[$meta:meta])* $name:ident) => {
+        extension_set!($(#[$meta])* $name, crate::common::extset::ExtMap);
+    };
+    ($(#[$meta:meta])* $name:ident, $storage:ty) => {
         $(#[$meta])*
         #[derive(Default)]
         pub struct $name($storage);
 
-        impl Debug for $name {
+        impl std::fmt::Debug for $name {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 struct Entries<'a>(&'a $storage);
-                impl Debug for Entries<'_> {
+                impl std::fmt::Debug for Entries<'_> {
                     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                        self.0.fmt_map(f)
+                        crate::common::extset::ExtStorage::fmt_map(self.0, f)
                     }
                 }
                 f.debug_tuple(stringify!($name))
@@ -477,155 +486,99 @@ macro_rules! custom_extension_set {
 
             /// Return `true` if no extensions are stored.
             #[must_use]
+            #[inline]
             pub fn is_empty(&self) -> bool {
-                self.0.is_empty()
+                crate::common::extset::ExtStorage::is_empty(&self.0)
             }
 
             /// Return the number of stored extensions.
             #[must_use]
+            #[inline]
             pub fn len(&self) -> usize {
-                self.0.len()
+                crate::common::extset::ExtStorage::len(&self.0)
             }
 
             /// Remove all stored extensions.
+            #[inline]
             pub fn clear(&mut self) {
-                self.0.clear();
+                crate::common::extset::ExtStorage::clear(&mut self.0)
             }
 
             /// Return `true` if an extension of type `T` is present.
             #[must_use]
+            #[inline]
             pub fn contains<T: Extension>(&self) -> bool {
-                self.0.contains::<T>()
+                crate::common::extset::ExtStorage::contains_key(
+                    &self.0,
+                    crate::common::TypeKey::of::<T>(),
+                )
             }
 
             /// Borrow the stored extension of type `T`, if present.
             #[must_use]
+            #[inline]
             pub fn get<T: Extension>(&self) -> Option<&T> {
-                self.0.get::<T>()
+                crate::common::extset::ExtStorage::get_raw(
+                    &self.0,
+                    crate::common::TypeKey::of::<T>(),
+                )?
+                .downcast_ref::<T>()
             }
 
             /// Mutably borrow the stored extension of type `T`, if present.
             #[must_use]
+            #[inline]
             pub fn get_mut<T: Extension>(&mut self) -> Option<&mut T> {
-                self.0.get_mut::<T>()
+                crate::common::extset::ExtStorage::get_raw_mut(
+                    &mut self.0,
+                    crate::common::TypeKey::of::<T>(),
+                )?
+                .downcast_mut::<T>()
             }
 
             /// Borrow the extension of type `T`, inserting `value` if absent.
+            #[inline]
             pub fn get_or_insert<T: Extension>(&mut self, value: T) -> &mut T {
-                self.0.get_or_insert_with(|| value)
+                self.get_or_insert_with(|| value)
             }
 
             /// Borrow the extension of type `T`, inserting `f()` if absent.
+            #[inline]
             pub fn get_or_insert_with<T: Extension>(&mut self, f: impl FnOnce() -> T) -> &mut T {
-                self.0.get_or_insert_with(f)
+                crate::common::extset::ExtStorage::get_or_insert_raw_with(
+                    &mut self.0,
+                    crate::common::TypeKey::of::<T>(),
+                    || Box::new(f()),
+                )
+                .downcast_mut::<T>()
+                .unwrap()
             }
 
             /// Borrow the extension of type `T`, inserting `T::default()` if absent.
+            #[inline]
             pub fn get_or_insert_default<T: Extension + Default>(&mut self) -> &mut T {
-                self.0.get_or_insert_with(T::default)
+                self.get_or_insert_with(T::default)
             }
 
             /// Insert `value`, returning any previous extension of type `T`.
+            #[inline]
             pub fn insert<T: Extension>(&mut self, value: T) -> Option<T> {
-                self.0.insert(value)
+                let old = crate::common::extset::ExtStorage::insert_raw(
+                    &mut self.0,
+                    crate::common::TypeKey::of::<T>(),
+                    Box::new(value),
+                )?;
+                Some(*old.downcast::<T>().unwrap())
             }
 
             /// Remove and return the extension of type `T`, if present.
+            #[inline]
             pub fn remove<T: Extension>(&mut self) -> Option<T> {
-                self.0.remove::<T>()
-            }
-        }
-    };
-}
-
-// see https://github.com/malobre/erased_set for inspiration and API
-// see https://lucumr.pocoo.org/2022/1/7/as-any-hack/ for additional impl details
-macro_rules! extension_set {
-    ($(#[$meta:meta])* $name: ident) => {
-        $(#[$meta])*
-        #[derive(Debug, Default)]
-        pub struct $name(crate::common::extset::ExtMap);
-
-        impl $name {
-            /// Create an empty extension set.
-            #[must_use]
-            pub fn new() -> Self {
-                Self::default()
-            }
-
-            /// Return `true` if no extensions are stored.
-            #[must_use]
-            pub fn is_empty(&self) -> bool {
-                self.0.is_empty()
-            }
-
-            /// Return the number of stored extensions.
-            #[must_use]
-            pub fn len(&self) -> usize {
-                self.0.len()
-            }
-
-            /// Remove all stored extensions.
-            pub fn clear(&mut self) {
-                self.0.clear();
-            }
-
-            /// Return `true` if an extension of type `T` is present.
-            #[must_use]
-            pub fn contains<T: Extension>(&self) -> bool {
-                let key = crate::common::TypeKey::of::<T>();
-                self.0.contains_key(&key)
-            }
-
-            /// Borrow the stored extension of type `T`, if present.
-            #[must_use]
-            pub fn get<T: Extension>(&self) -> Option<&T> {
-                let key = crate::common::TypeKey::of::<T>();
-                let result = self.0.get(&key)?;
-                result.downcast_ref::<T>()
-            }
-
-            /// Mutably borrow the stored extension of type `T`, if present.
-            #[must_use]
-            pub fn get_mut<T: Extension>(&mut self) -> Option<&mut T> {
-                let key = crate::common::TypeKey::of::<T>();
-                let result = self.0.get_mut(&key)?;
-                result.downcast_mut::<T>()
-            }
-
-            /// Borrow the extension of type `T`, inserting `value` if absent.
-            pub fn get_or_insert<T: Extension>(&mut self, value: T) -> &mut T {
-                let key = crate::common::TypeKey::of::<T>();
-                let result = self.0.entry(key).or_insert_with(|| Box::new(value));
-                result.downcast_mut::<T>().unwrap()
-            }
-
-            /// Borrow the extension of type `T`, inserting `f()` if absent.
-            pub fn get_or_insert_with<T: Extension>(&mut self, f: impl FnOnce() -> T) -> &mut T {
-                let key = crate::common::TypeKey::of::<T>();
-                let result = self.0.entry(key).or_insert_with(|| Box::new(f()));
-                result.downcast_mut::<T>().unwrap()
-            }
-
-            /// Borrow the extension of type `T`, inserting `T::default()` if absent.
-            pub fn get_or_insert_default<T: Extension + Default>(&mut self) -> &mut T {
-                let key = crate::common::TypeKey::of::<T>();
-                let result = self.0.entry(key).or_insert_with(|| Box::<T>::default());
-                result.downcast_mut::<T>().unwrap()
-            }
-
-            /// Insert `value`, returning any previous extension of type `T`.
-            pub fn insert<T: Extension>(&mut self, value: T) -> Option<T> {
-                let key = crate::common::TypeKey::of::<T>();
-                let result = self.0.insert(key, Box::new(value))?;
-                Some(*result.downcast::<T>().unwrap())
-            }
-
-            /// Remove and return the extension of type `T`, if present.
-            pub fn remove<T: Extension>(&mut self) -> Option<T> {
-                let key = crate::common::TypeKey::of::<T>();
-                let result = self.0.remove(&key)?;
-                Some(*result.downcast::<T>().unwrap())
+                let old = crate::common::extset::ExtStorage::remove_raw(
+                    &mut self.0,
+                    crate::common::TypeKey::of::<T>(),
+                )?;
+                Some(*old.downcast::<T>().unwrap())
             }
         }
     };
@@ -636,13 +589,13 @@ extension_set!(
     MarkdownItExtSet
 );
 
-custom_extension_set!(
+extension_set!(
     /// Extension storage for an arbitrary AST node.
     NodeExtSet,
     NodeExtSlimStorage
 );
 
-custom_extension_set!(
+extension_set!(
     /// Extension storage for an inline context.
     InlineRootExtSet,
     SessionExtStorage
@@ -728,6 +681,55 @@ mod tests {
     #[test]
     fn node_ext_set_stays_compact() {
         assert_eq!(size_of::<NodeExtSet>(), size_of::<usize>());
+    }
+
+    #[test]
+    fn inline_ext_set_packed_slots_cover_both_positions() {
+        let mut set = InlineRootExtSet::new();
+        assert_eq!(set.remove::<u8>(), None);
+
+        // Insert two entries, mutate and hit both inline slots.
+        assert_eq!(set.insert(1u8), None);
+        assert_eq!(set.insert(2u16), None);
+        *set.get_mut::<u8>().unwrap() = 10;
+        *set.get_mut::<u16>().unwrap() = 20;
+        assert_eq!(set.get_or_insert(99u8), &mut 10);
+        assert_eq!(set.get_or_insert(99u16), &mut 20);
+        assert_eq!(set.insert(11u8), Some(10));
+        assert_eq!(set.insert(22u16), Some(20));
+
+        // Removing slot 1 leaves slot 0 intact; re-inserting uses slot 1 again.
+        assert_eq!(set.remove::<u16>(), Some(22));
+        assert_eq!(set.len(), 1);
+        assert_eq!(set.get::<u8>(), Some(&11));
+        assert_eq!(set.get::<u16>(), None);
+        assert_eq!(set.insert(33u16), None);
+
+        // Removing slot 0 shifts slot 1 down to slot 0, preserving the packed invariant.
+        assert_eq!(set.remove::<u8>(), Some(11));
+        assert_eq!(set.len(), 1);
+        assert!(!set.is_empty());
+        assert_eq!(set.get::<u8>(), None);
+        assert_eq!(set.get::<u16>(), Some(&33));
+        assert_eq!(set.remove::<u32>(), None);
+        assert_eq!(set.remove::<u16>(), Some(33));
+        assert!(set.is_empty());
+        assert_eq!(set.len(), 0);
+    }
+
+    #[test]
+    fn node_ext_set_single_entry_operations() {
+        let mut set = NodeExtSet::new();
+        assert_eq!(set.remove::<u8>(), None);
+        assert_eq!(set.get_mut::<u8>(), None);
+
+        assert_eq!(set.get_or_insert(1u8), &mut 1);
+        assert_eq!(set.get_or_insert(9u8), &mut 1);
+        *set.get_mut::<u8>().unwrap() = 5;
+        assert_eq!(set.get::<u8>(), Some(&5));
+        assert_eq!(set.remove::<u16>(), None);
+        assert_eq!(set.remove::<u8>(), Some(5));
+        assert!(set.is_empty());
     }
 
     #[test]
