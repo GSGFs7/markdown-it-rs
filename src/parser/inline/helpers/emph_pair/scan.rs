@@ -6,7 +6,7 @@ use super::cleanup::merge_text_into;
 use super::config::PairConfig;
 use super::stack::{OpenersBottom, PendingDelimiter};
 use crate::document::{Document, NodeChildren, NodeId, Text};
-use crate::parser::inline::helpers::delimiters::{EmphasisSourceStart, scan_delimiter_run};
+use crate::parser::inline::helpers::delimiters::{EmphasisSourceBoundary, scan_delimiter_run};
 use crate::parser::inline::{InlineRule, InlineState};
 
 pub(crate) struct EmphPairScanner<const MARKER: char, const CAN_SPLIT_WORD: bool>;
@@ -26,16 +26,16 @@ impl<const MARKER: char, const CAN_SPLIT_WORD: bool> InlineRule
             return None;
         }
 
-        let (src, start, end) = state.inline_ext.get::<EmphasisSourceStart>().map_or(
-            (state.src.as_ref(), state.pos, state.pos_max),
-            |boundary| {
-                (
-                    &state.src[boundary.0..state.pos_max],
-                    state.pos - boundary.0,
-                    state.pos_max - boundary.0,
-                )
-            },
-        );
+        let (src, start, end) = if state.inline_ext.contains::<EmphasisSourceBoundary>() {
+            let boundary = state.pos_min;
+            (
+                &state.src[boundary..state.pos_max],
+                state.pos - boundary,
+                state.pos_max - boundary,
+            )
+        } else {
+            (state.src.as_ref(), state.pos, state.pos_max)
+        };
         let scanned = scan_delimiter_run(state.markdown_it(), src, start, end, CAN_SPLIT_WORD);
         let scanned_bytes = scanned.byte_length();
 

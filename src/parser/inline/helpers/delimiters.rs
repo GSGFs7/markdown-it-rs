@@ -31,10 +31,10 @@ type DelimiterScanner =
 #[derive(Debug)]
 struct DelimiterScannerConfig(DelimiterScanner);
 
-/// Start of an independent label for emphasis classification only.
-/// Node offsets and source mapping remain in the parent source coordinates.
+/// Marks a child session whose `pos_min` starts an independent emphasis label;
+/// offsets and source maps stay in parent coordinates. A ZST to avoid allocation.
 #[derive(Debug)]
-pub(super) struct EmphasisSourceStart(pub usize);
+pub(super) struct EmphasisSourceBoundary;
 
 fn scan_delims_default(
     src: &str,

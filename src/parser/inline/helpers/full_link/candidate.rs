@@ -69,7 +69,7 @@ pub(super) fn link_run(
             |label| {
                 label
                     .inline_ext
-                    .insert(super::super::delimiters::EmphasisSourceStart(label.pos));
+                    .insert(super::super::delimiters::EmphasisSourceBoundary);
             },
         ),
         LabelContext::NestedLink => state.parse_child_at(
