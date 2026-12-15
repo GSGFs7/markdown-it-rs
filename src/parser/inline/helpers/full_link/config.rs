@@ -29,7 +29,7 @@ pub(crate) struct LinkOptions {
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LinkCfg<const PREFIX: char> {
-    pub(super) factory: fn(&mut Document, Option<String>, Option<String>) -> NodeId,
+    pub(super) factory: LinkFactory,
     pub(super) options: LinkOptions,
 }
 
@@ -38,6 +38,5 @@ pub(super) struct LinkCfg<const PREFIX: char> {
 #[derive(Debug)]
 pub(crate) struct MarkdownLinkLabel;
 
-/// Original content of a label parsed in its own inline context (image alt).
-#[derive(Debug)]
-pub(crate) struct IndependentLabelSource(pub String);
+/// The final argument borrows the original label before inline transformations.
+pub(crate) type LinkFactory = fn(&mut Document, Option<String>, Option<String>, &str) -> NodeId;

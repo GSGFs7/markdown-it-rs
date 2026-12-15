@@ -24,7 +24,7 @@ impl LinkValue for Link {
 }
 
 pub fn add(md: &mut MarkdownIt) {
-    full_link::add::<false>(md, |document, href, title| {
+    full_link::add::<false>(md, |document, href, title, _| {
         document.create_node(Link {
             url: href.unwrap_or_default(),
             title,

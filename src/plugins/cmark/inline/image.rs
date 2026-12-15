@@ -5,12 +5,14 @@
 //! <https://spec.commonmark.org/0.30/#images>
 use std::borrow::Cow;
 
+use smallstr::SmallStr;
+
 use crate::MarkdownIt;
 use crate::document::{Node, StructuralEvent, Text, TextSpecial};
 use crate::parser::inline::helpers::full_link;
 use crate::plugins::cmark::inline::newline::{Hardbreak, Softbreak};
 use crate::plugins::html::html_inline::HtmlInline;
-use crate::render::{NodeRenderer, RenderContext, TransparentRenderer, write_html_attrs_with};
+use crate::render::{NodeRenderer, RenderContext, TransparentRenderer, write_html_self_close_with};
 
 /// Image node.
 ///
@@ -22,6 +24,24 @@ pub struct Image {
     pub url: String,
     /// Optional image title.
     pub title: Option<String>,
+    // Smart quotes use the original label even after edits to the alt children.
+    raw_label: Option<SmallStr>,
+}
+
+impl Image {
+    /// Create an image without a Markdown source label. Its children provide
+    /// both the rendered alt text and the context for smart quotes.
+    pub fn new(url: String, title: Option<String>) -> Self {
+        Self {
+            url,
+            title,
+            raw_label: None,
+        }
+    }
+
+    pub(crate) fn raw_label(&self) -> Option<&str> {
+        self.raw_label.as_deref()
+    }
 }
 
 struct ImageRenderer;
@@ -36,21 +56,34 @@ impl NodeRenderer<Image> for ImageRenderer {
     ) {
         let alt = collect_alt_text(context, node);
         let title = image.title.as_deref().filter(|title| !title.is_empty());
+        if node.attrs().is_empty() {
+            output.write_str("<img src=\"");
+            output.write_escaped_html(&image.url);
+            output.write_str("\" alt=\"");
+            output.write_escaped_html(&alt);
+            if let Some(title) = title {
+                output.write_str("\" title=\"");
+                output.write_escaped_html(title);
+            }
+            output.write_str(if context.options().xhtml_out {
+                "\" />"
+            } else {
+                "\">"
+            });
+            return;
+        }
         let extra = [
             ("src", image.url.as_str()),
             ("alt", alt.as_ref()),
             ("title", title.unwrap_or_default()),
         ];
-        output.write_str("<img");
-        write_html_attrs_with(
+        write_html_self_close_with(
             output,
+            "img",
             node.attrs(),
-            &extra[..2 + usize::from(title.is_some())],
+            extra[..2 + usize::from(title.is_some())].iter().copied(),
+            context.options().xhtml_out,
         );
-        if context.options().xhtml_out {
-            output.write_str(" /");
-        }
-        output.write_char('>');
     }
 }
 
@@ -113,10 +146,11 @@ pub fn add(md: &mut MarkdownIt) {
             inline_target_fallback: full_link::InlineTargetFallback::Reject,
             label_context: full_link::LabelContext::Independent,
         },
-        |document, href, title| {
+        |document, href, title, label| {
             document.create_node(Image {
                 url: href.unwrap_or_default(),
                 title,
+                raw_label: Some(SmallStr::from_str_slice(label)),
             })
         },
     )
@@ -127,6 +161,47 @@ pub fn add(md: &mut MarkdownIt) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn parsed_images_own_the_original_label_without_node_extensions() {
+        let md = crate::MarkdownIt::new();
+        for label in ["", "图", "&#32;", "a ![nested](url) **long label**"] {
+            let doc = md.parse(&format!("prefix ![{label}](/img)"));
+            let node = doc
+                .subtree(doc.root())
+                .find(|node| node.is::<super::Image>())
+                .unwrap();
+            assert_eq!(
+                node.cast::<super::Image>().unwrap().raw_label(),
+                Some(label)
+            );
+            assert!(node.ext().is_empty());
+        }
+        assert_eq!(super::Image::new("/img".into(), None).raw_label(), None);
+    }
+
+    #[test]
+    fn image_without_custom_attrs_escapes_values_and_omits_empty_title() {
+        let mut md = crate::MarkdownIt::new();
+        let mut doc = md.parse("![a & \"b\"](/img)");
+        let image = doc.children(doc.children(doc.root())[0])[0];
+        doc.value_mut::<super::Image>(image).unwrap().url = "/x?y=\"a\"&z".into();
+        for (xhtml, end) in [(false, ">"), (true, " />")] {
+            md.render_options.xhtml_out = xhtml;
+            for (title, attr) in [
+                ("", ""),
+                ("<a> & \"b\"", " title=\"&lt;a&gt; &amp; &quot;b&quot;\""),
+            ] {
+                doc.value_mut::<super::Image>(image).unwrap().title = Some(title.into());
+                assert_eq!(
+                    md.render_document(&doc, "html"),
+                    format!(
+                        "<p><img src=\"/x?y=&quot;a&quot;&amp;z\" alt=\"a &amp; &quot;b&quot;\"{attr}{end}</p>\n"
+                    ),
+                );
+            }
+        }
+    }
+
     #[test]
     fn alt_boundary_is_local_and_reaches_custom_delimiter_scanners() {
         use crate::parser::inline::helpers::delimiters::{DelimiterRun, set_delimiter_scanner};
@@ -286,5 +361,18 @@ mod tests {
             md.render("![![x](in)](out)"),
             "<p><img src=\"out\" alt=\"x\"></p>\n"
         );
+    }
+
+    #[test]
+    fn replacing_image_with_another_payload_preserves_user_ext() {
+        let mut doc = crate::MarkdownIt::new().parse("![a](/img)");
+        let para = doc.children(doc.root())[0];
+        let image = doc.children(para)[0];
+        doc.node_mut(image).ext_mut().insert(42u32);
+        let mut edits = crate::document::edit::EditBatch::new();
+        edits.replace_value(image, crate::document::Text::new("replacement"));
+        edits.commit(&mut doc);
+        assert!(doc.value::<super::Image>(image).is_none());
+        assert_eq!(doc.node(image).ext().get::<u32>(), Some(&42));
     }
 }

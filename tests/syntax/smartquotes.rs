@@ -272,3 +272,74 @@ fn smartquotes_uses_raw_image_labels_as_opaque_context() {
         run(source, expected);
     }
 }
+
+fn find_image(doc: &markdown_it::document::Document) -> markdown_it::document::NodeId {
+    use markdown_it::plugins::cmark::inline::image::Image;
+
+    doc.subtree(doc.root())
+        .find(|node| node.is::<Image>())
+        .expect("image node")
+        .id()
+}
+
+#[test]
+fn standalone_smartquotes_uses_original_image_label_after_edit_batch() {
+    use markdown_it::MarkdownIt;
+    use markdown_it::document::edit::EditBatch;
+    use markdown_it::plugins::extra::smartquotes::ClassicSmartQuotesRule;
+
+    let md = MarkdownIt::new();
+    let mut doc = md.parse("\"![a](b)\"");
+    let image = find_image(&doc);
+    let text = doc.children(image)[0];
+
+    let mut edits = EditBatch::new();
+    edits.replace_char(text, 0..1, ' ');
+    edits.commit(&mut doc);
+
+    ClassicSmartQuotesRule::default().process(&mut doc);
+    assert_eq!(
+        md.render_document(&doc, "html"),
+        "<p>“<img src=\"b\" alt=\" \">”</p>\n",
+    );
+}
+
+#[test]
+fn updating_image_destination_preserves_raw_label_for_smartquotes() {
+    use markdown_it::MarkdownIt;
+    use markdown_it::plugins::cmark::inline::image::Image;
+    use markdown_it::plugins::extra::smartquotes::ClassicSmartQuotesRule;
+
+    let md = MarkdownIt::new();
+    let mut doc = md.parse(r#""![&#32;](b)""#);
+    let image = find_image(&doc);
+    doc.value_mut::<Image>(image).unwrap().url = "c".into();
+
+    ClassicSmartQuotesRule::default().process(&mut doc);
+    assert_eq!(
+        md.render_document(&doc, "html"),
+        "<p>“<img src=\"c\" alt=\" \">”</p>\n",
+    );
+}
+
+#[test]
+fn replacing_image_payload_uses_alt_children_for_smartquotes() {
+    use markdown_it::MarkdownIt;
+    use markdown_it::document::edit::EditBatch;
+    use markdown_it::plugins::cmark::inline::image::Image;
+    use markdown_it::plugins::extra::smartquotes::ClassicSmartQuotesRule;
+
+    let md = MarkdownIt::new();
+    // The raw entity has non-whitespace edges, but its parsed alt is a space.
+    let mut doc = md.parse(r#""![&#32;](b)""#);
+    let image = find_image(&doc);
+    let mut edits = EditBatch::new();
+    edits.replace_value(image, Image::new("c".into(), Some("new".into())));
+    edits.commit(&mut doc);
+
+    ClassicSmartQuotesRule::default().process(&mut doc);
+    assert_eq!(
+        md.render_document(&doc, "html"),
+        "<p>&quot;<img src=\"c\" alt=\" \" title=\"new\">&quot;</p>\n",
+    );
+}

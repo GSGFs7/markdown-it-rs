@@ -10,7 +10,7 @@
 //! Confirmed candidates are converted to nodes only afterwards by `candidate`.
 
 use crate::MarkdownIt;
-use crate::document::{Document, NodeId};
+use crate::document::NodeId;
 use crate::parser::inline::{InlineRule, InlineState};
 
 mod cache;
@@ -22,15 +22,10 @@ mod target;
 
 pub(crate) use self::cache::LinkScanCache;
 use self::candidate::{link_check, link_run};
-use self::config::LinkCfg;
 #[cfg(feature = "linkify")]
 pub(crate) use self::config::MarkdownLinkLabel;
-pub(crate) use self::config::{
-    IndependentLabelSource,
-    InlineTargetFallback,
-    LabelContext,
-    LinkOptions,
-};
+pub(crate) use self::config::{InlineTargetFallback, LabelContext, LinkOptions};
+use self::config::{LinkCfg, LinkFactory};
 pub(in crate::parser::inline) use self::scan::LinkRuleFlags;
 pub(crate) use self::target::{ParseLinkFragmentResult, parse_link_destination_cow};
 
@@ -39,10 +34,7 @@ pub(crate) use self::target::{ParseLinkFragmentResult, parse_link_destination_co
 /// Reference links require a matching entry in the document's
 /// [`crate::reference::ReferenceMap`]. Without a match, other inline rules can
 /// still parse the input.
-pub(crate) fn add<const ENABLE_NESTED: bool>(
-    md: &mut MarkdownIt,
-    factory: fn(&mut Document, Option<String>, Option<String>) -> NodeId,
-) {
+pub(crate) fn add<const ENABLE_NESTED: bool>(md: &mut MarkdownIt, factory: LinkFactory) {
     md.ext.insert(LinkCfg::<'\0'> {
         factory,
         options: LinkOptions::default(),
@@ -58,7 +50,7 @@ pub(crate) fn add<const ENABLE_NESTED: bool>(
 pub(crate) fn add_prefix_with_options<const PREFIX: char, const ENABLE_NESTED: bool>(
     md: &mut MarkdownIt,
     options: LinkOptions,
-    factory: fn(&mut Document, Option<String>, Option<String>) -> NodeId,
+    factory: LinkFactory,
 ) -> crate::parser::inline::RuleBuilder<'_> {
     md.ext.insert(LinkCfg::<PREFIX> { factory, options });
     if !md.inline.has_rule::<LinkScannerEnd>() {

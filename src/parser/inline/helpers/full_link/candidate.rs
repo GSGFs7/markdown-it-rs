@@ -1,13 +1,13 @@
 use super::config::{
-    IndependentLabelSource,
     InlineTargetFallback,
     LabelContext,
+    LinkFactory,
     LinkOptions,
     MarkdownLinkLabel,
 };
 use super::reference::LinkTarget;
 use super::scan::{ScanRetention, scan_candidate};
-use crate::document::{Document, NodeId};
+use crate::document::NodeId;
 use crate::parser::inline::InlineState;
 use crate::reference::ReferenceMap;
 
@@ -34,7 +34,7 @@ pub(super) fn link_run(
     enable_nested: bool,
     offset: usize,
     options: LinkOptions,
-    factory: fn(&mut Document, Option<String>, Option<String>) -> NodeId,
+    factory: LinkFactory,
 ) -> Option<(Option<NodeId>, usize)> {
     // Parses [link](<to> "stuff") and other link forms (inline target or
     // reference), then parses the label as inline children.
@@ -85,13 +85,9 @@ pub(super) fn link_run(
         state.document.restore_reference_bytes(reserved);
         return None;
     };
-    let label_source = (options.label_context == LabelContext::Independent)
-        .then(|| IndependentLabelSource(state.remaining()[label_range].to_owned()));
-    let node = factory(state.document, href, title);
-    if let Some(source) = label_source {
-        state.document.node_mut(node).ext_mut().insert(source);
-    }
-    state.document.attach_children(node, children);
+    let (source, document) = state.remaining_and_document();
+    let node = factory(document, href, title, &source[label_range]);
+    document.attach_children(node, children);
 
     Some((Some(node), candidate.end))
 }

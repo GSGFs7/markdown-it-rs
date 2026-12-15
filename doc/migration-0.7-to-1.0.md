@@ -158,7 +158,7 @@ Key traversal and access methods on `Document`:
 - `doc.events(root)` — balanced `StructuralEvent::{Enter, Leaf, Exit}` stream (recommended for nested style tracking and native UI rendering)
 - `doc.text_events(...)` — character-level text projection
 
-### Encapsulated built-in text payloads
+### Encapsulated built-in payloads
 
 Built-in text fields (`Text.content`, `TextSpecial.content`, `CodeBlock.content`, `CodeFence.content`, `HtmlBlock.content`, `HtmlInline.content`, `MathBlock.content`, `MathInline.content`, `FrontMatter.content`) are now private to allow internal storage optimizations (such as 24-byte SSO) without breaking semver.
 
@@ -167,7 +167,10 @@ Use their constructors and accessors instead:
 - `Text::new(...)`, `Text::as_str()`, `Text::set_content(...)` (or `doc.text(id)`)
 - `TextSpecial::new(...)`, `TextSpecial::content()`, `TextSpecial::markup()`, `TextSpecial::info()`
 - `CodeBlock::as_str()` / `CodeFence::as_str()` / `HtmlBlock::as_str()` / `HtmlInline::as_str()` / `MathBlock::as_str()` / `MathInline::as_str()`
+- `Image::new(url, title)` replaces `Image { url, title }` literals; `url` and `title` remain public, and struct patterns can use `..`.
 - `Document` no longer retains a copy of the source `Arc<str>` (use `doc.source_len()`).
+
+Parsed images retain their original Markdown label privately for smart quotes. Update `url` or `title` in place through `doc.value_mut::<Image>(id)` to preserve that context; replacing the payload with `Image::new(...)` discards it. HTML rendering always derives alt text from the current children.
 
 ### Source maps are best-effort hints
 

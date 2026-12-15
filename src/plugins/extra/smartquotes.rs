@@ -22,7 +22,6 @@ use crate::document::edit::EditBatch;
 use crate::document::text::{TextBoundary, TextEvent, TextProjectionKind};
 use crate::document::{Document, Node, NodeId, TextSpecial};
 use crate::parser::core::{CoreRule, CoreState};
-use crate::parser::inline::helpers::full_link::IndependentLabelSource;
 use crate::plugins::cmark::block::heading::ATXHeading;
 use crate::plugins::cmark::block::lheading::SetextHeader;
 use crate::plugins::cmark::block::list::ListItem;
@@ -140,11 +139,10 @@ fn edits_with<
                 };
             }
             if let TextEvent::Enter { node, .. } = event
-                && document.node(node).is::<Image>()
                 && document
-                    .node(node)
-                    .ext()
-                    .contains::<IndependentLabelSource>()
+                    .value::<Image>(node)
+                    .and_then(Image::raw_label)
+                    .is_some()
             {
                 opaque_image = Some(node);
                 return None;
@@ -468,10 +466,8 @@ fn relevant_event(document: &Document, event: TextEvent) -> Option<RelevantEvent
 }
 
 fn smartquotes_projection<'a>(document: &'a Document, node: &'a Node) -> TextProjectionKind<'a> {
-    if node.is::<Image>()
-        && let Some(source) = node.ext().get::<IndependentLabelSource>()
-    {
-        TextProjectionKind::ReadOnly(&source.0)
+    if let Some(label) = node.cast::<Image>().and_then(Image::raw_label) {
+        TextProjectionKind::ReadOnly(label)
     } else if let Some(text) = document.text(node.id()) {
         // normal text, editable
         TextProjectionKind::Writable(text)

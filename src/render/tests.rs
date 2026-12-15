@@ -105,10 +105,10 @@ fn generated_link_and_image_attrs_preserve_duplicates_and_escaping() {
             md.render_options.xhtml_out = xhtml;
             for image in [false, true] {
                 let mut document = if image {
-                    Document::new(Image {
-                        url: "/image?a&b".into(),
-                        title: Some("generated <title>".into()),
-                    })
+                    Document::new(Image::new(
+                        "/image?a&b".into(),
+                        Some("generated <title>".into()),
+                    ))
                 } else {
                     Document::new(Link {
                         url: "/link?a&b".into(),

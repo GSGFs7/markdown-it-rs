@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- Construct images with `Image::new(url, title)` instead of a struct literal. See the [migration guide](doc/migration-0.7-to-1.0.md#encapsulated-built-in-payloads).
+
 ## 1.0.0-rc.1 - 2026-12-14
 
 See the [0.7 to 1.0 migration guide](doc/migration-0.7-to-1.0.md) for upgrade instructions and examples.
