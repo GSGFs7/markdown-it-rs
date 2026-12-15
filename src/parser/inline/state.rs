@@ -1,7 +1,7 @@
 //! Inline parsing state, source mapping, and nested parse sessions.
 
 use std::borrow::Cow;
-use std::cell::{OnceCell, RefMut};
+use std::cell::{OnceCell, Ref, RefMut};
 use std::ops::Range;
 
 use super::{InlineRunRunner, RuleSet, ScanHook};
@@ -134,6 +134,18 @@ impl<'a> InlineState<'a> {
     /// borrow `shared_ext` again, or borrowing will panic.
     pub fn shared_ext(&self) -> RefMut<'_, InlineRootExtSet> {
         RefMut::map(self.scan_limit_cache().borrow_mut(), |cache| &mut cache.ext)
+    }
+
+    /// Borrow `shared_ext` only if its storage is already initialized.
+    ///
+    /// Unlike [`shared_ext`](Self::shared_ext), this does not allocate the lazy
+    /// scan cache, so callers can check for an existing entry before deciding
+    /// whether creating the cache is worthwhile.
+    #[allow(dead_code)] // currently only used by the linkify feature
+    #[inline]
+    pub(crate) fn shared_ext_if_init(&self) -> Option<Ref<'_, InlineRootExtSet>> {
+        self.scan_limit_cache_if_init()
+            .map(|cache| Ref::map(cache.borrow(), |cache| &cache.ext))
     }
 
     /// Register a callback to run after this session's pending text is flushed.

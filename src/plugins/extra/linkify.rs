@@ -150,6 +150,12 @@ struct LinkifyRanges(Vec<Vec<NodeId>>);
 #[derive(Debug)]
 struct DeferredLinkify;
 
+/// ZST marker cached in `InlineState::inline_ext` when the active session
+/// window has no `@` or `//` in non-fuzzy mode, avoiding repeated scans and
+/// lazy `ScanLimitCache` allocations.
+#[derive(Debug)]
+struct NoLinkifyCandidates;
+
 fn defer_linkify(state: &mut InlineState<'_>) {
     use crate::parser::inline::helpers::full_link::MarkdownLinkLabel;
 
@@ -359,10 +365,14 @@ impl CoreRule for LinkifyPrescan {
     }
 }
 
+/// Non-fuzzy URLs require `//` and email addresses (including `mailto:`) require `@`.
+fn has_non_fuzzy_candidate(source: &str) -> bool {
+    source.contains('@') || source.contains("//")
+}
+
 fn scan_positions(source: &str, fuzzy_links: bool) -> Vec<Link> {
-    // Non-fuzzy URLs require // and email addresses (including mailto:) require @.
     // Check each inline source because core rules may synthesize new content.
-    if !fuzzy_links && !source.contains('@') && !source.contains("//") {
+    if !fuzzy_links && !has_non_fuzzy_candidate(source) {
         return Vec::new();
     }
     Linkify::new().links_with_fuzzy(source, fuzzy_links)
@@ -557,6 +567,10 @@ fn run_candidate(
 ) -> Option<(Option<NodeId>, usize)> {
     use crate::parser::inline::helpers::full_link::MarkdownLinkLabel;
 
+    if state.inline_ext.contains::<NoLinkifyCandidates>() {
+        return None;
+    }
+
     let config = state.root_ext?.get::<LinkifyState>()?;
     let inline = mode.can_run_inline(state, config);
     if !inline
@@ -571,8 +585,23 @@ fn run_candidate(
     let detected = if scheme && !config.postprocess {
         None
     } else {
+        let needs_preflight = !config.fuzzy_links
+            && !state
+                .shared_ext_if_init()
+                .is_some_and(|ext| ext.contains::<LinkifyPositions>());
+        if needs_preflight {
+            let window = &state.src[state.pos_min..state.pos_max];
+            #[cfg(test)]
+            tests::PREFLIGHTS.set(tests::PREFLIGHTS.get() + 1);
+            if !has_non_fuzzy_candidate(window) {
+                state.inline_ext.insert(NoLinkifyCandidates);
+                return None;
+            }
+        }
         let mut cache = state.shared_ext();
         let positions = cache.get_or_insert_with(|| {
+            #[cfg(test)]
+            tests::INLINE_SCANS.set(tests::INLINE_SCANS.get() + 1);
             LinkifyPositions(scan_positions(&state.src, config.fuzzy_links))
         });
         if positions.0.is_empty() && (!scheme || !inline) {

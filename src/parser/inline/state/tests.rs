@@ -5,6 +5,8 @@ use crate::parser::inline::{InlineCheckRunner, InlineRuleFns, InlineRunRunner};
 mod builtin_and_pair;
 mod dispatch;
 mod nested_check;
+#[cfg(feature = "linkify")]
+pub(super) mod scan_cache_counter;
 mod session;
 
 impl RuleSet {
@@ -16,6 +18,11 @@ impl RuleSet {
 }
 
 impl<'a> InlineState<'a> {
+    #[cfg(feature = "linkify")]
+    pub(crate) fn take_scan_cache_creations() -> usize {
+        scan_cache_counter::take()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         document: &'a mut Document,

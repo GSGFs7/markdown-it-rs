@@ -31,6 +31,8 @@ pub(super) type SharedScanCache<'a> = Cow<'a, SharedScanSlot>;
 #[cold]
 #[inline(never)]
 fn new_scan_limit_cache() -> Rc<RefCell<ScanLimitCache>> {
+    #[cfg(all(test, feature = "linkify"))]
+    super::tests::scan_cache_counter::record_creation();
     Rc::new(RefCell::new(ScanLimitCache::default()))
 }
 
