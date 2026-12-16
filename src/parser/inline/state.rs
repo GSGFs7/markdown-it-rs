@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::cell::{OnceCell, Ref, RefMut};
 use std::ops::Range;
 
-use super::{InlineRunRunner, RuleSet, ScanHook};
+use super::{InlineRuleFns, InlineRunRunner, RuleSet, ScanHook};
 use crate::MarkdownIt;
 use crate::common::extset::{InlineRootExtSet, RootExtSet};
 use crate::common::stack;
@@ -84,41 +84,50 @@ pub struct InlineState<'a> {
 }
 
 impl<'a> InlineState<'a> {
+    // --- Accessors ---
+
     /// The unconsumed inline source visible to the current rule.
+    #[inline]
     pub fn remaining(&self) -> &str {
         &self.src[self.pos..self.pos_max]
     }
 
     /// The already-consumed inline source within the active session window,
     /// immediately preceding [`remaining`](Self::remaining).
+    #[inline]
     pub fn before(&self) -> &str {
         &self.src[self.pos_min..self.pos]
     }
 
     /// The character immediately preceding the current cursor within the active
     /// session window, or `None` at the start of the window.
+    #[inline]
     pub fn prev_char(&self) -> Option<char> {
         self.before().chars().next_back()
     }
 
     /// Borrow the current source window and document independently.
+    #[inline]
     pub fn remaining_and_document(&mut self) -> (&str, &mut Document) {
         (&self.src[self.pos..self.pos_max], &mut *self.document)
     }
 
     /// Parser instance that owns this inline rule.
+    #[inline]
     pub fn markdown_it(&self) -> &'a MarkdownIt {
         self.md
     }
 
     /// Whether the current inline session is nested inside a Markdown link
     /// label or an open raw HTML anchor tag (used to prevent nested anchors).
+    #[inline]
     pub fn in_link(&self) -> bool {
         self.links.in_link()
     }
 
     /// Document-wide extensions collected during block parsing (for example
     /// [`ReferenceMap`](crate::reference::ReferenceMap)), if available.
+    #[inline]
     pub fn root_ext(&self) -> Option<&'a RootExtSet> {
         self.root_ext
     }
@@ -132,6 +141,7 @@ impl<'a> InlineState<'a> {
     /// Drop the returned [`RefMut`] before calling
     /// [`parse_subrange`](Self::parse_subrange) or invoking rules that may
     /// borrow `shared_ext` again, or borrowing will panic.
+    #[inline]
     pub fn shared_ext(&self) -> RefMut<'_, InlineRootExtSet> {
         RefMut::map(self.scan_limit_cache().borrow_mut(), |cache| &mut cache.ext)
     }
@@ -161,37 +171,12 @@ impl<'a> InlineState<'a> {
     }
 
     /// Nodes accumulated by this inline session.
+    #[inline]
     pub fn nodes(&self) -> &[NodeId] {
         &self.nodes
     }
 
-    /// Parse a byte range relative to `remaining()` as independent children.
-    ///
-    /// Preserves whitespace and original source coordinates. Returns `None` for
-    /// reversed, out-of-bounds, or non-UTF-8-boundary ranges. An empty valid range
-    /// returns an empty vector. Parent cursor and scratch are unchanged; children
-    /// are allocated in the shared arena. Children finish local cleanup before
-    /// returning; document-level core transformations run later. At the nesting
-    /// limit, the child range is emitted as literal text without running rules.
-    pub fn parse_subrange(&mut self, range: Range<usize>) -> Option<Vec<NodeId>> {
-        self.parse_child_at(range, self.depth.saturating_add(1), self.links, |_| {})
-            .map(NodeChildren::into_vec)
-    }
-
-    /// Like [`parse_subrange`](Self::parse_subrange), but marks the nested
-    /// session as inside a link with the same context as built-in Markdown link
-    /// labels: [`in_link`](Self::in_link) returns `true`, nested bracket links,
-    /// custom rules that check `in_link()`, and `linkify` are suppressed, while
-    /// images and `<autolink>` follow CommonMark/markdown-it.js semantics.
-    pub fn parse_subrange_in_link(&mut self, range: Range<usize>) -> Option<Vec<NodeId>> {
-        self.parse_child_at(
-            range,
-            self.depth.saturating_add(1),
-            self.links.enter_markdown_link(),
-            |_| {},
-        )
-        .map(NodeChildren::into_vec)
-    }
+    // --- Root parsing ---
 
     pub(in crate::parser) fn parse(
         document: &'a mut Document,
@@ -230,7 +215,7 @@ impl<'a> InlineState<'a> {
         if ruleset.leading_text_scanner() {
             pos += ruleset.text_scanner().find(&src[start..end]);
             if pos == end {
-                let text = document.create_node(Self::owned_text(src, start, end));
+                let text = document.create_node(owned_text(src, start, end));
                 #[cfg(feature = "sourcemap")]
                 document
                     .node_mut(text)
@@ -264,14 +249,34 @@ impl<'a> InlineState<'a> {
         state.finish()
     }
 
-    /// Append a node accumulated by this inline session.
-    pub(crate) fn push_node(&mut self, node: NodeId) {
-        self.nodes.push(node);
+    // --- Nested parsing ---
+
+    /// Parse a byte range relative to `remaining()` as independent children.
+    ///
+    /// Preserves whitespace and original source coordinates. Returns `None` for
+    /// reversed, out-of-bounds, or non-UTF-8-boundary ranges. An empty valid range
+    /// returns an empty vector. Parent cursor and scratch are unchanged; children
+    /// are allocated in the shared arena. Children finish local cleanup before
+    /// returning; document-level core transformations run later. At the nesting
+    /// limit, the child range is emitted as literal text without running rules.
+    pub fn parse_subrange(&mut self, range: Range<usize>) -> Option<Vec<NodeId>> {
+        self.parse_child_at(range, self.depth.saturating_add(1), self.links, |_| {})
+            .map(NodeChildren::into_vec)
     }
 
-    /// Detach every node at or past `at`, returning them in order.
-    pub(crate) fn split_off_nodes(&mut self, at: usize) -> NodeChildren {
-        self.nodes.split_off(at)
+    /// Like [`parse_subrange`](Self::parse_subrange), but marks the nested
+    /// session as inside a link with the same context as built-in Markdown link
+    /// labels: [`in_link`](Self::in_link) returns `true`, nested bracket links,
+    /// custom rules that check `in_link()`, and `linkify` are suppressed, while
+    /// images and `<autolink>` follow CommonMark/markdown-it.js semantics.
+    pub fn parse_subrange_in_link(&mut self, range: Range<usize>) -> Option<Vec<NodeId>> {
+        self.parse_child_at(
+            range,
+            self.depth.saturating_add(1),
+            self.links.enter_markdown_link(),
+            |_| {},
+        )
+        .map(NodeChildren::into_vec)
     }
 
     /// Parse `range` as a child session with explicit nesting and link context.
@@ -351,6 +356,34 @@ impl<'a> InlineState<'a> {
         })
     }
 
+    /// Run this child session to completion and return its nodes.
+    ///
+    /// Uses session cleanup and a fresh stack segment.
+    fn run_child_session(&mut self) -> NodeChildren {
+        stack::maybe_grow!(self.run_child_session_body())
+    }
+
+    #[inline(always)]
+    fn run_child_session_body(&mut self) -> NodeChildren {
+        self.tokenize();
+        self.finish()
+    }
+
+    // --- Text and node helpers ---
+
+    /// Append a node accumulated by this inline session.
+    #[inline]
+    pub(crate) fn push_node(&mut self, node: NodeId) {
+        self.nodes.push(node);
+    }
+
+    /// Detach every node at or past `at`, returning them in order.
+    #[inline]
+    pub(crate) fn split_off_nodes(&mut self, at: usize) -> NodeChildren {
+        self.nodes.split_off(at)
+    }
+
+    #[inline]
     pub(in crate::parser::inline) fn take_delimiters_and_nodes_mut(
         &mut self,
     ) -> (
@@ -362,17 +395,20 @@ impl<'a> InlineState<'a> {
         (self.document, &mut self.nodes, delimiters)
     }
 
+    #[inline]
     pub(in crate::parser::inline) fn document_and_nodes_mut(
         &mut self,
     ) -> (&mut Document, &mut NodeChildren) {
         (self.document, &mut self.nodes)
     }
 
+    #[inline]
     pub(crate) fn trailing_text(&self) -> &str {
         self.pending_text
             .map_or("", |(start, end)| &self.src[start..end])
     }
 
+    #[inline]
     pub(crate) fn pop_trailing_text(&mut self, count: usize) {
         if count == 0 {
             return;
@@ -415,6 +451,8 @@ impl<'a> InlineState<'a> {
         self.nodes.push(text);
     }
 
+    // --- Source mapping ---
+
     /// Map an inline source range to best-effort document byte offsets.
     ///
     /// Returns `None` if an endpoint cannot be mapped, arithmetic overflows,
@@ -448,31 +486,37 @@ impl<'a> InlineState<'a> {
         (start <= end).then(|| crate::common::sourcemap::SourcePos::new(start, end))
     }
 
+    // --- Scan hooks ---
+
     pub(super) fn scan_hooks(&self) -> &[ScanHook] {
         self.scan_hooks
             .get_or_init(|| super::select_scan_hooks(self.md, &self.src))
     }
 
-    /// Run this child session to completion and return its nodes.
-    ///
-    /// Uses session cleanup and a fresh stack segment.
-    fn run_child_session(&mut self) -> NodeChildren {
-        stack::maybe_grow!(self.run_child_session_body())
-    }
+    // --- Rule execution ---
 
     #[inline(always)]
-    fn run_child_session_body(&mut self) -> NodeChildren {
-        self.tokenize();
-        self.finish()
+    fn run_rule(&mut self, index: usize, entry: &InlineRuleFns) -> Option<(Option<NodeId>, usize)> {
+        let run = |state: &mut InlineState<'_>| match &entry.run {
+            InlineRunRunner::Static(run) => run(state),
+            InlineRunRunner::Dynamic(run) => run(state),
+        };
+
+        // additional checks
+        #[cfg(debug_assertions)]
+        let result = super::validation::run_inline(self, index, run);
+
+        // normal, faster
+        #[cfg(not(debug_assertions))]
+        let result = {
+            let _ = index;
+            run(self)
+        };
+
+        result
     }
 
-    fn owned_text(mut content: String, start: usize, end: usize) -> Text {
-        content.truncate(end);
-        if start != 0 {
-            content.drain(..start);
-        }
-        Text::from_string_buffer(content)
-    }
+    // --- Main parsing loop ---
 
     fn tokenize(&mut self) {
         self.tokenize_from(false);
@@ -510,22 +554,10 @@ impl<'a> InlineState<'a> {
             let marker = self.remaining().chars().next().unwrap();
             let mut matched = None;
             for &index in &rules.candidates(marker)[skip_text..] {
-                let rule = &rules.entries[index];
-                let run = |state: &mut InlineState<'_>| match &rule.run {
-                    InlineRunRunner::Static(run) => run(state),
-                    InlineRunRunner::Dynamic(run) => run(state),
-                };
+                let entry = &rules.entries[index];
                 let start = self.pos;
 
-                // additional checks
-                #[cfg(debug_assertions)]
-                let result = super::validation::run_inline(self, index, run);
-
-                // normal, faster
-                #[cfg(not(debug_assertions))]
-                let result = run(self);
-
-                if let Some(result) = result {
+                if let Some(result) = self.run_rule(index, entry) {
                     inline_progress(
                         index,
                         self.src.as_ref(),
@@ -566,9 +598,7 @@ impl<'a> InlineState<'a> {
                 #[cfg(feature = "sourcemap")]
                 let srcmap = self.get_map(start, end);
                 let content = std::mem::take(&mut self.src).into_owned();
-                let text = self
-                    .document
-                    .create_node(Self::owned_text(content, start, end));
+                let text = self.document.create_node(owned_text(content, start, end));
                 #[cfg(feature = "sourcemap")]
                 self.document.node_mut(text).set_srcmap(srcmap);
                 self.nodes.push(text);
@@ -676,6 +706,14 @@ pub(crate) struct ProbeSuppression {
     pub(crate) bracket_links: bool,
     /// When set, inline container rules decline to match during pair probing.
     pub(crate) inline_containers: bool,
+}
+
+fn owned_text(mut content: String, start: usize, end: usize) -> Text {
+    content.truncate(end);
+    if start != 0 {
+        content.drain(..start);
+    }
+    Text::from_string_buffer(content)
 }
 
 /// Assert that a successful rule advances from `start` and stays within the
