@@ -24,7 +24,7 @@ jobs:
         run: cargo +nightly fmt --check --manifest-path examples/plugin-authoring/Cargo.toml
 
   clippy:
-    name: Clippy (${{ matrix.name }})
+    name: Clippy (${{ matrix.features.name }}, ${{ matrix.profile.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -32,7 +32,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        profile:
+          - name: debug
+            args: ""
+          - name: release
+            args: --release
+        features:
           - name: default features
             args: ""
           - name: no default features
@@ -57,10 +62,10 @@ jobs:
         with:
           components: clippy
       - name: Run Clippy
-        run: cargo clippy -p markdown-it-rs --locked --all-targets ${{ matrix.args }} -- -D warnings
+        run: cargo clippy -p markdown-it-rs --locked ${{ matrix.profile.args }} --all-targets ${{ matrix.features.args }} -- -D warnings
 
   subcrates:
-    name: Test and Clippy (${{ matrix.package }})
+    name: Test and Clippy (${{ matrix.package }}, ${{ matrix.profile.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -68,6 +73,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        profile:
+          - name: debug
+            args: ""
+          - name: release
+            args: --release
         package:
           - markdown-it-rs-url
           - markdown-it-rs-linkify
@@ -78,39 +88,47 @@ jobs:
         with:
           components: clippy
       - name: Run Clippy
-        run: cargo clippy -p ${{ matrix.package }} --locked --all-targets --all-features -- -D warnings
+        run: cargo clippy -p ${{ matrix.package }} --locked ${{ matrix.profile.args }} --all-targets --all-features -- -D warnings
       - name: Run unit, integration, and documentation tests
         if: ${{ !cancelled() }}
-        run: cargo test -p ${{ matrix.package }} --locked --all-features --no-fail-fast
+        run: cargo test -p ${{ matrix.package }} --locked ${{ matrix.profile.args }} --all-features --no-fail-fast
 
   plugin-authoring:
-    name: Plugin authoring (standalone crate)
+    name: Plugin authoring (standalone crate, ${{ matrix.profile.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       CARGO_NET_RETRY: "3"
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - name: debug
+            args: ""
+          - name: release
+            args: --release
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - name: Run Clippy
-        run: cargo clippy --manifest-path examples/plugin-authoring/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --manifest-path examples/plugin-authoring/Cargo.toml ${{ matrix.profile.args }} --all-targets -- -D warnings
       - name: Test with default features
         if: ${{ !cancelled() }}
-        run: cargo test --manifest-path examples/plugin-authoring/Cargo.toml
+        run: cargo test --manifest-path examples/plugin-authoring/Cargo.toml ${{ matrix.profile.args }}
       - name: Test without default features
         if: ${{ !cancelled() }}
-        run: cargo test --manifest-path examples/plugin-authoring/Cargo.toml --no-default-features
+        run: cargo test --manifest-path examples/plugin-authoring/Cargo.toml ${{ matrix.profile.args }} --no-default-features
       - name: Test with source maps
         if: ${{ !cancelled() }}
-        run: cargo test --manifest-path examples/plugin-authoring/Cargo.toml --no-default-features --features sourcemap
+        run: cargo test --manifest-path examples/plugin-authoring/Cargo.toml ${{ matrix.profile.args }} --no-default-features --features sourcemap
       - name: Run plugin examples
         if: ${{ !cancelled() }}
-        run: cargo run --manifest-path examples/plugin-authoring/Cargo.toml
+        run: cargo run --manifest-path examples/plugin-authoring/Cargo.toml ${{ matrix.profile.args }}
 
   test:
-    name: Test (${{ matrix.name }})
+    name: Test (${{ matrix.features.name }}, ${{ matrix.profile.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -118,7 +136,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        profile:
+          - name: debug
+            args: ""
+          - name: release
+            args: --release
+        features:
           - name: default features
             args: ""
           - name: no default features
@@ -142,13 +165,13 @@ jobs:
               test_targets+=(--test "$test_name")
             fi
           done
-          cargo test -p markdown-it-rs --locked --no-fail-fast ${{ matrix.args }} --lib --bins --examples "${test_targets[@]}"
+          cargo test -p markdown-it-rs --locked ${{ matrix.profile.args }} --no-fail-fast ${{ matrix.features.args }} --lib --bins --examples "${test_targets[@]}"
       - name: Run documentation tests
         if: ${{ !cancelled() }}
-        run: cargo test -p markdown-it-rs --locked --no-fail-fast ${{ matrix.args }} --doc
+        run: cargo test -p markdown-it-rs --locked ${{ matrix.profile.args }} --no-fail-fast ${{ matrix.features.args }} --doc
 
   pathological:
-    name: Pathological tests (${{ matrix.name }})
+    name: Pathological tests (${{ matrix.features.name }}, ${{ matrix.profile.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -156,7 +179,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        profile:
+          - name: debug
+            args: ""
+          - name: release
+            args: --release
+        features:
           - name: default features
             args: ""
           - name: no default features
@@ -171,4 +199,4 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - name: Run pathological tests on a single thread
-        run: cargo test -p markdown-it-rs --locked --no-fail-fast ${{ matrix.args }} --test pathological -- --test-threads=1
+        run: cargo test -p markdown-it-rs --locked ${{ matrix.profile.args }} --no-fail-fast ${{ matrix.features.args }} --test pathological -- --test-threads=1
