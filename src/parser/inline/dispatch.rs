@@ -6,6 +6,9 @@ use std::sync::Arc;
 
 use super::text_scanner::TextScannerImpl;
 use super::{InlineRule, InlineState, TextScanner, helpers};
+#[cfg(debug_assertions)]
+use crate::parser::debug::RuleDiagnostics;
+use crate::parser::rule::RegisteredRule;
 
 pub(crate) type InlineCheckFn = fn(&mut InlineState<'_>) -> Option<usize>;
 pub(crate) type InlineRunFn =
@@ -65,14 +68,17 @@ pub(crate) struct InlineRuleFns {
 }
 
 impl InlineRuleFns {
-    pub(super) fn of<T: InlineRule>() -> Self {
+    pub(super) fn of<T: InlineRule>() -> RegisteredRule<Self> {
         let literal = std::any::TypeId::of::<T>() == std::any::TypeId::of::<TextScanner>();
-        Self {
+        let fns = Self {
             run: InlineRunRunner::Static(T::run),
             check: InlineCheckRunner::Static(T::check),
             marker: T::MARKER,
             literal,
-        }
+        };
+        #[cfg(debug_assertions)]
+        let fns = (std::any::type_name::<T>().into(), fns);
+        fns
     }
 
     /// Whether this rule can be considered for the given current character.
@@ -85,6 +91,8 @@ impl InlineRuleFns {
 #[derive(Debug)]
 pub(crate) struct RuleSet {
     pub(super) rules: RuleDispatch,
+    #[cfg(debug_assertions)]
+    diagnostics: RuleDiagnostics,
     text_scanner: TextScannerImpl,
     /// Whether a `TextScanner` wildcard is the first compiled rule.
     leading_text_scanner: bool,
@@ -93,9 +101,12 @@ pub(crate) struct RuleSet {
 
 impl RuleSet {
     pub(super) fn compile(
-        entries: Vec<InlineRuleFns>,
+        entries: Vec<RegisteredRule<InlineRuleFns>>,
         compile_link_flags: impl FnOnce(bool) -> helpers::full_link::LinkRuleFlags,
     ) -> Self {
+        #[cfg(debug_assertions)]
+        let (diagnostics, entries) = RuleDiagnostics::split(entries);
+
         let leading_text_scanner = entries
             .first()
             .is_some_and(|rule| rule.literal && rule.marker == '\0');
@@ -116,10 +127,24 @@ impl RuleSet {
         let link_rule_flags = compile_link_flags(rules.has_marker('[') && rules.has_marker(']'));
         Self {
             rules,
+            #[cfg(debug_assertions)]
+            diagnostics,
             text_scanner,
             leading_text_scanner,
             link_rule_flags,
         }
+    }
+
+    #[cfg(all(test, debug_assertions))]
+    pub(crate) fn rule_names(&self) -> impl Iterator<Item = &str> {
+        self.diagnostics.names()
+    }
+
+    /// Display name of the rule at compiled index `index`.
+    #[cfg(debug_assertions)]
+    #[inline]
+    pub(super) fn rule_name(&self, index: usize) -> &str {
+        self.diagnostics.name(index)
     }
 
     #[inline]

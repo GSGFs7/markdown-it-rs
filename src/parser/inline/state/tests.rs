@@ -11,7 +11,20 @@ mod session;
 
 impl RuleSet {
     fn new(entries: Vec<InlineRuleFns>) -> Self {
+        #[cfg(debug_assertions)]
+        let entries = entries
+            .into_iter()
+            .enumerate()
+            .map(|(index, entry)| (index.to_string().into(), entry))
+            .collect();
         Self::compile(entries, |_| {
+            crate::parser::inline::helpers::full_link::LinkRuleFlags::default()
+        })
+    }
+
+    #[cfg(debug_assertions)]
+    fn new_named(name: &'static str, entry: InlineRuleFns) -> Self {
+        Self::compile(vec![(name.into(), entry)], |_| {
             crate::parser::inline::helpers::full_link::LinkRuleFlags::default()
         })
     }
@@ -35,7 +48,7 @@ impl<'a> InlineState<'a> {
         link_level: i32,
     ) -> Self {
         #[cfg(debug_assertions)]
-        crate::parser::inline::validation::inline_range(source, start, end);
+        crate::parser::inline::debug::inline_range(source, start, end);
         Self {
             src: Cow::Borrowed(source),
             pos_min: start,

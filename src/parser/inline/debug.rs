@@ -1,8 +1,10 @@
+//! Debug-only rule snapshots and failure diagnostics.
+
 use super::InlineState;
 use crate::document::NodeId;
 
 /// Check the debug-only rule invariants; run length is validated by the
-/// always-on progress check in the inline tokenizer.
+/// always-on progress check in [`InlineState::run_rule`].
 #[inline]
 pub(super) fn run_inline(
     state: &mut InlineState<'_>,
@@ -12,13 +14,23 @@ pub(super) fn run_inline(
     let before = (state.pos, state.pos_max);
     let result = run(state);
     assert_eq!(
-        state.pos_max, before.1,
-        "inline rule {index} changed the source window"
+        state.pos_max,
+        before.1,
+        "inline rule {} changed the source window\n  at byte {}, window end {}\n  source: {}",
+        state.ruleset.rule_name(index),
+        before.0,
+        before.1,
+        crate::common::debug::source_context(state.src.as_ref(), before.0),
     );
     if result.is_none() {
         assert_eq!(
-            state.pos, before.0,
-            "inline rule {index} changed cursor on no match"
+            state.pos,
+            before.0,
+            "inline rule {} changed cursor on no match\n  at byte {}, window end {}\n  source: {}",
+            state.ruleset.rule_name(index),
+            before.0,
+            before.1,
+            crate::common::debug::source_context(state.src.as_ref(), before.0),
         );
     }
     result
@@ -30,14 +42,45 @@ pub(super) fn check_inline(
     index: usize,
     check: impl FnOnce(&mut InlineState<'_>) -> Option<usize>,
 ) -> Option<usize> {
+    let pos = state.pos;
     let before = InlineCheckSnapshot::capture(state);
     let matched = check(state);
     assert_eq!(
         before,
         InlineCheckSnapshot::capture(state),
-        "inline rule {index} check modified cursor or accumulated nodes"
+        "inline rule {} check modified cursor or accumulated nodes\n  at byte {}\n  source: {}",
+        state.ruleset.rule_name(index),
+        pos,
+        crate::common::debug::source_context(state.src.as_ref(), pos),
     );
     matched
+}
+
+impl InlineState<'_> {
+    #[cold]
+    #[inline(never)]
+    pub(super) fn invalid_run(&self, index: usize, start: usize, len: usize) -> ! {
+        let pos = self.pos;
+        let pos_max = self.pos_max;
+        panic!(
+            "inline rule {} reported invalid run length {len} at {pos} (started at {start})\n  at byte {pos}, window end {pos_max}, remaining {} bytes\n  source: {}",
+            self.ruleset.rule_name(index),
+            pos_max.saturating_sub(pos),
+            crate::common::debug::source_context(&self.src, start),
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(super) fn invalid_check(&self, index: usize, len: usize) -> ! {
+        panic!(
+            "inline rule {} reported invalid check length {len}\n  at byte {}, remaining {} bytes\n  source: {}",
+            self.ruleset.rule_name(index),
+            self.pos,
+            self.remaining().len(),
+            crate::common::debug::source_context(&self.src, self.pos),
+        )
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -78,12 +121,25 @@ mod tests {
     use crate::document::{Root, Text};
 
     #[test]
-    #[should_panic(expected = "check modified cursor or accumulated nodes")]
+    #[should_panic(
+        expected = "inline rule bad-inline-check check modified cursor or accumulated nodes\n  at byte 0\n  source: \"xy\""
+    )]
     fn inline_check_rejects_cursor_mutation_even_on_no_match() {
         let mut document = crate::document::Document::new(Root::new());
         let md = MarkdownIt::empty();
-        let ruleset = md.inline.rules();
-        let mut state = InlineState::new(&mut document, "xy", 0, 2, &md, ruleset, 0, 0);
+        let ruleset = super::super::RuleSet::compile(
+            vec![(
+                "bad-inline-check".into(),
+                super::super::InlineRuleFns {
+                    run: super::super::InlineRunRunner::Static(|_| None),
+                    check: super::super::InlineCheckRunner::Static(|_| None),
+                    marker: '\0',
+                    literal: false,
+                },
+            )],
+            |_| crate::parser::inline::helpers::full_link::LinkRuleFlags::default(),
+        );
+        let mut state = InlineState::new(&mut document, "xy", 0, 2, &md, &ruleset, 0, 0);
         check_inline(&mut state, 0, |state| {
             state.pos += 1;
             None

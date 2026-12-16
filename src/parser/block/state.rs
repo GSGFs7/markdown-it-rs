@@ -89,7 +89,7 @@ pub struct BlockState<'a> {
     /// for ordinary documents.
     overflow_content_indents: Option<Vec<(usize, usize)>>,
 
-    rules: &'a BlockRuleSet,
+    pub(super) rules: &'a BlockRuleSet,
 }
 
 impl<'a> BlockState<'a> {
@@ -503,16 +503,7 @@ impl<'a> BlockState<'a> {
 
     fn run_check_candidates(&mut self, candidates: &[(usize, BlockCheckFn)]) -> bool {
         for &(index, check) in candidates {
-            // debug checks
-            #[cfg(debug_assertions)]
-            let matched = super::validation::check_block(self, index, check);
-
-            #[cfg(not(debug_assertions))]
-            let matched = {
-                let _ = index;
-                check(self)
-            };
-            if matched.is_some() {
+            if self.run_check(index, check).is_some() {
                 return true;
             }
         }
@@ -786,25 +777,7 @@ impl<'a> BlockState<'a> {
             let mut matched = None;
             let candidates = rules.run_candidates(self.get_line(self.line));
             for &(index, run) in candidates {
-                let start = self.line;
-
-                // additional checks
-                #[cfg(debug_assertions)]
-                let result = super::validation::run_block(self, index, run);
-
-                // normal, faster
-                #[cfg(not(debug_assertions))]
-                let result = run(self);
-
-                if let Some(result) = result {
-                    block_progress(
-                        index,
-                        start,
-                        self.line,
-                        self.line_max,
-                        self.line_offsets.len(),
-                        result.1,
-                    );
+                if let Some(result) = self.run_rule(index, run) {
                     matched = Some(result);
                     break;
                 }
@@ -932,27 +905,6 @@ fn push_spaces(output: &mut String, mut count: usize) {
         output.push_str(&SPACES[..chunk]);
         count -= chunk;
     }
-}
-
-/// Assert that a successful block rule advances from `start` and stays within
-/// the current window. Also enforced in release builds, since a zero-length
-/// success would loop forever.
-#[inline]
-fn block_progress(
-    index: usize,
-    start: usize,
-    line: usize,
-    line_max: usize,
-    line_count: usize,
-    len: usize,
-) {
-    assert!(
-        len > 0
-            && line
-                .checked_add(len)
-                .is_some_and(|end| { end > start && end <= line_max && end <= line_count }),
-        "block rule {index} reported invalid run length {len} at {line} (started at {start})"
-    );
 }
 
 #[cfg(test)]

@@ -5,6 +5,9 @@ use std::ops::Range;
 
 use super::{BlockRule, BlockState};
 use crate::document::NodeId;
+#[cfg(debug_assertions)]
+use crate::parser::debug::RuleDiagnostics;
+use crate::parser::rule::RegisteredRule;
 
 pub(crate) type BlockCheckFn = fn(&mut BlockState<'_>) -> Option<()>;
 pub(crate) type BlockRunFn = fn(&mut BlockState<'_>) -> Option<(Option<NodeId>, usize)>;
@@ -18,13 +21,16 @@ pub(crate) struct BlockRuleFns {
 }
 
 impl BlockRuleFns {
-    pub(super) fn of<T: BlockRule>() -> Self {
-        Self {
+    pub(super) fn of<T: BlockRule>() -> RegisteredRule<Self> {
+        let fns = Self {
             check: T::check,
             run: T::run,
             markers: T::MARKERS,
             can_interrupt: T::CAN_INTERRUPT,
-        }
+        };
+        #[cfg(debug_assertions)]
+        let fns = (std::any::type_name::<T>().into(), fns);
+        fns
     }
 
     fn matches_marker(&self, marker: char) -> bool {
@@ -120,22 +126,36 @@ impl<T: Copy> MarkerTable<T> {
 #[derive(Debug)]
 pub(crate) struct BlockRuleSet {
     len: usize,
+    #[cfg(debug_assertions)]
+    diagnostics: RuleDiagnostics,
     run: MarkerTable<(usize, BlockRunFn)>,
     check: MarkerTable<(usize, BlockCheckFn)>,
 }
 
 impl BlockRuleSet {
-    pub(crate) fn compile(entries: &[BlockRuleFns]) -> Self {
-        let run = MarkerTable::compile(entries, |index, entry| Some((index, entry.run)));
-        let check = MarkerTable::compile(entries, |index, entry| {
+    pub(crate) fn compile(entries: Vec<RegisteredRule<BlockRuleFns>>) -> Self {
+        #[cfg(debug_assertions)]
+        let (diagnostics, entries) = RuleDiagnostics::split(entries);
+
+        let run = MarkerTable::compile(&entries, |index, entry| Some((index, entry.run)));
+        let check = MarkerTable::compile(&entries, |index, entry| {
             entry.can_interrupt.then_some((index, entry.check))
         });
 
         Self {
             len: entries.len(),
+            #[cfg(debug_assertions)]
+            diagnostics,
             run,
             check,
         }
+    }
+
+    /// Display name of the rule at compiled index `index`.
+    #[cfg(debug_assertions)]
+    #[inline]
+    pub(super) fn rule_name(&self, index: usize) -> &str {
+        self.diagnostics.name(index)
     }
 
     #[inline]

@@ -1,12 +1,13 @@
 //! Block rule chain
+mod contract;
+#[cfg(debug_assertions)]
+mod debug;
 mod dispatch;
 mod document;
 mod lines;
 mod parser;
 mod rule;
 mod state;
-#[cfg(debug_assertions)]
-mod validation;
 
 pub(crate) use self::dispatch::{BlockCheckFn, BlockRuleFns, BlockRuleSet};
 pub(crate) use self::document::parse_document;
@@ -17,6 +18,7 @@ pub use self::state::{BlockInterrupt, BlockState, NestedBlockStop};
 use crate::MarkdownIt;
 use crate::common::RuleMark;
 use crate::common::ruler::Ruler;
+use crate::parser::rule::RegisteredRule;
 
 /// Register the core rule that drives block parsing.
 pub fn add(md: &mut MarkdownIt) {
@@ -31,7 +33,7 @@ pub fn add(md: &mut MarkdownIt) {
 /// [`MarkdownIt::empty`](crate::MarkdownIt::empty).
 #[derive(Debug)]
 pub struct BlockParser {
-    ruler: Ruler<RuleMark, BlockRuleFns, BlockRuleSet>,
+    ruler: Ruler<RuleMark, RegisteredRule<BlockRuleFns>, BlockRuleSet>,
 }
 
 impl Default for BlockParser {
@@ -71,8 +73,7 @@ impl BlockParser {
     }
 
     pub(crate) fn rules(&self) -> &BlockRuleSet {
-        self.ruler
-            .get_or_compile(|entries| BlockRuleSet::compile(&entries))
+        self.ruler.get_or_compile(BlockRuleSet::compile)
     }
 }
 
@@ -149,6 +150,31 @@ mod tests {
                 .push("no-int-run");
             None
         }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn diagnostic_names_follow_sorted_candidates_after_recompilation() {
+        let mut md = MarkdownIt::empty();
+        md.block.add_rule::<WildcardRule>().after_named("first");
+        assert_eq!(
+            md.block.rules().rule_name(0),
+            std::any::type_name::<WildcardRule>()
+        );
+        md.block.add_rule::<AsciiRule>().alias_named("first");
+        let rules = md.block.rules();
+        let names: Vec<_> = rules
+            .run_candidates("!")
+            .iter()
+            .map(|&(index, _)| rules.rule_name(index))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                std::any::type_name::<AsciiRule>(),
+                std::any::type_name::<WildcardRule>()
+            ]
+        );
     }
 
     #[test]

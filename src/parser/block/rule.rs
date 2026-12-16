@@ -53,4 +53,7 @@ pub trait BlockRule: 'static {
     fn run(state: &mut BlockState<'_>) -> Option<(Option<NodeId>, usize)>;
 }
 
-rule_builder!(BlockRule, crate::parser::block::BlockRuleFns);
+rule_builder!(
+    BlockRule,
+    crate::parser::rule::RegisteredRule<crate::parser::block::BlockRuleFns>
+);

@@ -467,7 +467,6 @@ fn check_rejects_non_utf8_length() {
     let _ = context.skip_token();
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn run_contract_rejects_invalid_consumption() {
     let cases: &[(&str, InlineRunFn, &str)] = &[
@@ -495,6 +494,7 @@ fn run_contract_rejects_invalid_consumption() {
             },
             "invalid run length",
         ),
+        #[cfg(debug_assertions)]
         (
             "failed cursor",
             |s| {
@@ -503,6 +503,7 @@ fn run_contract_rejects_invalid_consumption() {
             },
             "changed cursor on no match",
         ),
+        #[cfg(debug_assertions)]
         (
             "success window",
             |s| {
@@ -511,6 +512,7 @@ fn run_contract_rejects_invalid_consumption() {
             },
             "changed the source window",
         ),
+        #[cfg(debug_assertions)]
         (
             "failed window",
             |s| {
@@ -536,7 +538,58 @@ fn run_contract_rejects_invalid_consumption() {
             .or_else(|| panic.downcast_ref::<&str>().copied())
             .unwrap_or("");
         assert!(message.contains(expected), "{name}: {message}");
+        #[cfg(debug_assertions)]
+        assert!(message.contains("at byte"), "{name}: {message}");
+        assert_eq!(
+            message.contains("source:"),
+            cfg!(debug_assertions),
+            "{name}: {message}"
+        );
     }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(
+    expected = "inline rule custom-inline-rule changed cursor on no match\n  at byte 0, window end 1\n  source: \"x\""
+)]
+fn run_cursor_violation_reports_rule_name_and_source() {
+    let md = MarkdownIt::empty();
+    let mut document = Document::new(crate::document::Root::new());
+    let ruleset = RuleSet::new_named(
+        "custom-inline-rule",
+        run_rule(|state| {
+            state.pos += 1;
+            None
+        }),
+    );
+    let mut state = InlineState::new(&mut document, "x", 0, 1, &md, &ruleset, 0, 0);
+    state.tokenize();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "inline rule custom-inline-rule reported invalid run length 0")]
+fn run_panic_uses_registered_rule_name() {
+    let md = MarkdownIt::empty();
+    let mut document = Document::new(crate::document::Root::new());
+    let ruleset = RuleSet::new_named("custom-inline-rule", run_rule(|_| Some((None, 0))));
+    let mut state = InlineState::new(&mut document, "x", 0, 1, &md, &ruleset, 0, 0);
+    state.tokenize();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(
+    expected = "inline rule custom-check-rule reported invalid check length 2\n  at byte 0, remaining 1 bytes\n  source: \"x\""
+)]
+fn check_panic_reports_rule_name() {
+    let md = MarkdownIt::empty();
+    let mut document = Document::new(crate::document::Root::new());
+    let ruleset = RuleSet::new_named("custom-check-rule", check_rule(|_| Some(2)));
+    let mut state = check_state(&mut document, &md, &ruleset, "x");
+    let mut context = scan(&mut state, 0..1).unwrap();
+    let _ = context.skip_token();
 }
 
 #[test]

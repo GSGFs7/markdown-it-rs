@@ -503,7 +503,7 @@ impl<T: NodeValue> PluginInstaller for ConfiguredInlineContainer<T> {
         let check = Arc::new(move |state: &mut InlineState<'_>| check_container.check(state));
 
         md.inline
-            .add_dynamic_rule(mark, container.marker, run, check)
+            .add_dynamic_rule(mark, container.rule_label(), container.marker, run, check)
             .after_named("text")
             .before_all();
     }

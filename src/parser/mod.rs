@@ -15,6 +15,8 @@
 //! returns a builder for ordering the new rule relative to existing ones.
 pub mod block;
 pub mod core;
+#[cfg(debug_assertions)]
+mod debug;
 pub mod inline;
 pub(crate) mod pipeline;
 mod rule;

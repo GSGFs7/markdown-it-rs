@@ -1,4 +1,7 @@
 //! Inline syntax rules and check sessions.
+mod contract;
+#[cfg(debug_assertions)]
+mod debug;
 mod dispatch;
 mod document;
 pub(crate) mod helpers;
@@ -8,8 +11,6 @@ mod rule;
 mod scan_hooks;
 mod state;
 mod text_scanner;
-#[cfg(debug_assertions)]
-mod validation;
 
 use std::sync::Arc;
 
@@ -30,6 +31,7 @@ pub(crate) use self::state::LinkContext;
 pub use self::text_scanner::TextScanner;
 use crate::common::RuleMark;
 use crate::common::ruler::Ruler;
+use crate::parser::rule::RegisteredRule;
 
 /// Register the core rule and text scanner that drive inline parsing.
 pub fn add(md: &mut crate::MarkdownIt) {
@@ -40,7 +42,7 @@ pub fn add(md: &mut crate::MarkdownIt) {
 /// Inline-level tokenizer.
 #[derive(Debug)]
 pub struct InlineParser {
-    ruler: Ruler<RuleMark, InlineRuleFns, RuleSet>,
+    ruler: Ruler<RuleMark, RegisteredRule<InlineRuleFns>, RuleSet>,
 }
 
 impl Default for InlineParser {
@@ -94,19 +96,22 @@ impl InlineParser {
     pub(crate) fn add_dynamic_rule(
         &mut self,
         mark: RuleMark,
+        label: &str,
         marker: char,
         run: Arc<DynamicRunFn>,
         check: Arc<DynamicCheckFn>,
     ) -> RuleBuilder<'_> {
-        let item = self.ruler.add(
-            mark,
-            InlineRuleFns {
-                run: InlineRunRunner::Dynamic(run),
-                check: InlineCheckRunner::Dynamic(check),
-                marker,
-                literal: false,
-            },
-        );
+        let fns = InlineRuleFns {
+            run: InlineRunRunner::Dynamic(run),
+            check: InlineCheckRunner::Dynamic(check),
+            marker,
+            literal: false,
+        };
+        #[cfg(debug_assertions)]
+        let fns = (label.to_owned().into(), fns);
+        #[cfg(not(debug_assertions))]
+        let _ = label;
+        let item = self.ruler.add(mark, fns);
         RuleBuilder::new(item)
     }
 }

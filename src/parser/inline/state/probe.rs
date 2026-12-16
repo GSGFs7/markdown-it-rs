@@ -2,7 +2,6 @@
 
 use super::InlineState;
 use crate::common::stack;
-use crate::parser::inline::InlineRuleFns;
 
 impl<'a> InlineState<'a> {
     /// Advance over one checked span without emitting nodes and without
@@ -183,27 +182,4 @@ impl<'a> InlineState<'a> {
 
         Some(len)
     }
-
-    #[inline(always)]
-    fn run_check(&mut self, rule_index: usize, entry: &InlineRuleFns) -> Option<usize> {
-        let check = |state: &mut InlineState<'_>| entry.check.call(state);
-        #[cfg(debug_assertions)]
-        let matched = crate::parser::inline::validation::check_inline(self, rule_index, check);
-        #[cfg(not(debug_assertions))]
-        let matched = check(self);
-
-        if let Some(len) = matched {
-            check_progress(rule_index, self.remaining(), len);
-        }
-        matched
-    }
-}
-
-/// Assert that a successful check consumes a non-empty, in-bounds UTF-8 span.
-#[inline]
-fn check_progress(index: usize, remaining: &str, len: usize) {
-    assert!(
-        len > 0 && remaining.get(..len).is_some(),
-        "inline rule {index} reported invalid check length {len}"
-    );
 }

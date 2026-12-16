@@ -1,5 +1,12 @@
 //! Shared ordering builder implementation for parser rule chains.
 
+// Keep diagnostic names attached through sorting, then split them out of
+// the dispatch entries. Release registration stores just the rule functions.
+#[cfg(debug_assertions)]
+pub(crate) type RegisteredRule<F> = (std::borrow::Cow<'static, str>, F);
+#[cfg(not(debug_assertions))]
+pub(crate) type RegisteredRule<F> = F;
+
 macro_rules! rule_builder {
     ($var: ident, $item: ty) => {
         /// Adjust positioning of a newly added rule in the chain.

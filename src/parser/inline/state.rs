@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::cell::{OnceCell, Ref, RefMut};
 use std::ops::Range;
 
-use super::{InlineRuleFns, InlineRunRunner, RuleSet, ScanHook};
+use super::{RuleSet, ScanHook};
 use crate::MarkdownIt;
 use crate::common::extset::{InlineRootExtSet, RootExtSet};
 use crate::common::stack;
@@ -327,7 +327,7 @@ impl<'a> InlineState<'a> {
         let source = self.src.as_ref();
 
         #[cfg(debug_assertions)]
-        super::validation::inline_range(source, start, end);
+        super::debug::inline_range(source, start, end);
 
         let child = InlineState {
             src: Cow::Borrowed(source),
@@ -493,29 +493,6 @@ impl<'a> InlineState<'a> {
             .get_or_init(|| super::select_scan_hooks(self.md, &self.src))
     }
 
-    // --- Rule execution ---
-
-    #[inline(always)]
-    fn run_rule(&mut self, index: usize, entry: &InlineRuleFns) -> Option<(Option<NodeId>, usize)> {
-        let run = |state: &mut InlineState<'_>| match &entry.run {
-            InlineRunRunner::Static(run) => run(state),
-            InlineRunRunner::Dynamic(run) => run(state),
-        };
-
-        // additional checks
-        #[cfg(debug_assertions)]
-        let result = super::validation::run_inline(self, index, run);
-
-        // normal, faster
-        #[cfg(not(debug_assertions))]
-        let result = {
-            let _ = index;
-            run(self)
-        };
-
-        result
-    }
-
     // --- Main parsing loop ---
 
     fn tokenize(&mut self) {
@@ -555,17 +532,7 @@ impl<'a> InlineState<'a> {
             let mut matched = None;
             for &index in &rules.candidates(marker)[skip_text..] {
                 let entry = &rules.entries[index];
-                let start = self.pos;
-
                 if let Some(result) = self.run_rule(index, entry) {
-                    inline_progress(
-                        index,
-                        self.src.as_ref(),
-                        start,
-                        self.pos,
-                        self.pos_max,
-                        result.1,
-                    );
                     matched = Some(result);
                     break;
                 }
@@ -714,20 +681,6 @@ fn owned_text(mut content: String, start: usize, end: usize) -> Text {
         content.drain(..start);
     }
     Text::from_string_buffer(content)
-}
-
-/// Assert that a successful rule advances from `start` and stays within the
-/// source window on a UTF-8 boundary. Also enforced in release builds, since a
-/// zero-length success would rerun the rule forever.
-#[inline]
-fn inline_progress(index: usize, src: &str, start: usize, pos: usize, pos_max: usize, len: usize) {
-    assert!(
-        len > 0
-            && pos
-                .checked_add(len)
-                .is_some_and(|end| end > start && end <= pos_max && src.get(pos..end).is_some()),
-        "inline rule {index} reported invalid run length {len} at {pos} (started at {start})"
-    );
 }
 
 #[cfg(test)]

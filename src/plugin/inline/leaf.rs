@@ -220,7 +220,7 @@ impl<T: NodeValue> PluginInstaller for ConfiguredLeaf<T> {
         });
 
         md.inline
-            .add_dynamic_rule(mark, leaf.marker, run, check)
+            .add_dynamic_rule(mark, leaf.rule_label(), leaf.marker, run, check)
             .after_named("text")
             .before_all();
     }

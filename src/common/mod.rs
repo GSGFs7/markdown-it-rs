@@ -5,6 +5,8 @@
 //! (`sourcemap`, behind the `sourcemap` feature), and Markdown character/entity
 //! helpers ([`utils`]).
 
+#[cfg(debug_assertions)]
+pub(crate) mod debug;
 pub mod extset;
 pub mod ruler;
 mod scope_guard;
