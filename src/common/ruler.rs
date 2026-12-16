@@ -192,15 +192,16 @@ impl<M: Eq + Hash + Clone + Debug, T: Clone, C> Ruler<M, T, C> {
             }
         }
 
-        if result.len() != self.deps.len() {
-            #[cfg(debug_assertions)]
-            if let Some(path) = self.describe_cycle(&deps_order, &deps_graph, &indegree) {
-                panic!("cyclic dependency: {path}");
-            }
-
-            // if you see this in debug mode, report it as a bug
-            panic!("cyclic dependency: (use debug mode for more details)");
+        #[cfg(debug_assertions)]
+        if result.len() != self.deps.len()
+            && let Some(path) = self.describe_cycle(&deps_order, &deps_graph, &indegree)
+        {
+            panic!("cyclic dependency: {path}");
         }
+        assert!(
+            result.len() == self.deps.len(),
+            "cyclic dependency: (use debug mode for more details)"
+        );
 
         result
     }
