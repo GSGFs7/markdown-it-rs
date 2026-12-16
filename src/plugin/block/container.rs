@@ -235,7 +235,8 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
         window_end: usize,
         layout: BlockContainerLayout,
     ) -> usize {
-        assert!(
+        assert_rule!(
+            state,
             layout.open_lines > 0,
             "block container rule {:?} must consume at least one opening line",
             self.rule_label()
@@ -243,9 +244,19 @@ impl<T: NodeValue> ConfiguredBlockContainer<T> {
         let total = layout
             .open_lines
             .checked_add(layout.body_lines)
-            .and_then(|total| total.checked_add(layout.close_lines))
-            .expect("block container line counts overflowed");
-        assert!(
+            .and_then(|total| total.checked_add(layout.close_lines));
+        #[cfg(debug_assertions)]
+        let total = total.unwrap_or_else(|| {
+            panic!(
+                "block container rule {:?} line counts overflowed\n  {}",
+                self.rule_label(),
+                state.diagnostic_context()
+            )
+        });
+        #[cfg(not(debug_assertions))]
+        let total = total.expect("block container line counts overflowed");
+        assert_rule!(
+            state,
             state
                 .line
                 .checked_add(total)

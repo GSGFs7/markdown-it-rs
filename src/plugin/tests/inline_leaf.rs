@@ -224,7 +224,16 @@ fn multiple_unnamed_rules_diagnostic_includes_rule_index() {
 }
 
 #[test]
-#[should_panic(expected = "inline plugin rule \"named:bad\" succeeded without consuming input")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(
+        expected = "inline plugin rule \"named:bad\" succeeded without consuming input\n  at byte 4\n  source: \"雪 @\""
+    )
+)]
+#[cfg_attr(
+    not(debug_assertions),
+    should_panic(expected = "inline plugin rule \"named:bad\" succeeded without consuming input")
+)]
 fn named_rule_diagnostic_includes_plugin_and_rule_name() {
     #[derive(Debug)]
     struct Item;
@@ -235,7 +244,7 @@ fn named_rule_diagnostic_includes_plugin_and_rule_name() {
         .parse(|_| Some(Item))
         .render_text(|_, _| {})
         .finish();
-    MarkdownIt::builder().plugin(plugin).build().render("@");
+    MarkdownIt::builder().plugin(plugin).build().render("雪 @");
 }
 
 #[test]

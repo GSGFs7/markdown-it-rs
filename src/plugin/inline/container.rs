@@ -433,9 +433,9 @@ impl<T: NodeValue> ConfiguredInlineContainer<T> {
             (value, cx.take_parts(), cx.consumed_bytes())
         };
 
-        assert_progress(self.rule_label(), state.remaining(), consumed);
+        assert_progress(self.rule_label(), state, consumed);
         for range in &parts {
-            assert_part_range(self.rule_label(), state.remaining(), range, consumed);
+            assert_part_range(self.rule_label(), state, range, consumed);
         }
 
         let node = state.document.create_node(value);
@@ -469,9 +469,9 @@ impl<T: NodeValue> ConfiguredInlineContainer<T> {
         };
 
         for range in &parts {
-            assert_part_range(self.rule_label(), state.remaining(), range, consumed);
+            assert_part_range(self.rule_label(), state, range, consumed);
         }
-        assert_progress(self.rule_label(), state.remaining(), consumed);
+        assert_progress(self.rule_label(), state, consumed);
 
         Some(consumed)
     }
@@ -509,20 +509,29 @@ impl<T: NodeValue> PluginInstaller for ConfiguredInlineContainer<T> {
     }
 }
 
-pub(super) fn assert_part_range(rule: &str, source: &str, range: &Range<usize>, consumed: usize) {
-    assert!(
-        range.end <= consumed && source.get(range.clone()).is_some(),
+pub(super) fn assert_part_range(
+    rule: &str,
+    state: &InlineState<'_>,
+    range: &Range<usize>,
+    consumed: usize,
+) {
+    assert_rule!(
+        state,
+        range.end <= consumed && state.remaining().get(range.clone()).is_some(),
         "inline container rule {rule:?} recorded an invalid part range {range:?} for {consumed} consumed bytes"
     );
 }
 
-pub(super) fn assert_progress(rule: &str, source: &str, consumed: usize) {
-    assert!(
+pub(super) fn assert_progress(rule: &str, _state: &InlineState<'_>, consumed: usize) {
+    assert_rule!(
+        _state,
         consumed > 0,
         "inline container rule {rule:?} succeeded without consuming input"
     );
-    debug_assert!(
-        source.get(..consumed).is_some(),
+    #[cfg(debug_assertions)]
+    assert_rule!(
+        _state,
+        _state.remaining().get(..consumed).is_some(),
         "inline container rule {rule:?} consumed past the source window or split a UTF-8 character"
     );
 }

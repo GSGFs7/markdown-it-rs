@@ -190,7 +190,16 @@ fn inline_container_rejects_overflow_sized_child_range() {
 }
 
 #[test]
-#[should_panic(expected = "succeeded without consuming input")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(
+        expected = "inline container rule \"empty\" succeeded without consuming input\n  at byte 2\n  source: \"x {\""
+    )
+)]
+#[cfg_attr(
+    not(debug_assertions),
+    should_panic(expected = "inline container rule \"empty\" succeeded without consuming input")
+)]
 fn configured_inline_container_rejects_zero_length_success() {
     let empty = PluginSpec::new("empty")
         .inline_container::<Span>()
@@ -202,7 +211,7 @@ fn configured_inline_container_rejects_zero_length_success() {
         .html_tag("span")
         .finish();
 
-    MarkdownIt::builder().plugin(empty).build().render("{");
+    MarkdownIt::builder().plugin(empty).build().render("x {");
 }
 
 #[test]

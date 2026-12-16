@@ -81,6 +81,14 @@ impl InlineState<'_> {
             crate::common::debug::source_context(&self.src, self.pos),
         )
     }
+
+    pub(crate) fn diagnostic_context(&self) -> String {
+        format!(
+            "at byte {}\n  source: {}",
+            self.pos,
+            crate::common::debug::source_context(&self.src, self.pos)
+        )
+    }
 }
 
 #[derive(Debug, PartialEq)]

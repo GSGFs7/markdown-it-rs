@@ -53,6 +53,8 @@
 //!   registration wins (matching [`MarkdownIt::add_renderer`](crate::MarkdownIt::add_renderer)).
 //!   Use a newtype when different plugins need distinct rendering.
 
+#[macro_use]
+mod macros;
 mod block;
 mod builder;
 mod container_context;

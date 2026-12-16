@@ -173,12 +173,15 @@ impl<T: NodeValue> ConfiguredBlockLeaf<T> {
         let value = (self.parse)(&mut cx)?;
         let consumed = cx.consumed_lines();
 
-        assert!(
+        assert_rule!(
+            state,
             consumed > 0,
             "block plugin rule {:?} succeeded without consuming input",
             self.rule_label()
         );
-        debug_assert!(
+        #[cfg(debug_assertions)]
+        assert_rule!(
+            state,
             state
                 .line
                 .checked_add(consumed)

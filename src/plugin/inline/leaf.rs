@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::MarkdownIt;
-use crate::document::{Document, NodeId, NodeValue};
+use crate::document::NodeValue;
 use crate::parser::inline::InlineState;
 use crate::plugin::renderer::{HtmlCallbackRenderer, Renderers, TextCallbackRenderer};
 use crate::plugin::spec::{PluginInstallContext, PluginInstaller};
@@ -113,7 +113,7 @@ impl<T: NodeValue> InlineLeafBuilder<T> {
 
     /// Allow finishing without registering any [`NodeRenderer`]s.
     ///
-    /// Use this for AST-only nodes consumed directly from [`Document`]
+    /// Use this for AST-only nodes consumed directly from [`Document`](crate::document::Document)
     /// (for example, in native UI renderers) that do not target text or HTML
     /// output formats.
     pub fn ast_only(mut self) -> Self {
@@ -153,38 +153,27 @@ impl<T: NodeValue> ConfiguredLeaf<T> {
         self.rule.as_deref().unwrap_or("<unnamed>")
     }
 
-    fn parse(&self, source: &str, markdown_it: &MarkdownIt) -> Option<(T, usize)> {
-        let mut cx = InlinePluginState::new(source, markdown_it);
+    fn parse(&self, state: &InlineState<'_>) -> Option<(T, usize)> {
+        let source = state.remaining();
+        let mut cx = InlinePluginState::new(source, state.markdown_it());
         let value = (self.parse)(&mut cx)?;
         let consumed = cx.consumed_bytes();
 
-        assert!(
+        assert_rule!(
+            state,
             consumed > 0,
             "inline plugin rule {:?} succeeded without consuming input",
             self.rule_label()
         );
-        debug_assert!(
+        #[cfg(debug_assertions)]
+        assert_rule!(
+            state,
             source.get(..consumed).is_some(),
             "inline plugin rule {:?} consumed past the source window",
             self.rule_label()
         );
 
         Some((value, consumed))
-    }
-
-    fn run(
-        &self,
-        document: &mut Document,
-        source: &str,
-        markdown_it: &MarkdownIt,
-    ) -> Option<(NodeId, usize)> {
-        let (value, consumed) = self.parse(source, markdown_it)?;
-        Some((document.create_node(value), consumed))
-    }
-
-    fn check(&self, source: &str, markdown_it: &MarkdownIt) -> Option<usize> {
-        self.parse(source, markdown_it)
-            .map(|(_, consumed)| consumed)
     }
 }
 
@@ -206,17 +195,13 @@ impl<T: NodeValue> PluginInstaller for ConfiguredLeaf<T> {
 
         let run_leaf = Arc::clone(&leaf);
         let run = Arc::new(move |state: &mut InlineState<'_>| {
-            let md = state.markdown_it();
-            let (source, document) = state.remaining_and_document();
-            run_leaf
-                .run(document, source, md)
-                .map(|(node, len)| (Some(node), len))
+            let (value, len) = run_leaf.parse(state)?;
+            Some((Some(state.document.create_node(value)), len))
         });
 
         let check_leaf = Arc::clone(&leaf);
         let check = Arc::new(move |state: &mut InlineState<'_>| {
-            let md = state.markdown_it();
-            check_leaf.check(state.remaining(), md)
+            check_leaf.parse(state).map(|(_, len)| len)
         });
 
         md.inline

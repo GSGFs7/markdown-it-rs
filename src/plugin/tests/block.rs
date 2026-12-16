@@ -101,7 +101,16 @@ fn configured_block_leaf_check_rejects_indented_code_like_builtin_rules() {
 }
 
 #[test]
-#[should_panic(expected = "succeeded without consuming input")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(
+        expected = "block plugin rule \"empty\" succeeded without consuming input\n  at line 1\n  source: \"\\nanything\""
+    )
+)]
+#[cfg_attr(
+    not(debug_assertions),
+    should_panic(expected = "block plugin rule \"empty\" succeeded without consuming input")
+)]
 fn configured_block_leaf_rejects_zero_line_success() {
     let leaf = PluginSpec::new("empty")
         .block_leaf::<Notice>()
@@ -114,7 +123,7 @@ fn configured_block_leaf_rejects_zero_line_success() {
     MarkdownIt::builder()
         .plugin(leaf)
         .build()
-        .render("anything");
+        .render("\nanything");
 }
 
 #[test]
@@ -278,7 +287,18 @@ fn block_container_and_leaf_share_installation_order() {
 }
 
 #[test]
-#[should_panic(expected = "consumed past the source window")]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(
+        expected = "block container rule \"cross-outdent\" consumed past the source window\n  at line 0\n  source: \"- %%%\\n  body\\n\\noutside\\nlast\""
+    )
+)]
+#[cfg_attr(
+    not(debug_assertions),
+    should_panic(
+        expected = "block container rule \"cross-outdent\" consumed past the source window"
+    )
+)]
 fn configured_block_container_rejects_layout_past_outdent_window() {
     #[derive(Debug)]
     struct CrossOutdent;
@@ -302,6 +322,26 @@ fn configured_block_container_rejects_layout_past_outdent_window() {
         .plugin(container)
         .build()
         .render("- %%%\n  body\n\noutside\nlast");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(
+    expected = "block container rule \"overflow\" line counts overflowed\n  at line 0\n  source: \"%%%\""
+)]
+fn block_container_reports_overflow_at_opening_line() {
+    let container = PluginSpec::new("overflow")
+        .block_container::<Notice>()
+        .parse(|cx| {
+            cx.open_lines(1).body_lines(usize::MAX);
+            Some(Notice("bad".into()))
+        })
+        .html_tag("div")
+        .finish();
+    MarkdownIt::builder()
+        .plugin(container)
+        .build()
+        .render("%%%");
 }
 
 #[test]

@@ -78,6 +78,14 @@ impl BlockState<'_> {
         let offset = self.line_byte_offset(line).unwrap_or(self.src.len());
         crate::common::debug::source_context(self.src, offset)
     }
+
+    pub(crate) fn diagnostic_context(&self) -> String {
+        format!(
+            "at line {}\n  source: {}",
+            self.line,
+            self.line_source_context(self.line)
+        )
+    }
 }
 
 #[derive(Debug, PartialEq)]
