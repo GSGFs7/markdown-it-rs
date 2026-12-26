@@ -8,6 +8,10 @@
 //! [`available_themes`] to switch themes, and [`set_to_classed`] / [`theme_css`] for
 //! stylesheet-based highlighting.
 //!
+//! During parsing, [`SyntectRule`] replaces each [`CodeBlock`] / [`CodeFence`] node that
+//! syntect can highlight with a [`SyntectSnippet`], before HTML renderers such as
+//! [`crate::plugins::extra::highlight`] run.
+//!
 //! ```rust
 //! let mut md = markdown_it::MarkdownIt::empty();
 //! markdown_it::plugins::cmark::add(&mut md);

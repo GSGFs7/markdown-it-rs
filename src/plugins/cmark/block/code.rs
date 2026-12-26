@@ -10,6 +10,13 @@ use crate::render::{NodeRenderer, RenderContext, write_html_close, write_html_op
 
 const CODE_INDENT: i32 = 4;
 
+pub fn add(md: &mut MarkdownIt) {
+    md.block.add_rule::<CodeScanner>();
+    md.add_renderer::<CodeBlock, _>("html", CodeBlockRenderer);
+    md.add_renderer::<CodeBlock, _>("text", CodeBlockTextRenderer);
+    md.max_indent = CODE_INDENT;
+}
+
 #[derive(Debug)]
 pub struct CodeBlock {
     content: String,
@@ -44,13 +51,9 @@ impl NodeRenderer<CodeBlock> for CodeBlockRenderer {
         context: &mut RenderContext<'_>,
         output: &mut crate::render::Writer,
     ) {
-        context.cr(output);
-        write_html_open(output, "pre", &[]);
-        write_html_open(output, "code", node.attrs());
-        output.write_escaped_html(&code.content);
-        write_html_close(output, "code");
-        write_html_close(output, "pre");
-        context.cr(output);
+        render_code_block_html(node, code, context, output, |content, output| {
+            output.write_escaped_html(content);
+        });
     }
 }
 
@@ -68,13 +71,6 @@ impl NodeRenderer<CodeBlock> for CodeBlockTextRenderer {
         output.write_str(&code.content);
         context.cr(output);
     }
-}
-
-pub fn add(md: &mut MarkdownIt) {
-    md.block.add_rule::<CodeScanner>();
-    md.add_renderer::<CodeBlock, _>("html", CodeBlockRenderer);
-    md.add_renderer::<CodeBlock, _>("text", CodeBlockTextRenderer);
-    md.max_indent = CODE_INDENT;
 }
 
 #[doc(hidden)]
@@ -122,4 +118,20 @@ impl BlockRule for CodeScanner {
 
         Some((Some(node), last - state.line))
     }
+}
+
+pub(crate) fn render_code_block_html(
+    node: &Node,
+    code: &CodeBlock,
+    context: &mut RenderContext<'_>,
+    output: &mut crate::render::Writer,
+    write_body: impl FnOnce(&str, &mut crate::render::Writer),
+) {
+    context.cr(output);
+    write_html_open(output, "pre", &[]);
+    write_html_open(output, "code", node.attrs());
+    write_body(&code.content, output);
+    write_html_close(output, "code");
+    write_html_close(output, "pre");
+    context.cr(output);
 }

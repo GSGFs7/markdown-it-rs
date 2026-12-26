@@ -17,6 +17,12 @@ use crate::render::{
 
 pub(crate) const DEFAULT_LANG_PREFIX: &str = "language-";
 
+pub fn add(md: &mut MarkdownIt) {
+    md.block.add_rule::<FenceScanner>();
+    md.add_renderer::<CodeFence, _>("html", CodeFenceRenderer);
+    md.add_renderer::<CodeFence, _>("text", CodeFenceTextRenderer);
+}
+
 #[derive(Debug)]
 pub struct CodeFence {
     /// Info string after the opening marker.
@@ -65,36 +71,9 @@ impl NodeRenderer<CodeFence> for CodeFenceRenderer {
         context: &mut RenderContext<'_>,
         output: &mut crate::render::Writer,
     ) {
-        let info = unescape_all(&fence.info);
-        let lang_name = info
-            .split(is_js_whitespace)
-            .find(|part| !part.is_empty())
-            .unwrap_or("");
-        let attrs = node.attrs();
-
-        if lang_name.is_empty() {
-            write_html_open(output, "pre", &[]);
-            write_html_open(output, "code", attrs);
-        } else {
-            let lang_prefix = context
-                .options()
-                .lang_prefix
-                .as_deref()
-                .unwrap_or(DEFAULT_LANG_PREFIX);
-            if attrs.is_empty() {
-                output.write_str("<pre><code class=\"");
-                output.write_escaped_html(lang_prefix);
-                output.write_escaped_html(lang_name);
-                output.write_str("\">");
-            } else {
-                render_code_fence_open_with_attrs(output, attrs, lang_prefix, lang_name);
-            }
-        }
-
-        output.write_escaped_html(&fence.content);
-        write_html_close(output, "code");
-        write_html_close(output, "pre");
-        context.cr(output);
+        render_code_fence_html(node, fence, context, output, |content, _, _, output| {
+            output.write_escaped_html(content);
+        });
     }
 }
 
@@ -127,12 +106,6 @@ impl NodeRenderer<CodeFence> for CodeFenceTextRenderer {
         output.write_str(&fence.content);
         context.cr(output);
     }
-}
-
-pub fn add(md: &mut MarkdownIt) {
-    md.block.add_rule::<FenceScanner>();
-    md.add_renderer::<CodeFence, _>("html", CodeFenceRenderer);
-    md.add_renderer::<CodeFence, _>("text", CodeFenceTextRenderer);
 }
 
 /// Set the default CSS class prefix for fenced code blocks on [`MarkdownIt::render_options`].
@@ -266,6 +239,46 @@ impl BlockRule for FenceScanner {
             next_line - state.line + if have_end_marker { 1 } else { 0 },
         ))
     }
+}
+
+pub(crate) fn render_code_fence_html(
+    node: &Node,
+    fence: &CodeFence,
+    context: &mut RenderContext<'_>,
+    output: &mut crate::render::Writer,
+    write_body: impl FnOnce(&str, &str, &str, &mut crate::render::Writer),
+) {
+    let info = unescape_all(&fence.info);
+    let trimmed = info.trim_start_matches(is_js_whitespace);
+    let (lang_name, raw_rest) = match trimmed.find(is_js_whitespace) {
+        Some(split_at) => (&trimmed[..split_at], &trimmed[split_at..]),
+        None => (trimmed, ""),
+    };
+    let attrs = node.attrs();
+
+    if lang_name.is_empty() {
+        write_html_open(output, "pre", &[]);
+        write_html_open(output, "code", attrs);
+    } else {
+        let lang_prefix = context
+            .options()
+            .lang_prefix
+            .as_deref()
+            .unwrap_or(DEFAULT_LANG_PREFIX);
+        if attrs.is_empty() {
+            output.write_str("<pre><code class=\"");
+            output.write_escaped_html(lang_prefix);
+            output.write_escaped_html(lang_name);
+            output.write_str("\">");
+        } else {
+            render_code_fence_open_with_attrs(output, attrs, lang_prefix, lang_name);
+        }
+    }
+
+    write_body(&fence.content, lang_name, raw_rest, output);
+    write_html_close(output, "code");
+    write_html_close(output, "pre");
+    context.cr(output);
 }
 
 #[cfg(test)]
