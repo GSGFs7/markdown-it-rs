@@ -1,4 +1,21 @@
-//! Custom HTML syntax highlighting callback for fenced and indented code blocks.
+//! HTML syntax highlighting for code blocks and a custom highlighting callback.
+//!
+//! ## Choosing a highlighter
+//!
+//! Highlighting is off by default. Enabling a Cargo feature makes a backend available.
+//! To use it, register the corresponding plugin from [`plugins::extra`](super) after
+//! CommonMark setup.
+//!
+//! - **Limn** is a good starting point for HTML output. Enable `limn` and call
+//!   `limn::add`. It highlights labelled fences on each HTML render and preserves
+//!   the original code blocks in the AST.
+//! - **Syntect** supports highlighting specific lines (e.g. `rust {1,3}`). Enable
+//!   `syntect` and call `syntect::add`. It replaces code blocks with highlighted
+//!   snippets during parsing, so repeated renders of the same document reuse the HTML.
+//! - **Custom callback** lets you use your own highlighter for fenced and indented
+//!   code blocks. Call [`highlight::add`](add) without enabling either backend feature.
+//!
+//! ## Using a custom callback
 //!
 //! Call [`add`] after [`crate::plugins::cmark::add`] (or on [`MarkdownIt::new`]) to override
 //! only the `"html"` renderers for [`CodeFence`] and [`CodeBlock`]. The default
