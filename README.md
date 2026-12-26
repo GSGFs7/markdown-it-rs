@@ -139,6 +139,8 @@ Higher is better. Geomean values above 1× favor `markdown-it-rs`.
   Rust. Useful when raw HTML is enabled and output is untrusted.
 - [lol-html](https://github.com/cloudflare/lol-html) — a streaming HTML parser
   and rewriter, useful for transforming rendered HTML without a full DOM.
+- [limn-hl](https://crates.io/crates/limn-hl) — HTML code highlighting via
+  `plugins::extra::limn` with the `limn` feature.
 - [syntect](https://github.com/trishume/syntect) — the syntax highlighting
   engine used by `plugins::extra::syntect`.
 - [katex-rs](https://github.com/katex-rs/katex-rs) — a Rust KaTeX

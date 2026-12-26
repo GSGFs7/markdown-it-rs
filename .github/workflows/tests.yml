@@ -50,6 +50,8 @@ jobs:
             args: --no-default-features --features cli
           - name: KaTeX only
             args: --no-default-features --features katex
+          - name: Limn only
+            args: --no-default-features --features limn
           - name: syntect only
             args: --no-default-features --features syntect
           - name: linkify with source maps

@@ -75,6 +75,7 @@
 //! | --- | :---: | --- |
 //! | `linkify` | yes | Auto-linkify bare URLs and email addresses (`plugins::extra::linkify`). |
 //! | `sourcemap` | no | Record source byte ranges on AST nodes (`common::sourcemap`, `plugins::sourcepos`). |
+//! | `limn` | no | HTML code highlighting with Limn (`plugins::extra::limn`). |
 //! | `syntect` | no | Syntax highlighting for code blocks (`plugins::extra::syntect`). |
 //! | `katex` | no | KaTeX HTML rendering for [`plugins::extra::math`]. |
 //! | `cli` | no | Builds the `markdown-it` command-line binary. |

@@ -67,6 +67,7 @@ default = ["linkify"]
 sourcemap = []
 cli = ["dep:clap"]
 katex = ["dep:katex-rs"]
+limn = ["dep:limn-hl"]
 syntect = ["dep:syntect", "dep:two-face"]
 
 [dependencies]
@@ -74,6 +75,7 @@ clap = { version = ">= 4.5.0, < 5", optional = true }
 downcast-rs = ">= 2.0.0, < 3"
 entities = ">= 1.0.0, < 2"
 katex-rs = { version = ">= 0.4.0, < 0.5", optional = true }
+limn-hl = { version = ">= 0.10.2, < 0.11", optional = true, default-features = false, features = ["render", "all-langs"] }
 linkify = { package = "markdown-it-rs-linkify", version = "0.1.0", path = "crates/markdown-it-rs-linkify", optional = true }
 memchr = ">= 2.6.0, < 3"
 mdurl = { package = "markdown-it-rs-url", version = "0.2.0", path = "crates/markdown-it-rs-url" }

@@ -576,6 +576,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "limn-hl"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d00fb2e9592112058c2107843cdf3e17efc9920c85a23d0d6a17ed09ed8fae6"
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -595,6 +601,7 @@ dependencies = [
  "downcast-rs",
  "entities",
  "katex-rs",
+ "limn-hl",
  "markdown-it-rs-linkify",
  "markdown-it-rs-smallstr",
  "markdown-it-rs-url",

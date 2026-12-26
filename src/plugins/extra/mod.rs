@@ -6,6 +6,7 @@
 //! - [`smartquotes`], [`typographer`]
 //! - [`footnote`], [`front_matter`], [`heading_anchors`]
 //! - [`highlight`] custom HTML code highlighting callback
+//! - `limn` HTML code highlighting (feature `limn`)
 //! - `syntect` code highlighting (feature `syntect`)
 //! - [`math`] (`$...$` / `$$...$$`, feature `katex`)
 //!
@@ -28,6 +29,8 @@ pub mod footnote;
 pub mod front_matter;
 pub mod heading_anchors;
 pub mod highlight;
+#[cfg(feature = "limn")]
+pub mod limn;
 #[cfg(feature = "linkify")]
 pub mod linkify;
 pub mod mark;
