@@ -122,6 +122,16 @@ impl Default for SessionExtStorage {
 }
 
 impl SessionExtStorage {
+    // Keep the hash table lookup out of the common inline path.
+    #[inline(never)]
+    fn map_get_or_insert_with(
+        map: &mut ExtMap,
+        key: TypeKey,
+        make: impl FnOnce() -> Box<dyn Extension>,
+    ) -> &mut dyn Extension {
+        map.entry(key).or_insert_with(make).as_mut()
+    }
+
     #[cold]
     #[inline(never)]
     fn promote_and_insert(
@@ -135,10 +145,9 @@ impl SessionExtStorage {
                 map.insert(k, v);
             }
         }
-        map.insert(key, value);
         *self = Self::Map(map);
         match self {
-            Self::Map(map) => map.get_mut(&key).unwrap().as_mut(),
+            Self::Map(map) => map.entry(key).or_insert(value).as_mut(),
             Self::Inline(_) => unreachable!(),
         }
     }
@@ -222,18 +231,21 @@ impl ExtStorage for SessionExtStorage {
         make: impl FnOnce() -> Box<dyn Extension>,
     ) -> &mut dyn Extension {
         match self {
-            Self::Inline([Some((k0, v0)), _]) if *k0 == key => v0.as_mut(),
-            Self::Inline([_, Some((k1, v1))]) if *k1 == key => v1.as_mut(),
-            Self::Inline([slot @ None, _]) | Self::Inline([_, slot @ None]) => {
-                // Evaluate `make` before mutating `self` so panics leave existing entries intact.
-                let value = make();
-                slot.insert((key, value)).1.as_mut()
+            // Decide whether to promote before borrowing a slot for the return value.
+            Self::Inline([Some((k, _)), second])
+                if *k != key && second.as_ref().is_some_and(|(other, _)| *other != key) =>
+            {
+                self.promote_and_insert(key, make())
             }
-            Self::Inline(_) => {
-                let value = make();
-                self.promote_and_insert(key, value)
+            Self::Inline([Some((k, value)), second]) => {
+                if *k == key {
+                    value.as_mut()
+                } else {
+                    second.get_or_insert_with(|| (key, make())).1.as_mut()
+                }
             }
-            Self::Map(map) => map.entry(key).or_insert_with(make).as_mut(),
+            Self::Inline([first, _]) => first.insert((key, make())).1.as_mut(),
+            Self::Map(map) => Self::map_get_or_insert_with(map, key, make),
         }
     }
 
@@ -391,14 +403,14 @@ impl ExtStorage for NodeExtSlimStorage {
                     NodeExtInner::Map(_) => unreachable!(),
                 }
             }
-            Some(boxed) => match boxed.as_mut() {
-                NodeExtInner::One((k, v)) if *k == key => v.as_mut(),
-                inner @ NodeExtInner::One(_) => {
-                    let value = make();
-                    inner.promote_and_insert(key, value)
+            Some(boxed) => {
+                let inner = boxed.as_mut();
+                match inner {
+                    NodeExtInner::One((k, _)) if *k != key => inner.promote_and_insert(key, make()),
+                    NodeExtInner::One((_, v)) => v.as_mut(),
+                    NodeExtInner::Map(map) => map.entry(key).or_insert_with(make).as_mut(),
                 }
-                NodeExtInner::Map(map) => map.entry(key).or_insert_with(make).as_mut(),
-            },
+            }
         }
     }
 
@@ -715,6 +727,22 @@ mod tests {
         assert_eq!(set.remove::<u16>(), Some(33));
         assert!(set.is_empty());
         assert_eq!(set.len(), 0);
+    }
+
+    #[test]
+    fn inline_get_or_insert_is_lazy_across_promotion() {
+        let mut set = InlineRootExtSet::new();
+        set.get_or_insert(1u8);
+        set.get_or_insert(2u16);
+        assert_eq!(*set.get_or_insert_with::<u8>(|| panic!("first slot")), 1);
+        assert_eq!(*set.get_or_insert_with::<u16>(|| panic!("second slot")), 2);
+
+        *set.get_or_insert_with(|| 3u32) += 1;
+        assert_eq!(*set.get_or_insert_with::<u32>(|| panic!("map hit")), 4);
+        assert_eq!(*set.get_or_insert_with(|| 5u64), 5);
+        assert_eq!(set.get::<u8>(), Some(&1));
+        assert_eq!(set.get::<u16>(), Some(&2));
+        assert_eq!(set.len(), 4);
     }
 
     #[test]
