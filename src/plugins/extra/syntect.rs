@@ -22,7 +22,6 @@
 //! assert!(html.contains(r#"class="language-rust""#));
 //! ```
 
-use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, RwLock};
 
 use syntect::easy::HighlightLines;
@@ -152,6 +151,54 @@ impl Default for SyntectSettings {
     }
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct HighlightedLines {
+    ranges: Vec<(usize, usize)>,
+}
+
+impl HighlightedLines {
+    // Parse specs like "1, 4-7" into sorted, merged 1-based inclusive line ranges.
+    fn parse(spec: &str) -> Self {
+        let mut ranges = Vec::new();
+        for item in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some((start, end)) = item.split_once('-') {
+                if let (Ok(start), Ok(end)) = (start.parse::<usize>(), end.parse::<usize>()) {
+                    if start <= end && end > 0 {
+                        ranges.push((start.max(1), end));
+                    }
+                }
+            } else if let Ok(line) = item.parse::<usize>() {
+                if line > 0 {
+                    ranges.push((line, line));
+                }
+            }
+        }
+
+        // in-place double pointer merge
+        ranges.sort_unstable_by_key(|&(start, _)| start);
+        let mut write = 0;
+        for read in 0..ranges.len() {
+            let (start, end) = ranges[read];
+            if write > 0 && start <= ranges[write - 1].1.saturating_add(1) {
+                // (1,3),(4,5) -> (1,5)
+                ranges[write - 1].1 = ranges[write - 1].1.max(end);
+            } else {
+                // Since write <= read, this never overwrites unread ranges
+                ranges[write] = (start, end);
+                write += 1;
+            }
+        }
+        ranges.truncate(write);
+
+        Self { ranges }
+    }
+
+    fn contains(&self, line_no: usize) -> bool {
+        let idx = self.ranges.partition_point(|&(start, _)| start <= line_no);
+        idx > 0 && line_no <= self.ranges[idx - 1].1
+    }
+}
+
 struct FenceMeta {
     language: Option<String>,
     // highlight some lines
@@ -163,35 +210,15 @@ struct FenceMeta {
     //     Ok(())
     // }
     // ```
-    highlighted_lines: HashSet<usize>,
+    highlighted_lines: HighlightedLines,
 }
 
 struct HighlightOptions<'a> {
     prefix: &'static str,
-    highlighted_lines: &'a HashSet<usize>,
+    highlighted_lines: &'a HighlightedLines,
 }
 
 impl FenceMeta {
-    // parse "{1, 4-7}" -> Set[1, 4, 5, 6, 7]
-    fn parse_line_spec(spec: &str) -> HashSet<usize> {
-        let mut lines = HashSet::new();
-        for item in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            if let Some((start, end)) = item.split_once('-') {
-                // parse "4-7"
-                if let (Ok(start), Ok(end)) = (start.parse::<usize>(), end.parse::<usize>()) {
-                    if start <= end {
-                        lines.extend(start..=end);
-                    }
-                }
-            } else if let Ok(line) = item.parse::<usize>() {
-                // parse "1"
-                lines.insert(line);
-            }
-        }
-
-        lines
-    }
-
     // parse "rust{1, 3}rs" -> "{1, 3}"
     fn extract_highlight_spec(info: &str) -> Option<&str> {
         let start = info.find('{')?;
@@ -214,10 +241,10 @@ impl FenceMeta {
             // not any language provide
             (None, trimmed)
         } else if let Some(highlight_start) = first_part.find('{') {
-            // support attached line specs such as ```rust{1,3}
+            // support attached line specs such as ```rust{1, 3}
             (
                 Some(first_part[..highlight_start].to_string()),
-                &first_part[highlight_start..],
+                &trimmed[highlight_start..],
             )
         } else {
             // language + other mark
@@ -225,7 +252,7 @@ impl FenceMeta {
         };
 
         let highlighted_lines = Self::extract_highlight_spec(meta_part)
-            .map(Self::parse_line_spec)
+            .map(HighlightedLines::parse)
             .unwrap_or_default();
 
         FenceMeta {
@@ -248,7 +275,7 @@ fn highlight_node(
             code.as_str(),
             FenceMeta {
                 language: None,
-                highlighted_lines: HashSet::new(),
+                highlighted_lines: HighlightedLines::default(),
             },
         )
     } else {
@@ -460,7 +487,7 @@ fn render_inline_html(
         html.push_str("<span class=\"");
         html.push_str(options.prefix);
         html.push_str("line");
-        if options.highlighted_lines.contains(&line_no) {
+        if options.highlighted_lines.contains(line_no) {
             // mark as highlighted line. you may need to add styles to this class yourself
             html.push(' ');
             html.push_str(options.prefix);
@@ -494,7 +521,7 @@ fn render_classed_html(
         html.push_str("<span class=\"");
         html.push_str(options.prefix);
         html.push_str("line");
-        if options.highlighted_lines.contains(&line_no) {
+        if options.highlighted_lines.contains(line_no) {
             html.push(' ');
             html.push_str(options.prefix);
             html.push_str("line-highlighted");
@@ -556,6 +583,7 @@ fn push_scope_classes(html: &mut String, scope: Scope, prefix: &'static str) {
 
 #[cfg(test)]
 mod test {
+    use super::HighlightedLines;
     use crate::render::RenderOptions;
     use crate::{MarkdownIt, plugins};
 
@@ -588,5 +616,65 @@ mod test {
         let html = parser().render("    plain code\n");
 
         assert!(html.contains(r#"class="syntect-line""#));
+    }
+
+    #[test]
+    fn highlighted_lines_merges_and_validates_ranges() {
+        let lines = HighlightedLines::parse("5, 1-3, 2-4, 0, 0-1, 8-5, abc, 10-, 7-9, 10");
+
+        assert_eq!(lines.ranges, vec![(1, 5), (7, 10)]);
+        assert!(!lines.contains(0));
+        assert!(lines.contains(1));
+        assert!(lines.contains(5));
+        assert!(!lines.contains(6));
+        assert!(lines.contains(7));
+        assert!(lines.contains(10));
+        assert!(!lines.contains(11));
+    }
+
+    #[test]
+    fn highlighted_lines_handles_usize_max_ranges_without_expanding() {
+        let max = usize::MAX;
+        let spec = format!("1-{max}, {max}-{max}, {}-{}", max - 1, max);
+        let lines = HighlightedLines::parse(&spec);
+
+        assert_eq!(lines.ranges, vec![(1, max)]);
+        assert!(!lines.contains(0));
+        assert!(lines.contains(1));
+        assert!(lines.contains(max));
+    }
+
+    #[test]
+    fn huge_line_highlight_range_renders_safely() {
+        let src = format!("```rust {{1-{}}}\nlet a = 1;\nlet b = 2;\n```", usize::MAX);
+
+        let inline_html = parser().render(&src);
+        assert_eq!(
+            inline_html.matches("syntect-line-highlighted").count(),
+            2,
+            "inline mode should highlight both lines without expanding the range",
+        );
+
+        let mut classed = parser();
+        plugins::extra::syntect::set_to_classed(&mut classed);
+        let classed_html = classed.render(&src);
+        assert_eq!(
+            classed_html.matches("syntect-line-highlighted").count(),
+            2,
+            "classed mode should highlight both lines without expanding the range",
+        );
+    }
+
+    #[test]
+    fn attached_line_spec_with_spaces_highlights_expected_lines() {
+        let html = parser().render("```rust{1, 3}\nlet a = 1;\nlet b = 2;\nlet c = 3;\n```");
+
+        assert!(html.contains(r#"<code class="language-rust">"#));
+        let highlighted: Vec<_> = html
+            .split(r#"<span class="syntect-line"#)
+            .skip(1)
+            .map(|line| line.starts_with(" syntect-line-highlighted"))
+            .collect();
+        assert_eq!(highlighted, [true, false, true]);
     }
 }

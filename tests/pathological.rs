@@ -484,4 +484,30 @@ mod markdownit_rs {
         }
         run(&"[a $1 ".repeat(20_000));
     }
+
+    #[cfg(feature = "syntect")]
+    #[test]
+    fn syntect_huge_line_highlight_ranges() {
+        use std::fmt::Write;
+
+        let max_range = format!("```rust {{1-{}}}\nfn main() {{}}\n```\n", usize::MAX);
+        run_render(&max_range);
+
+        let repeated = format!(
+            "```rust {{{}}}\n{}\n```\n",
+            "1-1000000000,".repeat(2_000),
+            "let x = 1;\n".repeat(100),
+        );
+        run_render(&repeated);
+
+        let mut sparse_spec = String::new();
+        for i in 0..2_000 {
+            let _ = write!(&mut sparse_spec, "{},", i * 2 + 1);
+        }
+        let sparse = format!(
+            "```rust {{{sparse_spec}}}\n{}\n```\n",
+            "let x = 1;\n".repeat(100),
+        );
+        run_render(&sparse);
+    }
 }
